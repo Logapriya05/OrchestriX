@@ -1,0 +1,136 @@
+import { useEffect, useState } from 'react'
+import { api, errorText, formatTime, type Role, type TimelineEntry } from './api.ts'
+import { Json, StatusBadge } from './common.tsx'
+import { navigate, useLoad } from './hooks.ts'
+
+const TERMINAL = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT'])
+
+export function ExecutionPage({ id, role }: { id: number; role: Role }) {
+  const execution = useLoad(() => api.execution(id), [id])
+  const timeline = useLoad(() => api.timeline(id), [id])
+  const [message, setMessage] = useState<string | null>(null)
+  const [comment, setComment] = useState('')
+  const [busy, setBusy] = useState(false)
+  const status = execution.data?.status
+  const { reload: reloadExecution } = execution
+  const { reload: reloadTimeline } = timeline
+
+  // Poll while the execution can still change; the worker runs in the background.
+  useEffect(() => {
+    if (!status || TERMINAL.has(status)) return
+    const timer = setInterval(() => {
+      reloadExecution()
+      reloadTimeline()
+    }, 1500)
+    return () => clearInterval(timer)
+  }, [status, reloadExecution, reloadTimeline])
+
+  if (execution.loading) return <p className="muted">Loading…</p>
+  if (execution.error || !execution.data) return <p className="error">{execution.error}</p>
+  const e = execution.data
+  const pending = e.approvals.filter((a) => a.status === 'PENDING')
+  const isOperator = role === 'OPERATOR' || role === 'ADMIN'
+
+  async function act(action: () => Promise<unknown>, done: string) {
+    setBusy(true)
+    setMessage(null)
+    try {
+      await action()
+      setMessage(done)
+      setComment('')
+    } catch (err) {
+      setMessage(errorText(err))
+    } finally {
+      setBusy(false)
+      reloadExecution()
+      reloadTimeline()
+    }
+  }
+
+  return (
+    <section className="stack">
+      <div className="row between">
+        <div>
+          <button className="link" onClick={() => navigate(`#/workflows/${e.workflowId}`)}>← {e.workflowName}</button>
+          <h2>Run #{e.id} <StatusBadge status={e.status} /></h2>
+          <p className="muted">Version {e.versionNumber} · started {formatTime(e.startedAt)}
+            {e.completedAt && <> · finished {formatTime(e.completedAt)}</>}</p>
+          {e.failureReason && <p className="error">{e.failureReason}</p>}
+        </div>
+        <div className="row">
+          {!TERMINAL.has(e.status) && (
+            <button className="danger" disabled={busy} onClick={() => act(() => api.cancel(id), 'Cancelled. Running tasks finish; nothing new starts.')}>Cancel run</button>
+          )}
+          {isOperator && (e.status === 'FAILED' || e.status === 'TIMED_OUT') && (
+            <button disabled={busy} onClick={() => act(() => api.retry(id), 'Retrying failed tasks. Succeeded tasks are kept.')}>Retry failed tasks</button>
+          )}
+        </div>
+      </div>
+      {message && <p className="notice">{message}</p>}
+
+      {pending.length > 0 && (
+        <div className="card approval stack">
+          <h3>Approval needed</h3>
+          {pending.map((a) => (
+            <div key={a.id} className="row between">
+              <span>Task <strong>{a.taskKey}</strong> is waiting for a human decision before it can run.</span>
+              <div className="row">
+                <input placeholder="Comment (optional)" value={comment} onChange={(ev) => setComment(ev.target.value)} maxLength={500} />
+                <button disabled={busy} onClick={() => act(() => api.approve(a.id, comment), 'Approved.')}>Approve</button>
+                <button className="danger" disabled={busy} onClick={() => act(() => api.reject(a.id, comment), 'Rejected.')}>Reject</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="card">
+        <h3>Tasks</h3>
+        <table>
+          <thead><tr><th>Task</th><th>Status</th><th>Attempts</th><th>Depends on</th><th>Result</th></tr></thead>
+          <tbody>
+            {e.tasks.map((t) => (
+              <tr key={t.id}>
+                <td><strong>{t.taskKey}</strong><div className="muted">{t.taskType}{t.requiresApproval ? ' · approval' : ''}</div></td>
+                <td><StatusBadge status={t.status} />
+                  {t.leaseOwner && <div className="muted">lease: {t.leaseOwner}</div>}
+                  {t.nextAttemptAt && <div className="muted">next try {formatTime(t.nextAttemptAt)}</div>}</td>
+                <td>{t.attemptCount}/{t.maxAttempts}</td>
+                <td>{t.dependsOn.length ? t.dependsOn.join(', ') : <span className="muted">—</span>}</td>
+                <td>
+                  {t.output !== null && <Json value={t.output} />}
+                  {t.errorMessage && <p className="error"><code>{t.errorCategory}</code> {t.errorMessage}</p>}
+                  {t.output === null && !t.errorMessage && <span className="muted">—</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="card">
+        <h3>Timeline</h3>
+        {timeline.error && <p className="error">{timeline.error}</p>}
+        <ol className="timeline">
+          {(timeline.data ?? []).map((entry) => <TimelineItem key={entry.id} entry={entry} />)}
+        </ol>
+      </div>
+    </section>
+  )
+}
+
+function TimelineItem({ entry }: { entry: TimelineEntry }) {
+  const details = entry.details ?? {}
+  const taskKey = typeof details.taskKey === 'string' ? details.taskKey : null
+  const actor = entry.actorType === 'USER' ? `user #${entry.actorId}` : entry.actorLabel ?? entry.actorType.toLowerCase()
+  const extra = Object.entries(details).filter(([k]) => k !== 'taskKey' && k !== 'status')
+  return (
+    <li>
+      <span className="muted">{new Date(entry.at).toLocaleTimeString()}</span>{' '}
+      <strong>{entry.action.replaceAll('_', ' ').toLowerCase()}</strong>
+      {taskKey && <> · <code>{taskKey}</code></>}
+      <span className="muted"> · {actor}</span>
+      {extra.length > 0 && <span className="muted"> · {extra.map(([k, v]) => `${k}=${String(v)}`).join(', ')}</span>}
+    </li>
+  )
+}
