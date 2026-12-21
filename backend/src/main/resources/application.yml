@@ -1,0 +1,52 @@
+spring:
+  application:
+    name: orchestrix
+  datasource:
+    url: ${ORCHESTRIX_DB_URL:jdbc:postgresql://localhost:5432/orchestrix}
+    username: ${ORCHESTRIX_DB_USER:orchestrix}
+    password: ${ORCHESTRIX_DB_PASSWORD:orchestrix}
+    hikari:
+      maximum-pool-size: ${ORCHESTRIX_DB_POOL_SIZE:8}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    # db/seed holds the synthetic demo users. Set ORCHESTRIX_FLYWAY_LOCATIONS=classpath:db/migration to skip it.
+    locations: ${ORCHESTRIX_FLYWAY_LOCATIONS:classpath:db/migration,classpath:db/seed}
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: ${ORCHESTRIX_SERVER_PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+orchestrix:
+  security:
+    # HS256 signing key, at least 32 bytes. The default is for local development only.
+    jwt-secret: ${ORCHESTRIX_JWT_SECRET:local-dev-only-secret-change-me-0123456789}
+    token-ttl-minutes: ${ORCHESTRIX_TOKEN_TTL_MINUTES:480}
+  worker:
+    # The in-process PostgreSQL-backed worker. Disable to run API-only nodes.
+    enabled: ${ORCHESTRIX_WORKER_ENABLED:true}
+    poll-interval-ms: ${ORCHESTRIX_WORKER_POLL_MS:500}
+    lease-duration-ms: ${ORCHESTRIX_WORKER_LEASE_MS:30000}
+    recovery-interval-ms: ${ORCHESTRIX_LEASE_RECOVERY_MS:5000}
+  retry:
+    base-delay-ms: ${ORCHESTRIX_RETRY_BASE_MS:1000}
+    max-delay-ms: ${ORCHESTRIX_RETRY_MAX_MS:30000}
+  ai:
+    timeout-ms: ${ORCHESTRIX_AI_TIMEOUT_MS:5000}

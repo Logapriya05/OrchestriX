@@ -1,0 +1,155 @@
+package com.orchestrix.execution.engine;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.orchestrix.common.config.OrchestrixProperties;
+import com.orchestrix.identity.WorkspaceAccessService;
+import com.orchestrix.identity.domain.WorkspaceRole;
+import com.orchestrix.tool.ToolContext;
+import com.orchestrix.tool.ToolDefinition;
+import com.orchestrix.tool.ToolException;
+import com.orchestrix.tool.ToolHandler;
+import com.orchestrix.tool.ToolRegistry;
+import jakarta.annotation.PreDestroy;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+/**
+ * PostgreSQL-backed worker: claim -> run handler (outside any transaction) -> report outcome.
+ *
+ * The handler runs with no transaction or DB lock held, so a slow tool cannot block the database.
+ * If this process dies mid-task, nothing is lost: the task stays RUNNING until its lease expires
+ * and LeaseRecoveryJob reschedules it (at-least-once execution, which is why tools declare
+ * whether they are idempotent and receive an idempotency key).
+ */
+@Component
+public class TaskWorker {
+
+    private static final Logger log = LoggerFactory.getLogger(TaskWorker.class);
+    static final int MAX_OUTPUT_BYTES = 16 * 1024;
+
+    private final TaskClaimer claimer;
+    private final ExecutionEngine engine;
+    private final ToolRegistry tools;
+    private final WorkspaceAccessService access;
+    private final ConcurrencyRetry retry;
+    private final ObjectMapper mapper;
+    private final Clock clock;
+    private final long leaseMs;
+    private final String workerId;
+    private final ExecutorService handlerExecutor = Executors.newVirtualThreadPerTaskExecutor();
+    private final AtomicLong processed = new AtomicLong();
+    private final AtomicReference<Instant> lastPollAt = new AtomicReference<>();
+
+    public TaskWorker(TaskClaimer claimer, ExecutionEngine engine, ToolRegistry tools, WorkspaceAccessService access,
+                      ConcurrencyRetry retry, ObjectMapper mapper, Clock clock, OrchestrixProperties properties) {
+        this.claimer = claimer;
+        this.engine = engine;
+        this.tools = tools;
+        this.access = access;
+        this.retry = retry;
+        this.mapper = mapper;
+        this.clock = clock;
+        this.leaseMs = properties.worker().leaseDurationMs();
+        this.workerId = "worker-" + UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    /** Claims and runs at most one task. Returns true if a task was processed. */
+    public boolean runOnce() {
+        lastPollAt.set(clock.instant());
+        Optional<ClaimedTask> claimed = retry.run("claim", () -> claimer.claimNext(workerId, leaseMs));
+        if (claimed.isEmpty()) {
+            return false;
+        }
+        ClaimedTask task = claimed.get();
+        TaskOutcome outcome = execute(task);
+        retry.run("complete", () -> engine.completeTask(task, outcome));
+        processed.incrementAndGet();
+        return true;
+    }
+
+    /** Drains up to maxTasks claimable tasks sequentially. */
+    public int drain(int maxTasks) {
+        int count = 0;
+        while (count < maxTasks && runOnce()) {
+            count++;
+        }
+        return count;
+    }
+
+    TaskOutcome execute(ClaimedTask task) {
+        ToolHandler handler = tools.find(task.taskType()).orElse(null);
+        if (handler == null) {
+            return new TaskOutcome.Failure(false, "UNKNOWN_TOOL", "Tool '" + task.taskType() + "' is not registered");
+        }
+        ToolDefinition definition = handler.definition();
+        // Authorize on every execution, not only at publish time: the requester may have lost access since.
+        Optional<WorkspaceRole> role = access.currentRole(task.requestedBy(), task.workspaceId());
+        if (role.isEmpty() || !role.get().atLeast(definition.requiredRole())) {
+            return new TaskOutcome.Failure(false, "NOT_AUTHORIZED",
+                    "Requester no longer has permission to run '" + definition.name() + "'");
+        }
+        var paramErrors = handler.validateParams(task.params());
+        if (!paramErrors.isEmpty()) {
+            return new TaskOutcome.Failure(false, "INVALID_INPUT", String.join("; ", paramErrors));
+        }
+        ToolContext context = new ToolContext(task.taskId(), task.executionId() + ":" + task.taskKey(),
+                task.attempt(), task.params(), task.upstreamOutputs());
+        Future<Map<String, Object>> future = handlerExecutor.submit(() -> handler.execute(context));
+        try {
+            Map<String, Object> output = future.get(definition.timeout().toMillis(), TimeUnit.MILLISECONDS);
+            byte[] json = mapper.writeValueAsBytes(output);
+            if (json.length > MAX_OUTPUT_BYTES) {
+                return new TaskOutcome.Failure(false, "OUTPUT_TOO_LARGE", "Tool output exceeds " + MAX_OUTPUT_BYTES + " bytes");
+            }
+            return new TaskOutcome.Success(new String(json, java.nio.charset.StandardCharsets.UTF_8));
+        } catch (TimeoutException e) {
+            future.cancel(true);
+            // Ambiguous: the tool may or may not have had its effect. Retrying is only safe for idempotent tools.
+            return new TaskOutcome.Failure(definition.idempotent(), "TIMEOUT",
+                    "Tool did not finish within " + definition.timeout().toMillis() + " ms");
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof ToolException toolError) {
+                return new TaskOutcome.Failure(toolError.isRetryable(), toolError.getCategory(), toolError.getMessage());
+            }
+            log.error("Tool {} crashed on task {}", definition.name(), task.taskId(), e.getCause());
+            return new TaskOutcome.Failure(true, "HANDLER_ERROR", "Unexpected tool error");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new TaskOutcome.Failure(true, "INTERRUPTED", "Worker was interrupted");
+        } catch (JsonProcessingException e) {
+            return new TaskOutcome.Failure(false, "INVALID_OUTPUT", "Tool output is not serializable");
+        }
+    }
+
+    public String workerId() {
+        return workerId;
+    }
+
+    public long processedCount() {
+        return processed.get();
+    }
+
+    public Instant lastPollAt() {
+        return lastPollAt.get();
+    }
+
+    @PreDestroy
+    void shutdown() {
+        handlerExecutor.shutdownNow();
+    }
+}

@@ -1,0 +1,73 @@
+package com.orchestrix.execution.api;
+
+import com.orchestrix.common.config.OrchestrixProperties;
+import com.orchestrix.execution.ExecutionDtos.ExecutionSummary;
+import com.orchestrix.execution.ExecutionService;
+import com.orchestrix.execution.domain.ExecutionStatus;
+import com.orchestrix.execution.engine.TaskWorker;
+import com.orchestrix.identity.WorkspaceContext;
+import com.orchestrix.identity.domain.WorkspaceRole;
+import com.orchestrix.identity.security.CurrentWorkspace;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Operator views. Both endpoints need at least the OPERATOR role in the workspace. */
+@RestController
+@RequestMapping("/api/v1/admin")
+public class AdminController {
+
+    private final ExecutionService executions;
+    private final TaskWorker worker;
+    private final JdbcTemplate jdbc;
+    private final OrchestrixProperties properties;
+
+    public AdminController(ExecutionService executions, TaskWorker worker, JdbcTemplate jdbc,
+                           OrchestrixProperties properties) {
+        this.executions = executions;
+        this.worker = worker;
+        this.jdbc = jdbc;
+        this.properties = properties;
+    }
+
+    @GetMapping("/executions/failed")
+    public List<ExecutionSummary> failed(@CurrentWorkspace(role = WorkspaceRole.OPERATOR) WorkspaceContext ws) {
+        return executions.listByStatus(ws, List.of(ExecutionStatus.FAILED, ExecutionStatus.TIMED_OUT));
+    }
+
+    public record LeaseHolder(String workerId, long runningTasks) {
+    }
+
+    public record WorkerHealth(String localWorkerId, boolean localWorkerEnabled, Instant localLastPollAt,
+                               long localTasksProcessed, long leaseDurationMs, Map<String, Long> workspaceTaskCounts,
+                               long expiredLeases, List<LeaseHolder> leaseHolders) {
+    }
+
+    /** Task counts are scoped to the caller's workspace; worker identity is this node's in-process worker. */
+    @GetMapping("/workers/health")
+    public WorkerHealth health(@CurrentWorkspace(role = WorkspaceRole.OPERATOR) WorkspaceContext ws) {
+        Map<String, Long> counts = new java.util.TreeMap<>();
+        jdbc.query("""
+                SELECT t.status, count(*) FROM task_executions t JOIN workflow_executions e ON e.id = t.execution_id
+                WHERE e.workspace_id = ? AND t.status IN ('READY','RUNNING','RETRY_WAIT','WAITING_FOR_APPROVAL')
+                GROUP BY t.status""",
+                rs -> {
+                    counts.put(rs.getString(1), rs.getLong(2));
+                }, ws.workspaceId());
+        Long expired = jdbc.queryForObject("""
+                SELECT count(*) FROM task_executions t JOIN workflow_executions e ON e.id = t.execution_id
+                WHERE e.workspace_id = ? AND t.status = 'RUNNING' AND t.lease_expires_at < now()""",
+                Long.class, ws.workspaceId());
+        List<LeaseHolder> holders = jdbc.query("""
+                SELECT t.lease_owner, count(*) FROM task_executions t JOIN workflow_executions e ON e.id = t.execution_id
+                WHERE e.workspace_id = ? AND t.status = 'RUNNING' GROUP BY t.lease_owner ORDER BY t.lease_owner""",
+                (rs, i) -> new LeaseHolder(rs.getString(1), rs.getLong(2)), ws.workspaceId());
+        return new WorkerHealth(worker.workerId(), properties.worker().enabled(), worker.lastPollAt(),
+                worker.processedCount(), properties.worker().leaseDurationMs(), counts,
+                expired == null ? 0 : expired, holders);
+    }
+}

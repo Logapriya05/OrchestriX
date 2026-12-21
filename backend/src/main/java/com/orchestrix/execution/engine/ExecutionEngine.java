@@ -1,0 +1,430 @@
+package com.orchestrix.execution.engine;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.orchestrix.audit.Actor;
+import com.orchestrix.audit.EventRecorder;
+import com.orchestrix.common.api.ApiException;
+import com.orchestrix.execution.domain.ApprovalRequest;
+import com.orchestrix.execution.domain.ApprovalRequestRepository;
+import com.orchestrix.execution.domain.ExecutionStatus;
+import com.orchestrix.execution.domain.TaskExecution;
+import com.orchestrix.execution.domain.TaskExecutionRepository;
+import com.orchestrix.execution.domain.TaskStatus;
+import com.orchestrix.execution.domain.WorkflowExecution;
+import com.orchestrix.execution.domain.WorkflowExecutionRepository;
+import com.orchestrix.identity.WorkspaceContext;
+import com.orchestrix.identity.domain.WorkspaceRole;
+import com.orchestrix.workflow.domain.VersionStatus;
+import com.orchestrix.workflow.domain.WorkflowDefinition;
+import com.orchestrix.workflow.domain.WorkflowDefinitionRepository;
+import com.orchestrix.workflow.domain.WorkflowVersion;
+import com.orchestrix.workflow.domain.WorkflowVersionRepository;
+import com.orchestrix.workflow.spec.TaskSpec;
+import com.orchestrix.workflow.spec.ValidationError;
+import com.orchestrix.workflow.spec.WorkflowSpec;
+import com.orchestrix.workflow.spec.WorkflowSpecParser;
+import com.orchestrix.workflow.spec.WorkflowValidator;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * The domain service that owns every execution and task state transition. Controllers and
+ * workers never set a status themselves; they call one of these methods.
+ *
+ * Concurrency model:
+ * - Each method that changes an execution's tasks first locks the execution row
+ *   (SELECT ... FOR UPDATE), so changes within one execution are serialized.
+ * - Workers claim READY tasks without that lock using a conditional UPDATE with
+ *   FOR UPDATE SKIP LOCKED (see TaskClaimer); TaskExecution's @Version column turns any race
+ *   between a claim and, say, a cancel into an optimistic-lock failure that ConcurrencyRetry
+ *   re-runs, instead of a lost update.
+ * - Every transition writes an audit row and an outbox row in the same transaction.
+ */
+@Service
+public class ExecutionEngine {
+
+    private static final Logger log = LoggerFactory.getLogger(ExecutionEngine.class);
+    private static final Set<TaskStatus> CANCELLABLE = EnumSet.of(
+            TaskStatus.BLOCKED, TaskStatus.READY, TaskStatus.RETRY_WAIT, TaskStatus.WAITING_FOR_APPROVAL);
+    private static final Set<TaskStatus> RETRYABLE_BY_OPERATOR = EnumSet.of(
+            TaskStatus.FAILED, TaskStatus.TIMED_OUT, TaskStatus.CANCELLED);
+
+    private final WorkflowExecutionRepository executions;
+    private final TaskExecutionRepository tasks;
+    private final ApprovalRequestRepository approvals;
+    private final WorkflowDefinitionRepository workflows;
+    private final WorkflowVersionRepository versions;
+    private final WorkflowSpecParser parser;
+    private final WorkflowValidator validator;
+    private final RetryPolicy retryPolicy;
+    private final EventRecorder events;
+    private final ObjectMapper mapper;
+    private final Clock clock;
+
+    public ExecutionEngine(WorkflowExecutionRepository executions, TaskExecutionRepository tasks,
+                           ApprovalRequestRepository approvals, WorkflowDefinitionRepository workflows,
+                           WorkflowVersionRepository versions, WorkflowSpecParser parser, WorkflowValidator validator,
+                           RetryPolicy retryPolicy, EventRecorder events, ObjectMapper mapper, Clock clock) {
+        this.executions = executions;
+        this.tasks = tasks;
+        this.approvals = approvals;
+        this.workflows = workflows;
+        this.versions = versions;
+        this.parser = parser;
+        this.validator = validator;
+        this.retryPolicy = retryPolicy;
+        this.events = events;
+        this.mapper = mapper;
+        this.clock = clock;
+    }
+
+    // --- start ---------------------------------------------------------------------------------
+
+    /**
+     * Creates an execution of the workflow's PUBLISHED version: one BLOCKED task per spec task,
+     * the dependency rows, then schedules the tasks that have no prerequisites.
+     * The idempotency key (optional) makes a repeated request return the first execution.
+     */
+    @Transactional
+    public StartResult start(WorkspaceContext ctx, Long workflowId, String idempotencyKey) {
+        if (idempotencyKey != null) {
+            var existing = executions.findByWorkspaceIdAndIdempotencyKey(ctx.workspaceId(), idempotencyKey);
+            if (existing.isPresent()) {
+                return new StartResult(existing.get().getId(), false);
+            }
+        }
+        WorkflowDefinition workflow = workflows.findByIdAndWorkspaceId(workflowId, ctx.workspaceId())
+                .orElseThrow(() -> ApiException.notFound("Workflow " + workflowId));
+        WorkflowVersion version = versions.findByWorkflowIdAndStatus(workflow.getId(), VersionStatus.PUBLISHED)
+                .orElseThrow(() -> ApiException.conflict("Workflow has no published version"));
+        WorkflowSpec spec = parser.parse(version.getDefinitionJson());
+        // Re-check at run time: the tool registry or the caller's role may have changed since publishing.
+        List<ValidationError> errors = validator.validateForRole(spec, ctx.role());
+        if (!errors.isEmpty()) {
+            throw ApiException.unprocessable("Published version is no longer valid", errors);
+        }
+
+        Instant now = clock.instant();
+        WorkflowExecution execution = executions.save(new WorkflowExecution(
+                ctx.workspaceId(), workflow.getId(), version.getId(), ctx.userId(), idempotencyKey, now));
+        Map<String, TaskExecution> byKey = new LinkedHashMap<>();
+        for (TaskSpec taskSpec : spec.tasksOrEmpty()) {
+            TaskExecution task = new TaskExecution(execution.getId(), taskSpec.id(), taskSpec.type(),
+                    toJson(taskSpec.paramsOrEmpty()), validator.requiresApproval(taskSpec),
+                    taskSpec.maxAttemptsOrDefault(), now);
+            byKey.put(taskSpec.id(), tasks.save(task));
+        }
+        tasks.flush(); // assigns ids so the dependency rows can reference them
+        for (TaskSpec taskSpec : spec.tasksOrEmpty()) {
+            TaskExecution task = byKey.get(taskSpec.id());
+            taskSpec.dependsOnOrEmpty().forEach(dep -> task.getDependsOn().add(byKey.get(dep).getId()));
+        }
+        execution.transitionTo(ExecutionStatus.RUNNING, now);
+        Actor actor = Actor.user(ctx.userId());
+        events.record(ctx.workspaceId(), actor, "EXECUTION_STARTED", "EXECUTION", execution.getId(), execution.getId(),
+                Map.of("workflowId", workflow.getId(), "versionNumber", version.getVersionNumber(),
+                        "taskCount", byKey.size()));
+        advance(execution, new ArrayList<>(byKey.values()), actor);
+        return new StartResult(execution.getId(), true);
+    }
+
+    public record StartResult(Long executionId, boolean created) {
+    }
+
+    // --- worker results ------------------------------------------------------------------------
+
+    /**
+     * Applies a handler's outcome. Returns false (and changes nothing) when the result is stale:
+     * the task is no longer RUNNING under this worker and attempt, for example because its lease
+     * expired and lease recovery already rescheduled it.
+     */
+    @Transactional
+    public boolean completeTask(ClaimedTask claim, TaskOutcome outcome) {
+        WorkflowExecution execution = lockExecution(claim.executionId());
+        TaskExecution task = tasks.findById(claim.taskId()).orElseThrow();
+        Actor actor = Actor.worker(claim.workerId());
+        if (task.getStatus() != TaskStatus.RUNNING || !claim.workerId().equals(task.getLeaseOwner())
+                || task.getAttemptCount() != claim.attempt()) {
+            log.warn("Discarding stale result for task {} attempt {} from {}", task.getId(), claim.attempt(), claim.workerId());
+            events.audit(execution.getWorkspaceId(), actor, "STALE_RESULT_DISCARDED", "TASK", task.getId(),
+                    execution.getId(), Map.of("taskKey", task.getTaskKey(), "attempt", claim.attempt(),
+                            "currentStatus", task.getStatus().name()));
+            return false;
+        }
+        Instant now = clock.instant();
+        boolean schedulable = execution.getStatus().isSchedulable();
+        switch (outcome) {
+            case TaskOutcome.Success success -> {
+                task.succeed(success.outputJson(), now);
+                recordTask(execution, task, actor, "TASK_SUCCEEDED", Map.of("attempt", claim.attempt()));
+                if (schedulable) {
+                    advance(execution, loadTasks(execution), actor);
+                }
+            }
+            case TaskOutcome.Failure failure -> {
+                if (failure.retryable() && task.hasAttemptsLeft() && schedulable) {
+                    Duration delay = retryPolicy.delayAfter(claim.attempt());
+                    task.scheduleRetry(failure.category(), failure.message(), now.plus(delay));
+                    recordTask(execution, task, actor, "TASK_RETRY_SCHEDULED", Map.of("attempt", claim.attempt(),
+                            "delayMs", delay.toMillis(), "errorCategory", failure.category(),
+                            "error", String.valueOf(failure.message())));
+                } else {
+                    task.fail(failure.category(), failure.message(), now);
+                    recordTask(execution, task, actor, "TASK_FAILED", Map.of("attempt", claim.attempt(),
+                            "errorCategory", failure.category(), "error", String.valueOf(failure.message()),
+                            "retryable", failure.retryable()));
+                    failExecution(execution, "Task '" + task.getTaskKey() + "' failed: " + failure.message(), actor);
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Lease recovery: the worker holding this task stopped renewing/finishing in time. */
+    @Transactional
+    public void recoverExpiredLease(Long taskId) {
+        Long executionId = tasks.findExecutionIdById(taskId).orElse(null);
+        if (executionId == null) {
+            return;
+        }
+        WorkflowExecution execution = lockExecution(executionId);
+        TaskExecution task = tasks.findById(taskId).orElseThrow();
+        Instant now = clock.instant();
+        if (task.getStatus() != TaskStatus.RUNNING || task.getLeaseExpiresAt() == null
+                || task.getLeaseExpiresAt().isAfter(now)) {
+            return; // finished or re-claimed in the meantime
+        }
+        Actor actor = Actor.system("lease-recovery");
+        String previousOwner = task.getLeaseOwner();
+        if (task.hasAttemptsLeft() && execution.getStatus().isSchedulable()) {
+            Duration delay = retryPolicy.delayAfter(task.getAttemptCount());
+            task.scheduleRetry("LEASE_EXPIRED", "Lease held by " + previousOwner + " expired", now.plus(delay));
+            recordTask(execution, task, actor, "TASK_LEASE_EXPIRED", Map.of("previousOwner", previousOwner,
+                    "attempt", task.getAttemptCount(), "retryInMs", delay.toMillis()));
+        } else {
+            task.timeOut("Lease held by " + previousOwner + " expired and no attempts are left", now);
+            recordTask(execution, task, actor, "TASK_TIMED_OUT", Map.of("previousOwner", previousOwner,
+                    "attempt", task.getAttemptCount()));
+            failExecution(execution, "Task '" + task.getTaskKey() + "' timed out", actor);
+        }
+    }
+
+    // --- human actions -------------------------------------------------------------------------
+
+    @Transactional
+    public void decideApproval(WorkspaceContext ctx, Long approvalId, boolean approved, String comment) {
+        Long executionId = approvals.findExecutionId(approvalId, ctx.workspaceId())
+                .orElseThrow(() -> ApiException.notFound("Approval " + approvalId));
+        WorkflowExecution execution = lockExecution(executionId);
+        ApprovalRequest approval = approvals.findById(approvalId).orElseThrow();
+        if (approval.getStatus() != ApprovalRequest.Status.PENDING) {
+            throw ApiException.conflict("Approval is already " + approval.getStatus());
+        }
+        TaskExecution task = tasks.findById(approval.getTaskExecutionId()).orElseThrow();
+        Instant now = clock.instant();
+        Actor actor = Actor.user(ctx.userId());
+        approval.decide(approved, ctx.userId(), comment, now);
+        Map<String, Object> meta = new HashMap<>();
+        meta.put("approvalId", approvalId);
+        if (comment != null) {
+            meta.put("comment", comment);
+        }
+        if (approved) {
+            task.markReady();
+            recordTask(execution, task, actor, "APPROVAL_GRANTED", meta);
+            advance(execution, loadTasks(execution), actor);
+        } else {
+            task.fail("APPROVAL_REJECTED", comment == null ? "Approval rejected" : comment, now);
+            recordTask(execution, task, actor, "APPROVAL_REJECTED", meta);
+            failExecution(execution, "Approval for task '" + task.getTaskKey() + "' was rejected", actor);
+        }
+    }
+
+    /**
+     * Cooperative cancellation. Tasks that have not started are cancelled immediately. A task that
+     * is already RUNNING is not interrupted (its external effect may already be happening); its
+     * result is still recorded when it finishes, but nothing new is scheduled afterwards.
+     */
+    @Transactional
+    public void cancel(WorkspaceContext ctx, Long executionId) {
+        WorkflowExecution execution = lockScoped(ctx, executionId);
+        if (!execution.getRequestedBy().equals(ctx.userId()) && !ctx.hasRole(WorkspaceRole.OPERATOR)) {
+            throw ApiException.forbidden("Only the requester or an operator can cancel this execution");
+        }
+        if (execution.getStatus() == ExecutionStatus.CANCELLED) {
+            return; // idempotent
+        }
+        if (execution.getStatus().isTerminal()) {
+            throw ApiException.conflict("Execution is already " + execution.getStatus());
+        }
+        Instant now = clock.instant();
+        Actor actor = Actor.user(ctx.userId());
+        int stillRunning = 0;
+        for (TaskExecution task : loadTasks(execution)) {
+            if (CANCELLABLE.contains(task.getStatus())) {
+                task.cancel(now);
+                recordTask(execution, task, actor, "TASK_CANCELLED", Map.of());
+            } else if (task.getStatus() == TaskStatus.RUNNING) {
+                stillRunning++;
+            }
+        }
+        approvals.findByExecutionIdAndStatus(execution.getId(), ApprovalRequest.Status.PENDING)
+                .forEach(a -> a.cancel(now));
+        execution.transitionTo(ExecutionStatus.CANCELLED, now);
+        events.record(execution.getWorkspaceId(), actor, "EXECUTION_CANCELLED", "EXECUTION", execution.getId(),
+                execution.getId(), Map.of("runningTasksLeftToFinish", stillRunning));
+    }
+
+    /**
+     * Operator retry of a FAILED/TIMED_OUT execution. Tasks that already SUCCEEDED are kept and
+     * not re-run (their side effects already happened); failed, timed-out and cancelled tasks go
+     * back to BLOCKED with a fresh attempt budget.
+     */
+    @Transactional
+    public void retry(WorkspaceContext ctx, Long executionId) {
+        WorkflowExecution execution = lockScoped(ctx, executionId);
+        if (execution.getStatus() != ExecutionStatus.FAILED && execution.getStatus() != ExecutionStatus.TIMED_OUT) {
+            throw ApiException.conflict("Only FAILED or TIMED_OUT executions can be retried; this one is "
+                    + execution.getStatus());
+        }
+        Instant now = clock.instant();
+        Actor actor = Actor.user(ctx.userId());
+        List<TaskExecution> all = loadTasks(execution);
+        int reset = 0;
+        for (TaskExecution task : all) {
+            if (RETRYABLE_BY_OPERATOR.contains(task.getStatus())) {
+                task.resetForRetry();
+                reset++;
+            }
+        }
+        execution.transitionTo(ExecutionStatus.RUNNING, now);
+        events.record(execution.getWorkspaceId(), actor, "EXECUTION_RETRIED", "EXECUTION", execution.getId(),
+                execution.getId(), Map.of("tasksReset", reset));
+        advance(execution, all, actor);
+    }
+
+    // --- scheduling core -----------------------------------------------------------------------
+
+    /**
+     * Deterministic scheduler step. A BLOCKED task becomes READY (or WAITING_FOR_APPROVAL) only
+     * when every prerequisite has SUCCEEDED. Then the execution status is recomputed.
+     * A cancelled or failed execution never schedules anything.
+     */
+    private void advance(WorkflowExecution execution, List<TaskExecution> all, Actor actor) {
+        if (!execution.getStatus().isSchedulable()) {
+            return;
+        }
+        Map<Long, TaskExecution> byId = all.stream().collect(Collectors.toMap(TaskExecution::getId, Function.identity()));
+        Instant now = clock.instant();
+        for (TaskExecution task : all) {
+            if (task.getStatus() != TaskStatus.BLOCKED) {
+                continue;
+            }
+            boolean depsSucceeded = task.getDependsOn().stream()
+                    .allMatch(depId -> byId.get(depId).getStatus() == TaskStatus.SUCCEEDED);
+            if (!depsSucceeded) {
+                continue;
+            }
+            if (task.isRequiresApproval()) {
+                task.awaitApproval();
+                ApprovalRequest approval = approvals.save(new ApprovalRequest(execution.getWorkspaceId(),
+                        execution.getId(), task.getId(), execution.getRequestedBy(), now));
+                recordTask(execution, task, actor, "TASK_WAITING_FOR_APPROVAL", Map.of("approvalId", approval.getId()));
+            } else {
+                task.markReady();
+                recordTask(execution, task, actor, "TASK_READY", Map.of());
+            }
+        }
+        recomputeStatus(execution, all, actor);
+    }
+
+    private void recomputeStatus(WorkflowExecution execution, List<TaskExecution> all, Actor actor) {
+        ExecutionStatus next;
+        if (all.stream().anyMatch(t -> t.getStatus().isActive())) {
+            next = ExecutionStatus.RUNNING;
+        } else if (all.stream().anyMatch(t -> t.getStatus() == TaskStatus.WAITING_FOR_APPROVAL)) {
+            next = ExecutionStatus.WAITING_FOR_APPROVAL;
+        } else if (all.stream().allMatch(t -> t.getStatus() == TaskStatus.SUCCEEDED)) {
+            next = ExecutionStatus.COMPLETED;
+        } else {
+            // Nothing can make progress any more (should not happen for a validated DAG).
+            failExecution(execution, "No task can make progress", actor);
+            return;
+        }
+        if (next != execution.getStatus()) {
+            execution.transitionTo(next, clock.instant());
+            events.record(execution.getWorkspaceId(), actor, "EXECUTION_" + next.name(), "EXECUTION",
+                    execution.getId(), execution.getId(), Map.of());
+        }
+    }
+
+    /** Fails the execution and cancels every task that has not started. Running tasks finish on their own. */
+    private void failExecution(WorkflowExecution execution, String reason, Actor actor) {
+        if (execution.getStatus().isTerminal()) {
+            return;
+        }
+        Instant now = clock.instant();
+        for (TaskExecution task : loadTasks(execution)) {
+            if (CANCELLABLE.contains(task.getStatus())) {
+                task.cancel(now);
+                recordTask(execution, task, actor, "TASK_CANCELLED", Map.of("reason", "execution failed"));
+            }
+        }
+        approvals.findByExecutionIdAndStatus(execution.getId(), ApprovalRequest.Status.PENDING)
+                .forEach(a -> a.cancel(now));
+        execution.transitionTo(ExecutionStatus.FAILED, now);
+        execution.setFailureReason(reason);
+        events.record(execution.getWorkspaceId(), actor, "EXECUTION_FAILED", "EXECUTION", execution.getId(),
+                execution.getId(), Map.of("reason", reason));
+    }
+
+    // --- helpers -------------------------------------------------------------------------------
+
+    private WorkflowExecution lockExecution(Long executionId) {
+        return executions.lockById(executionId).orElseThrow(() -> ApiException.notFound("Execution " + executionId));
+    }
+
+    private WorkflowExecution lockScoped(WorkspaceContext ctx, Long executionId) {
+        // Existence check scoped by workspace first, so another workspace's id is simply "not found".
+        if (!executions.existsByIdAndWorkspaceId(executionId, ctx.workspaceId())) {
+            throw ApiException.notFound("Execution " + executionId);
+        }
+        return lockExecution(executionId);
+    }
+
+    private List<TaskExecution> loadTasks(WorkflowExecution execution) {
+        return tasks.findByExecutionIdOrderByIdAsc(execution.getId());
+    }
+
+    private void recordTask(WorkflowExecution execution, TaskExecution task, Actor actor, String action,
+                            Map<String, ?> extra) {
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("taskKey", task.getTaskKey());
+        meta.put("status", task.getStatus().name());
+        meta.putAll(extra);
+        events.record(execution.getWorkspaceId(), actor, action, "TASK", task.getId(), execution.getId(), meta);
+    }
+
+    private String toJson(Object value) {
+        try {
+            return mapper.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

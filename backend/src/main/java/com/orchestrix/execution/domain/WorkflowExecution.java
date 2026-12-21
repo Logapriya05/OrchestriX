@@ -1,0 +1,142 @@
+package com.orchestrix.execution.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import java.time.Instant;
+
+@Entity
+@Table(name = "workflow_executions")
+public class WorkflowExecution {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "workspace_id", nullable = false, updatable = false)
+    private Long workspaceId;
+
+    @Column(name = "workflow_id", nullable = false, updatable = false)
+    private Long workflowId;
+
+    /** The immutable version this execution runs. Never changes after creation. */
+    @Column(name = "workflow_version_id", nullable = false, updatable = false)
+    private Long workflowVersionId;
+
+    @Column(name = "requested_by", nullable = false, updatable = false)
+    private Long requestedBy;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private ExecutionStatus status;
+
+    @Column(name = "idempotency_key", updatable = false)
+    private String idempotencyKey;
+
+    @Column(name = "failure_reason")
+    private String failureReason;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(name = "started_at")
+    private Instant startedAt;
+
+    @Column(name = "completed_at")
+    private Instant completedAt;
+
+    @Version
+    @Column(name = "lock_version", nullable = false)
+    private long lockVersion;
+
+    protected WorkflowExecution() {
+    }
+
+    public WorkflowExecution(Long workspaceId, Long workflowId, Long workflowVersionId, Long requestedBy,
+                             String idempotencyKey, Instant now) {
+        this.workspaceId = workspaceId;
+        this.workflowId = workflowId;
+        this.workflowVersionId = workflowVersionId;
+        this.requestedBy = requestedBy;
+        this.idempotencyKey = idempotencyKey;
+        this.status = ExecutionStatus.PENDING;
+        this.createdAt = now;
+    }
+
+    public void transitionTo(ExecutionStatus next, Instant now) {
+        if (status == next) {
+            return;
+        }
+        if (!status.canTransitionTo(next)) {
+            throw new IllegalTransitionException("execution", status, next);
+        }
+        if (next == ExecutionStatus.RUNNING && startedAt == null) {
+            startedAt = now;
+        }
+        if (next.isTerminal()) {
+            completedAt = now;
+        } else {
+            completedAt = null;
+            failureReason = null;
+        }
+        status = next;
+    }
+
+    public void setFailureReason(String reason) {
+        this.failureReason = reason == null ? null : truncate(reason, 1000);
+    }
+
+    static String truncate(String s, int max) {
+        return s.length() <= max ? s : s.substring(0, max);
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public Long getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public Long getWorkflowId() {
+        return workflowId;
+    }
+
+    public Long getWorkflowVersionId() {
+        return workflowVersionId;
+    }
+
+    public Long getRequestedBy() {
+        return requestedBy;
+    }
+
+    public ExecutionStatus getStatus() {
+        return status;
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public String getFailureReason() {
+        return failureReason;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getStartedAt() {
+        return startedAt;
+    }
+
+    public Instant getCompletedAt() {
+        return completedAt;
+    }
+}

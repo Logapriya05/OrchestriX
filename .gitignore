@@ -1,0 +1,19 @@
+# Environment
+.env
+*.local
+
+# Java / Maven
+backend/target/
+*.class
+*.log
+
+# Node
+node_modules/
+frontend/dist/
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
