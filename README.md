@@ -170,7 +170,8 @@ Full request/response examples: [docs/api-examples.md](docs/api-examples.md).
 
 ## Limitations
 
-This runs locally and is not production-ready. Threat-model tests
+This runs locally and is not production-ready. Member management, login rate limiting and token revocation
 and member management are not done yet (Phase 2 in progress). The full honest list is
-in [docs/known-limitations.md](docs/known-limitations.md). Progress is tracked in
+in [docs/known-limitations.md](docs/known-limitations.md); the threats and the tests for each are in
+[docs/threat-model.md](docs/threat-model.md). Progress is tracked in
 [DAILY_LOG.md](DAILY_LOG.md).

@@ -159,7 +159,10 @@ public class ProposalService {
 
     /** Parses and validates raw model text. Never throws: every failure becomes a recorded outcome. */
     Outcome interpret(WorkspaceContext ctx, String text) {
-        if (text == null || text.length() > MAX_OUTPUT_CHARS) {
+        if (text == null || text.isBlank()) {
+            return Outcome.failed("MALFORMED_OUTPUT");
+        }
+        if (text.length() > MAX_OUTPUT_CHARS) {
             return Outcome.failed("OUTPUT_TOO_LARGE");
         }
         JsonNode root;

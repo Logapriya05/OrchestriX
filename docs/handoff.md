@@ -1,4 +1,4 @@
-# Day-3 handoff
+# Handoff (MVP + Phase 2)
 
 ## 1. Summary
 All three MVP work packages are implemented and tested: JWT auth with workspace roles, immutable
@@ -9,7 +9,8 @@ fake-provider AI gateway with proposal review, and a React UI for all of it. Pha
 Testcontainers and an optional Kafka path (outbox publisher, consumer, inbox dedup). It also adds an
 optional Anthropic adapter behind the AI gateway, with a per-workspace rate limit and cost tracking, a
 Resilience4j circuit breaker on AI calls, Prometheus metrics, tracing hooks and an optional
-Grafana dashboard.
+Grafana dashboard, a request size cap and a threat-model test suite
+(docs/threat-model.md). RAG was considered and not added (ADR-016).
 
 ## 2. Start and stop
 ```bash
@@ -24,7 +25,7 @@ docker compose stop db
 | Command | Result |
 |---|---|
 | `./mvnw -B test` | 27 tests, 0 failures |
-| `./mvnw -B verify` (Docker running) | 37 unit + 35 integration tests, 0 failures, BUILD SUCCESS (Testcontainers: PostgreSQL 16, Kafka 3.9.2) |
+| `./mvnw -B verify` (Docker running) | 37 unit + 45 integration tests, 0 failures, BUILD SUCCESS (Testcontainers: PostgreSQL 16, Kafka 3.9.2) |
 | `npm run lint` / `npm run build` | clean / built |
 | `node scripts/smoke-test.mjs` | 26/26 checks PASS |
 
@@ -44,10 +45,10 @@ See `.env.example` (all safe local values): `ORCHESTRIX_DB_URL/USER/PASSWORD/POO
 effort, fallbacks, prices; the key itself is `ANTHROPIC_API_KEY` in the shell only),
 `ORCHESTRIX_KAFKA_ENABLED`, `ORCHESTRIX_KAFKA_BOOTSTRAP`, `ORCHESTRIX_KAFKA_TOPIC`, `ORCHESTRIX_OUTBOX_PUBLISH_MS`.
 
-## 7. Deferred to Phase 2
-threat-model tests; lease
-heartbeat and in-process parallelism; execution-level timeout and approval expiry; member
-management API; optional RAG.
+## 7. Not done yet
+Lease heartbeat and in-process parallelism; execution-level timeout and approval expiry; member
+management API; login rate limiting and token revocation; an evaluation set for AI proposals;
+span export tested against a real collector. Full list: known-limitations.md.
 
 ## 8. Code walkthrough (read in this order)
 1. `workflow/spec/WorkflowValidator` – every rule a workflow must pass; Kahn's algorithm for cycles and depth.

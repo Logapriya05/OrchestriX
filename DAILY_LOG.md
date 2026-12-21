@@ -83,3 +83,16 @@
 
 **Not verified**
 - Span export to a real OTLP collector.
+
+## 2026-12-21 (Phase 2, part 4)
+
+**Done**
+- Threat model with a control and a test per threat (`docs/threat-model.md`): new `ThreatModelIT` (7 tests) and `ProposalOutputLimitsIT` (3 tests).
+- Request bodies capped at 256 KB before parsing (413). A blank or missing model output is now `MALFORMED_OUTPUT` (it was reported as `OUTPUT_TOO_LARGE`).
+- RAG considered and not added (ADR-016).
+
+**Commands run and results**
+- `./mvnw -B verify` with Docker → 37 unit + 45 integration tests, 0 failures, BUILD SUCCESS.
+
+**Next**
+- Phase 2 is complete apart from the items listed in known-limitations.md. Suggested next: login rate limiting, an evaluation set for AI proposals, then the next project's MVP.

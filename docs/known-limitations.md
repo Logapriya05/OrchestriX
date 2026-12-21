@@ -5,8 +5,8 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 ## Deferred (Phase 2)
 - **Real-model evaluation.** The Anthropic adapter is tested against a local mock of the Messages API, not against the real API (no key in CI, no spend). Proposal quality with a real model has not been measured.
 - **Tracing is not exported by default** and has not been tested against a real collector. Traces do not cross the outbox (an HTTP request and the worker that later runs its task have different trace ids; they are linked by execution id).
-- **Threat-model test suite** beyond the cases already covered (cross-workspace, unknown tool, approval bypass, oversized params/output).
-- **RAG / pgvector**: not started (optional in the spec).
+- **RAG / pgvector**: deliberately not added (ADR-016).
+- **Login brute-force protection**: no lockout or rate limit on `/auth/login`.
 - **Evaluation dataset** for AI proposals and prompt-version comparison.
 
 ## Simplifications in the MVP
