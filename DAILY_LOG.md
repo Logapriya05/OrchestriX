@@ -31,10 +31,10 @@
 - `ORCHESTRIX_IT_DB=true ./mvnw -B verify` (PostgreSQL 16) → 27 unit + 27 integration tests, 0 failures, BUILD SUCCESS.
 - `npm run lint` → 0 warnings; `npm run build` → success.
 - `node scripts/smoke-test.mjs` against the running app → SMOKE TEST PASSED (26 checks).
+- GitHub Actions run 50876216779 → backend (27 unit + 27 integration on PostgreSQL service) and frontend jobs green.
 - Headless Chrome walkthrough of the UI (create → validate → publish → run → approve → completed; AI proposals; operations) → no console errors; screenshots in `docs/screenshots/`.
 
 **Not verified**
-- CI on GitHub Actions has not been observed running yet (workflow file pushed; check the Actions tab).
 - Docker Compose itself was not run in the build environment (no Docker daemon there); PostgreSQL 16 was run directly instead. Run `docker compose up -d db` on the laptop to confirm.
 
 **Next**
