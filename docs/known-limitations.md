@@ -4,8 +4,7 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 
 ## Deferred (Phase 2)
 - **Real-model evaluation.** The Anthropic adapter is tested against a local mock of the Messages API, not against the real API (no key in CI, no spend). Proposal quality with a real model has not been measured.
-- **Observability.** Actuator health only; no Micrometer metrics, tracing or dashboards. Worker health shows this node's worker only.
-- **Resilience4j / circuit breakers** around providers.
+- **Tracing is not exported by default** and has not been tested against a real collector. Traces do not cross the outbox (an HTTP request and the worker that later runs its task have different trace ids; they are linked by execution id).
 - **Threat-model test suite** beyond the cases already covered (cross-workspace, unknown tool, approval bypass, oversized params/output).
 - **RAG / pgvector**: not started (optional in the spec).
 - **Evaluation dataset** for AI proposals and prompt-version comparison.
@@ -25,6 +24,9 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 - **Pagination** is fixed (latest 50/100) on list endpoints.
 - **Kafka is optional and off by default.** The outbox publisher marks a row published only after the broker acks it, so a crash between send and mark can publish twice; the consumer's inbox table absorbs that. Publishing stops at the first failure in a batch to keep per-execution order, so one bad row delays the rest (no poison-row skip yet). One topic, no schema registry; events are JSON.
 - **Testcontainers needs Docker.** Without Docker the integration tests are skipped (reported, not failed).
+- **`/actuator/prometheus` is unauthenticated** (no ids or user data in it). In production serve actuator on an internal port or network.
+- **Circuit breaker only around the AI provider.** Mock tools have their own timeouts and retries; a real external tool would want its own breaker.
+- **Queue gauges run a COUNT query on each scrape** (every 10 s); fine locally, would need a cheaper source at scale.
 - **AI rate limit is per node and in memory.** With several nodes a workspace gets the limit on each node; a restart resets it.
 - **AI cost is an estimate** from token counts and configured list prices. If a server-side fallback answers with another model, the configured (primary) prices are still used.
 - **No AI token budget per workspace or month**; only the per-minute call limit and `max-output-tokens`.

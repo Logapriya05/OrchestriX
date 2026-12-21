@@ -37,7 +37,9 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable()) // no cookies/sessions, so CSRF does not apply
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health", "/actuator/info", "/api/v1/auth/login").permitAll()
+                        // Prometheus scrapes without a token. Metrics carry no ids or user data (see OrchestrixMetrics);
+                        // in production, serve actuator on an internal-only port instead.
+                        .requestMatchers("/actuator/health", "/actuator/info", "/actuator/prometheus", "/api/v1/auth/login").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth -> oauth
                         .jwt(Customizer.withDefaults())

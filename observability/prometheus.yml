@@ -1,0 +1,8 @@
+# Scrapes the backend running on the host (mvnw spring-boot:run on port 8080).
+global:
+  scrape_interval: 10s
+scrape_configs:
+  - job_name: orchestrix
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:8080"]

@@ -3,6 +3,7 @@ package com.orchestrix.execution.engine;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orchestrix.common.config.OrchestrixProperties;
+import com.orchestrix.common.observability.OrchestrixMetrics;
 import com.orchestrix.identity.WorkspaceAccessService;
 import com.orchestrix.identity.domain.WorkspaceRole;
 import com.orchestrix.tool.ToolContext;
@@ -54,9 +55,11 @@ public class TaskWorker {
     private final ExecutorService handlerExecutor = Executors.newVirtualThreadPerTaskExecutor();
     private final AtomicLong processed = new AtomicLong();
     private final AtomicReference<Instant> lastPollAt = new AtomicReference<>();
+    private final OrchestrixMetrics metrics;
 
     public TaskWorker(TaskClaimer claimer, ExecutionEngine engine, ToolRegistry tools, WorkspaceAccessService access,
-                      ConcurrencyRetry retry, ObjectMapper mapper, Clock clock, OrchestrixProperties properties) {
+                      ConcurrencyRetry retry, ObjectMapper mapper, Clock clock, OrchestrixProperties properties,
+                      OrchestrixMetrics metrics) {
         this.claimer = claimer;
         this.engine = engine;
         this.tools = tools;
@@ -65,6 +68,7 @@ public class TaskWorker {
         this.mapper = mapper;
         this.clock = clock;
         this.leaseMs = properties.worker().leaseDurationMs();
+        this.metrics = metrics;
         this.workerId = "worker-" + UUID.randomUUID().toString().substring(0, 8);
     }
 
@@ -75,7 +79,7 @@ public class TaskWorker {
         if (claimed.isEmpty()) {
             return false;
         }
-        process(claimed.get());
+        process(claimed.get(), "poll");
         return true;
     }
 
@@ -83,13 +87,19 @@ public class TaskWorker {
     public boolean runTaskForEvent(String consumer, long eventId, String eventType, Long taskId) {
         Optional<ClaimedTask> claimed = retry.run("claim",
                 () -> claimer.claimForEvent(consumer, eventId, eventType, taskId, workerId, leaseMs));
-        claimed.ifPresent(this::process);
+        claimed.ifPresent(task -> process(task, "event"));
         return claimed.isPresent();
     }
 
-    private void process(ClaimedTask task) {
+    private void process(ClaimedTask task, String path) {
+        long started = System.nanoTime();
         TaskOutcome outcome = execute(task);
-        retry.run("complete", () -> engine.completeTask(task, outcome));
+        metrics.taskExecuted(task.taskType(), outcome instanceof TaskOutcome.Failure f ? f.category() : "SUCCESS", path,
+                java.time.Duration.ofNanos(System.nanoTime() - started));
+        boolean applied = retry.run("complete", () -> engine.completeTask(task, outcome));
+        if (!applied) {
+            metrics.staleResultDiscarded();
+        }
         processed.incrementAndGet();
     }
 

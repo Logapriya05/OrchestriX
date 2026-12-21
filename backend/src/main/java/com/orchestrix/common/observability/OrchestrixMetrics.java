@@ -1,0 +1,84 @@
+package com.orchestrix.common.observability;
+
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import java.math.BigDecimal;
+import java.time.Duration;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+/**
+ * Application metrics, all prefixed "orchestrix.". Tags are low-cardinality on purpose (tool
+ * name, outcome category, provider): never ids, goals or anything user-written.
+ */
+@Component
+public class OrchestrixMetrics {
+
+    private final MeterRegistry registry;
+
+    public OrchestrixMetrics(MeterRegistry registry, JdbcTemplate jdbc) {
+        this.registry = registry;
+        Gauge.builder("orchestrix.outbox.backlog", jdbc,
+                        db -> count(db, "SELECT count(*) FROM outbox_events WHERE published_at IS NULL"))
+                .description("Outbox events not yet published to Kafka").register(registry);
+        Gauge.builder("orchestrix.tasks.ready", jdbc,
+                        db -> count(db, "SELECT count(*) FROM task_executions WHERE status IN ('READY', 'RETRY_WAIT')"))
+                .description("Tasks waiting for a worker").register(registry);
+        Gauge.builder("orchestrix.tasks.running", jdbc,
+                        db -> count(db, "SELECT count(*) FROM task_executions WHERE status = 'RUNNING'"))
+                .description("Tasks currently leased by a worker").register(registry);
+    }
+
+    private static double count(JdbcTemplate jdbc, String sql) {
+        try {
+            Long n = jdbc.queryForObject(sql, Long.class);
+            return n == null ? Double.NaN : n;
+        } catch (RuntimeException e) {
+            return Double.NaN; // database unavailable: report "no data", not zero
+        }
+    }
+
+    /** One tool run on a worker. outcome = SUCCESS or the failure category (TIMEOUT, NOT_AUTHORIZED, ...). */
+    public void taskExecuted(String tool, String outcome, String path, Duration duration) {
+        Timer.builder("orchestrix.task.duration")
+                .description("Tool execution time per attempt")
+                .tag("tool", tool).tag("outcome", outcome).tag("path", path)
+                .register(registry).record(duration);
+    }
+
+    /** A worker's result was discarded because its lease had been taken over (fencing). */
+    public void staleResultDiscarded() {
+        Counter.builder("orchestrix.task.stale_results").register(registry).increment();
+    }
+
+    public void leasesRecovered(int count) {
+        if (count > 0) {
+            Counter.builder("orchestrix.lease.recovered").register(registry).increment(count);
+        }
+    }
+
+    public void executionStarted(boolean created) {
+        Counter.builder("orchestrix.executions.started").tag("deduplicated", String.valueOf(!created))
+                .register(registry).increment();
+    }
+
+    public void aiCall(String provider, String status, Duration latency, Integer inputTokens, Integer outputTokens,
+                       BigDecimal costUsd) {
+        Timer.builder("orchestrix.ai.latency").tag("provider", provider).tag("status", status)
+                .register(registry).record(latency);
+        if (inputTokens != null) {
+            Counter.builder("orchestrix.ai.tokens").tag("provider", provider).tag("direction", "input")
+                    .register(registry).increment(inputTokens);
+        }
+        if (outputTokens != null) {
+            Counter.builder("orchestrix.ai.tokens").tag("provider", provider).tag("direction", "output")
+                    .register(registry).increment(outputTokens);
+        }
+        if (costUsd != null && costUsd.signum() > 0) {
+            Counter.builder("orchestrix.ai.cost").baseUnit("usd").tag("provider", provider)
+                    .register(registry).increment(costUsd.doubleValue());
+        }
+    }
+}

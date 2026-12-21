@@ -41,10 +41,18 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
   endpoint:
     health:
       show-details: never
+  metrics:
+    tags:
+      application: orchestrix
+  tracing:
+    # Every request gets a trace id (shown in log lines). Spans are exported only when an OTLP
+    # endpoint is configured, e.g. MANAGEMENT_OTLP_TRACING_ENDPOINT=http://localhost:4318/v1/traces
+    sampling:
+      probability: ${ORCHESTRIX_TRACING_SAMPLING:1.0}
 
 orchestrix:
   security:

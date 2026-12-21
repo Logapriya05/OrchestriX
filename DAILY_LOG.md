@@ -71,3 +71,15 @@
 
 **Not verified**
 - No call to the real Anthropic API was made (no key in the build environment, and it would be billed).
+
+## 2026-12-21 (Phase 2, part 3)
+
+**Done**
+- Micrometer metrics at `/actuator/prometheus`, OpenTelemetry tracing hooks, Resilience4j circuit breaker around AI calls (ADR-015). Optional Prometheus + Grafana compose profile with a provisioned "OrchestriX operations" dashboard.
+
+**Commands run and results**
+- `./mvnw -B verify` with Docker → 37 unit + 35 integration tests (new `ObservabilityIT`: Prometheus output, breaker opens after provider timeouts), 0 failures.
+- `docker compose --profile observability up -d` + backend jar + `node scripts/smoke-test.mjs` → smoke test passed; Prometheus target `up`; every dashboard query evaluated without error (zeros only where nothing happened: no lease recoveries, no AI cost with the fake provider); Grafana 12.1.1 healthy with the dashboard provisioned; screenshot in `docs/screenshots/grafana-operations.png`.
+
+**Not verified**
+- Span export to a real OTLP collector.

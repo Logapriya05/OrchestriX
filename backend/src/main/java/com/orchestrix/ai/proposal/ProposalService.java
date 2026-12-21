@@ -14,6 +14,8 @@ import com.orchestrix.audit.Actor;
 import com.orchestrix.audit.EventRecorder;
 import com.orchestrix.common.api.ApiException;
 import com.orchestrix.common.config.OrchestrixProperties;
+import com.orchestrix.common.observability.OrchestrixMetrics;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import com.orchestrix.identity.WorkspaceContext;
 import com.orchestrix.workflow.WorkflowService;
 import com.orchestrix.workflow.domain.WorkflowDefinition;
@@ -63,13 +65,15 @@ public class ProposalService {
     private final long timeoutMs;
     private final TransactionTemplate transactions;
     private final AiRateLimiter rateLimiter;
+    private final CircuitBreaker breaker;
+    private final OrchestrixMetrics metrics;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public ProposalService(AiGateway gateway, PromptTemplates prompts, WorkflowSpecParser parser,
                            WorkflowValidator validator, WorkflowService workflows, WorkflowProposalRepository proposals,
                            AiRequestLogRepository aiRequests, EventRecorder events, ObjectMapper mapper, Clock clock,
                            OrchestrixProperties properties, PlatformTransactionManager transactionManager,
-                           AiRateLimiter rateLimiter) {
+                           AiRateLimiter rateLimiter, AiCircuitBreaker aiCircuitBreaker, OrchestrixMetrics metrics) {
         this.gateway = gateway;
         this.prompts = prompts;
         this.parser = parser;
@@ -83,6 +87,8 @@ public class ProposalService {
         this.timeoutMs = properties.ai().timeoutMs();
         this.transactions = new TransactionTemplate(transactionManager);
         this.rateLimiter = rateLimiter;
+        this.breaker = aiCircuitBreaker.get();
+        this.metrics = metrics;
     }
 
     /**
@@ -97,18 +103,35 @@ public class ProposalService {
         long started = System.nanoTime();
         AiCompletion completion = null;
         String errorCategory = null;
-        try {
-            Future<AiCompletion> future = executor.submit(() -> gateway.complete(prompt));
-            completion = future.get(timeoutMs, TimeUnit.MILLISECONDS);
-        } catch (TimeoutException e) {
-            errorCategory = "TIMEOUT";
-        } catch (ExecutionException e) {
-            errorCategory = e.getCause() instanceof AiProviderException ape ? ape.getCategory().name() : "PROVIDER_ERROR";
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            errorCategory = "PROVIDER_ERROR";
+        if (!breaker.tryAcquirePermission()) {
+            // Provider has been failing: fail fast instead of making every user wait for the timeout.
+            errorCategory = "CIRCUIT_OPEN";
+        } else {
+            try {
+                Future<AiCompletion> future = executor.submit(() -> gateway.complete(prompt));
+                completion = future.get(timeoutMs, TimeUnit.MILLISECONDS);
+            } catch (TimeoutException e) {
+                errorCategory = "TIMEOUT";
+            } catch (ExecutionException e) {
+                errorCategory = e.getCause() instanceof AiProviderException ape ? ape.getCategory().name() : "PROVIDER_ERROR";
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                errorCategory = "PROVIDER_ERROR";
+            }
+            long elapsed = System.nanoTime() - started;
+            if (completion != null) {
+                breaker.onSuccess(elapsed, TimeUnit.NANOSECONDS);
+            } else if (AiCircuitBreaker.countsAsProviderFailure(errorCategory)) {
+                breaker.onError(elapsed, TimeUnit.NANOSECONDS, new AiProviderFailure(errorCategory));
+            } else {
+                breaker.releasePermission(); // e.g. a refusal: the provider is healthy
+            }
         }
         long latencyMs = (System.nanoTime() - started) / 1_000_000;
+        metrics.aiCall(gateway.providerName(), completion == null ? errorCategory : "SUCCESS",
+                java.time.Duration.ofMillis(latencyMs),
+                completion == null ? null : completion.inputTokens(), completion == null ? null : completion.outputTokens(),
+                completion == null ? null : completion.estimatedCostUsd());
         Outcome outcome = completion == null ? Outcome.failed(errorCategory) : interpret(ctx, completion.text());
         AiCompletion done = completion;
         String providerError = errorCategory;
@@ -247,5 +270,12 @@ public class ProposalService {
     @PreDestroy
     void shutdown() {
         executor.shutdownNow();
+    }
+
+    /** Marker exception so the circuit breaker can record a categorized provider failure. */
+    static final class AiProviderFailure extends RuntimeException {
+        AiProviderFailure(String category) {
+            super(category, null, false, false);
+        }
     }
 }

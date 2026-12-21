@@ -113,6 +113,21 @@ Calls are billed to your Anthropic account. Each call is limited per workspace
 estimated cost. The model's reply goes through the same parser and validator as before; it can
 only ever become a proposal that a person reviews.
 
+### Optional: metrics and dashboard
+
+`/actuator/prometheus` exports task runs by tool and outcome, task duration, queue depth,
+outbox backlog, lease recoveries, stale results, AI calls/tokens/cost and the AI circuit breaker
+state. Every request also gets a trace id in its log lines; spans are exported only if you set
+`MANAGEMENT_OTLP_TRACING_ENDPOINT` (for example to a local Jaeger or Grafana Tempo).
+
+```bash
+docker compose --profile observability up -d   # Prometheus :9090 + Grafana :3000 (~512 MB together)
+```
+
+Open http://localhost:3000 and pick the "OrchestriX operations" dashboard.
+
+![Grafana](docs/screenshots/grafana-operations.png)
+
 ### How the Kafka path works
 
 The outbox publisher sends committed `outbox_events` rows to the `orchestrix.events` topic
@@ -155,7 +170,7 @@ Full request/response examples: [docs/api-examples.md](docs/api-examples.md).
 
 ## Limitations
 
-This runs locally and is not production-ready. Observability, resilience patterns
+This runs locally and is not production-ready. Threat-model tests
 and member management are not done yet (Phase 2 in progress). The full honest list is
 in [docs/known-limitations.md](docs/known-limitations.md). Progress is tracked in
 [DAILY_LOG.md](DAILY_LOG.md).

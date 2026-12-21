@@ -5,6 +5,8 @@
 #   docker compose down -v       remove container AND data volume (destructive)
 # Kafka is optional (profile "kafka"): docker compose --profile kafka up -d
 # then run the backend with ORCHESTRIX_KAFKA_ENABLED=true (see README).
+# Dashboards are optional (profile "observability"): docker compose --profile observability up -d
+# then open Grafana at http://localhost:3000 (dashboard "OrchestriX operations").
 services:
   db:
     image: postgres:16-alpine
@@ -47,6 +49,39 @@ services:
       KAFKA_NUM_PARTITIONS: 3
       KAFKA_HEAP_OPTS: "-Xms256m -Xmx256m"
     mem_limit: 640m
+    restart: unless-stopped
+
+  prometheus:
+    profiles: ["observability"]
+    image: prom/prometheus:v3.5.0
+    container_name: orchestrix-prometheus
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=2d"]
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # reach the backend on the host (Linux; built in on Docker Desktop)
+    ports:
+      - "9090:9090"
+    mem_limit: 256m
+    restart: unless-stopped
+
+  grafana:
+    profiles: ["observability"]
+    image: grafana/grafana:12.1.1
+    container_name: orchestrix-grafana
+    environment:
+      # Local only: anonymous read-only access, so no password is needed to view the dashboard.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me-locally}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on: [prometheus]
+    mem_limit: 256m
     restart: unless-stopped
 
 volumes:

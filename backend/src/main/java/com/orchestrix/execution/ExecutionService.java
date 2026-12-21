@@ -1,5 +1,6 @@
 package com.orchestrix.execution;
 
+import com.orchestrix.common.observability.OrchestrixMetrics;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -44,11 +45,13 @@ public class ExecutionService {
     private final WorkflowVersionRepository versions;
     private final AuditEventRepository audit;
     private final ObjectMapper mapper;
+    private final OrchestrixMetrics metrics;
 
     public ExecutionService(ExecutionEngine engine, ConcurrencyRetry retry, WorkflowExecutionRepository executions,
                             TaskExecutionRepository tasks, ApprovalRequestRepository approvals,
                             WorkflowDefinitionRepository workflows, WorkflowVersionRepository versions,
-                            AuditEventRepository audit, ObjectMapper mapper) {
+                            AuditEventRepository audit, ObjectMapper mapper,
+                            OrchestrixMetrics metrics) {
         this.engine = engine;
         this.retry = retry;
         this.executions = executions;
@@ -58,9 +61,16 @@ public class ExecutionService {
         this.versions = versions;
         this.audit = audit;
         this.mapper = mapper;
+        this.metrics = metrics;
     }
 
     public ExecutionEngine.StartResult start(WorkspaceContext ctx, Long workflowId, String idempotencyKey) {
+        ExecutionEngine.StartResult result = startOnce(ctx, workflowId, idempotencyKey);
+        metrics.executionStarted(result.created());
+        return result;
+    }
+
+    private ExecutionEngine.StartResult startOnce(WorkspaceContext ctx, Long workflowId, String idempotencyKey) {
         if (idempotencyKey != null && (idempotencyKey.isBlank() || idempotencyKey.length() > 100)) {
             throw ApiException.badRequest("Idempotency-Key must be 1-100 characters");
         }
