@@ -1,0 +1,86 @@
+# Architecture
+
+## Components
+
+```
+┌──────────── Browser ────────────┐
+│ React + TS (Vite dev server)    │  /api proxied to :8080
+└───────────────┬─────────────────┘
+                │ JSON + Bearer JWT + X-Workspace-Id
+┌───────────────▼──────────────────────────────────────────────────────────┐
+│ Spring Boot (one JVM)                                                     │
+│                                                                           │
+│  identity   SecurityConfig (JWT), AuthController, WorkspaceAccessService, │
+│             @CurrentWorkspace resolver -> WorkspaceContext                │
+│  workflow   WorkflowController -> WorkflowService                         │
+│             spec/: WorkflowSpecParser (strict JSON), WorkflowValidator    │
+│  execution  ExecutionController, ApprovalController, AdminController      │
+│             ExecutionService (facade, DTOs, lock-conflict retry)          │
+│             engine/: ExecutionEngine (all state transitions)              │
+│                      TaskClaimer (SKIP LOCKED claim + lease)              │
+│                      TaskWorker (runs tools, no transaction held)         │
+│                      LeaseRecoveryJob, WorkerScheduler, RetryPolicy       │
+│  tool       ToolRegistry (allowlist) + 4 ToolHandlers                     │
+│  ai         AiGateway <- FakeAiGateway, PromptTemplates, ProposalService  │
+│  audit      EventRecorder -> audit_events + outbox_events (same tx)       │
+└───────────────┬──────────────────────────────────────────────────────────┘
+                │ JDBC (Hikari, 8 connections)
+┌───────────────▼────────────┐
+│ PostgreSQL 16 (Flyway V1-4)│
+└────────────────────────────┘
+```
+
+## Module responsibilities
+
+| Package | Owns | Never does |
+|---|---|---|
+| `identity` | users, workspaces, memberships, tokens, per-request authorization | business state |
+| `workflow` | definitions, immutable versions, validation, publishing | executions |
+| `execution` | executions, tasks, dependencies, approvals, scheduling, claiming, recovery | tool logic |
+| `tool` | the allowlist and each tool's parameter schema and behaviour | DB access |
+| `ai` | model calls, prompt versions, call log, proposals | publishing or running workflows |
+| `audit` | audit rows and outbox rows | decisions |
+
+## Key flows
+
+### Publish
+`POST /workflows/{id}/publish` → lock the definition row → re-parse the version JSON → `WorkflowValidator.validateForRole` → if errors: 422 Problem Details with the list → else archive the old PUBLISHED version (flush first because of the partial unique index) → mark this one PUBLISHED → audit.
+
+### Start an execution (one transaction)
+1. Idempotency-Key already used in this workspace? Return that execution (200).
+2. Load the PUBLISHED version, validate again for the caller's role.
+3. Insert `workflow_executions` (PENDING → RUNNING), one `task_executions` row per task (BLOCKED, `requires_approval` = task flag OR tool policy), then the `task_dependencies` rows.
+4. `advance()`: every BLOCKED task whose prerequisites all SUCCEEDED becomes READY (or WAITING_FOR_APPROVAL + an `approval_requests` row). Recompute the execution status.
+5. Each change writes audit + outbox rows. Commit. A unique-constraint race on the idempotency key is caught and the winner is returned.
+
+### Worker loop (`TaskWorker.runOnce`)
+1. **Claim** (short tx): the SKIP LOCKED UPDATE in `TaskClaimer`; load the task's params and its prerequisites' outputs; record `TASK_STARTED`.
+2. **Run** (no tx, no locks): re-check the requester still has the tool's role; validate params; run the handler on a virtual thread with the tool's timeout; cap output at 16 KB.
+3. **Complete** (short tx): lock the execution row; accept the result only if the task is still RUNNING under this worker and attempt; then SUCCEEDED → `advance()`, or retryable failure with attempts left → RETRY_WAIT with backoff, or FAILED → fail the execution and cancel tasks that have not started.
+
+### Lease recovery
+Every 5 s: find RUNNING tasks with `lease_expires_at < now()`; for each, lock its execution, re-check, then RETRY_WAIT (attempts left) or TIMED_OUT + fail the execution.
+
+### Approval
+Approve: lock execution → approval must be PENDING → task WAITING_FOR_APPROVAL → READY → `advance()` (execution back to RUNNING). Reject: task FAILED (`APPROVAL_REJECTED`) → execution FAILED.
+
+### AI proposal
+`POST /workflow-proposals` (no tx while the model runs) → `PromptTemplates.workflowProposal` (versioned; goal passed as data) → `AiGateway.complete` with a timeout → strict parse `{name, workflow}` → `WorkflowValidator.validateForRole` → short tx: save `ai_requests` + `workflow_proposals` (PENDING_REVIEW / INVALID / FAILED). Accept re-validates with the reviewer's role and creates a DRAFT workflow.
+
+## Transaction boundaries
+
+| Operation | Transaction | Locks |
+|---|---|---|
+| claim | one statement + audit insert | row lock on the claimed task (SKIP LOCKED) |
+| tool run | none | none |
+| complete / approve / cancel / retry / lease recovery | one per call, re-run on optimistic conflict (max 3) | `workflow_executions` row FOR UPDATE |
+| new version / publish | one | `workflow_definitions` row FOR UPDATE |
+| AI call | none during the call; one short tx to save | none |
+
+## Data model (Flyway)
+
+- V1 `users`, `workspaces`, `workspace_members`
+- V2 `workflow_definitions` (unique name per workspace), `workflow_versions` (unique `(workflow_id, version_number)`, partial unique index: one PUBLISHED per workflow)
+- V3 `workflow_executions` (unique `(workspace_id, idempotency_key)`), `task_executions` (unique `(execution_id, task_key)`, CHECKs: attempts ≤ max, RUNNING ⇒ lease), `task_dependencies`, `approval_requests` (one PENDING per task), `audit_events`, `outbox_events`
+- V4 `ai_requests`, `workflow_proposals`
+- Seed (`db/seed/V100`): three demo users in two workspaces

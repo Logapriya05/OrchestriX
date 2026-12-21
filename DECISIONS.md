@@ -1,0 +1,57 @@
+# Architecture decisions
+
+Each entry: context, decision, alternatives, consequences.
+
+## ADR-001 Modular monolith with an in-process worker
+- **Context:** One developer, 8 GB laptop, spec asks for clear architecture, not microservices.
+- **Decision:** One Spring Boot app with packages `identity`, `workflow`, `execution`, `tool`, `ai`, `audit`. The worker (`TaskWorker` + `WorkerScheduler`) runs in the same JVM on a timer and can be switched off with `ORCHESTRIX_WORKER_ENABLED=false`, so API-only and worker-only nodes are possible from the same jar.
+- **Alternatives:** Separate worker service; microservices per module.
+- **Consequences:** Simple to run and debug. Module boundaries are package-level only (no enforced compile-time boundaries yet).
+
+## ADR-002 PostgreSQL is the source of truth and the queue (Kafka deferred)
+- **Context:** Spec allows "complete PostgreSQL-backed worker execution first and add Kafka after the durable engine works". Kafka + ZooKeeper/KRaft costs about 1 GB RAM locally.
+- **Decision:** Workers poll `task_executions` and claim with `FOR UPDATE SKIP LOCKED`. Every state change also writes an `outbox_events` row in the same transaction; no publisher reads it yet.
+- **Alternatives:** Kafka now; Redis queue.
+- **Consequences:** Exactly one moving part to keep consistent. Polling adds up to `poll-interval-ms` (500 ms) latency. The outbox is ready for a Kafka publisher (Phase 2) without changing the engine. `inbox_events` is not created until there is a consumer that needs it.
+
+## ADR-003 Atomic claims: conditional UPDATE + SKIP LOCKED, plus a lease
+- **Context:** A task must never run on two workers at once, and a crashed worker must not hold a task forever.
+- **Decision:** `TaskClaimer` runs one statement: a CTE selects the oldest READY (or due RETRY_WAIT) task of a RUNNING execution `FOR UPDATE OF c SKIP LOCKED`, and the UPDATE sets RUNNING, `lease_owner`, `lease_expires_at = now() + lease`, increments `attempt_count` and `version`. `LeaseRecoveryJob` reschedules RUNNING tasks whose lease passed.
+- **Alternatives:** Optimistic-only claims (`UPDATE … WHERE status='READY' AND version=?`) which cause many failed races under load; advisory locks.
+- **Consequences:** Concurrent workers take different rows without blocking each other (tested with 6 threads × 20 tasks). Delivery is at-least-once: if a worker is slower than its lease, the task can run again; tools declare `idempotent` and receive an idempotency key (`executionId:taskKey`).
+
+## ADR-004 Fencing with (workerId, attempt) and a per-execution row lock
+- **Context:** Two problems: (1) a slow worker reporting after its lease was recovered; (2) two workers finishing two prerequisites at the same moment, each not seeing the other's commit, so the dependent task is never unblocked.
+- **Decision:** (1) `completeTask` only accepts a result if the task is still RUNNING with the same `lease_owner` and `attempt_count`; otherwise it records `STALE_RESULT_DISCARDED`. (2) Every engine operation that changes an execution's tasks first takes `SELECT … FOR UPDATE` on the `workflow_executions` row. `TaskExecution` has an `@Version` column so a claim racing a cancel becomes an optimistic-lock failure that `ConcurrencyRetry` re-runs.
+- **Alternatives:** SERIALIZABLE isolation for everything (more aborts, harder to reason about).
+- **Consequences:** Per-execution changes are serialized; different executions still run in parallel.
+
+## ADR-005 State machines in the domain, not in controllers
+- **Decision:** `TaskStatus` / `ExecutionStatus` hold the allowed-transition tables; entity methods (`markReady`, `succeed`, `scheduleRetry`…) refuse illegal moves. Only `ExecutionEngine` calls them. Database CHECK constraints back the most important invariants (`attempt_count <= max_attempts`, RUNNING ⇒ lease present, no self-dependency, one PUBLISHED version per workflow, one PENDING approval per task).
+- **Consequences:** Illegal transitions fail loudly in tests; even a bug in service code cannot exceed the retry ceiling.
+
+## ADR-006 Immutable workflow versions
+- **Decision:** `definition_json` is insert-only (`updatable = false`). Editing creates version n+1. Executions store `workflow_version_id`. Publishing archives the previously published version.
+- **Consequences:** A running execution is never affected by later edits (tested).
+
+## ADR-007 Cooperative cancellation
+- **Decision:** Cancel marks the execution CANCELLED and cancels every task that has not started. A RUNNING task is not interrupted: its real outcome is recorded when it finishes, but nothing new is scheduled.
+- **Alternatives:** Interrupting threads (unsafe for external side effects that may already be in flight).
+- **Consequences:** The record reflects what actually happened. Long-running tools would need a cancellation check (none exist yet).
+
+## ADR-008 Retry policy
+- **Decision:** Errors are retryable (timeouts, provider unavailable, unexpected handler errors) or permanent (bad input, authorization, approval rejected, output too large). Retryable errors wait `half + random(half)` of `min(max, base·2^(n-1))` (equal jitter). A timed-out non-idempotent tool is **not** retried (ambiguous outcome). Operator retry resets only FAILED/TIMED_OUT/CANCELLED tasks; SUCCEEDED tasks are never re-run.
+
+## ADR-009 JWT with Spring's resource server; roles stay in the database
+- **Decision:** `spring-boot-starter-oauth2-resource-server` validates HS256 tokens (Nimbus), `JwtEncoder` issues them at login. The token carries only the user id; workspace roles are read from `workspace_members` on every request via `@CurrentWorkspace`.
+- **Alternatives:** Sessions + cookies (needs CSRF handling); roles in the token (stale after a role change); a third-party JWT library.
+- **Consequences:** Removing a member takes effect immediately, including for tasks already queued (the worker re-checks the requester's role before running each task). Tokens cannot be revoked before expiry (8 h default).
+
+## ADR-010 AI is proposal-only, behind a provider-neutral gateway
+- **Decision:** `AiGateway` interface; `FakeAiGateway` is the only adapter (deterministic, keyword-based, with triggers that simulate timeouts, malformed JSON, unknown tools and cycles). Output is parsed strictly (unknown fields rejected) and validated by the same `WorkflowValidator` with the caller's role. Valid → `PENDING_REVIEW`; accepting creates a DRAFT workflow that still needs publish + run. Every call is logged in `ai_requests`.
+- **Alternatives:** Spring AI with a real provider now.
+- **Consequences:** CI needs no API key. Real-provider adapter, rate limits and cost tracking are Phase 2.
+
+## ADR-011 Tool allowlist compiled into the app
+- **Decision:** Tools are Spring beans implementing `ToolHandler`; `ToolRegistry` is the allowlist. `http.mock` takes an endpoint *name*, never a URL. No shell, code or SQL tool exists. The spec's `tool_definitions` table is not created: definitions live in code, so there is nothing to tamper with at runtime.
+- **Consequences:** Adding a tool is a code change and a deploy, which is intended for this MVP.

@@ -1,0 +1,41 @@
+# Daily log
+
+## Status
+
+| Work package | Status | Evidence / remaining issue |
+|---|---|---|
+| WP1 Foundation: Spring Boot, PostgreSQL, Flyway, Compose, env template, CI, health | Verified | App starts; `/actuator/health` UP; CI workflow added |
+| WP1 Identity, workspace membership, scoped authorization | Verified | `ApiIT` (401/403/404 cases), `ExecutionEngineIT.workflowsAreInvisibleAcrossWorkspaces` |
+| WP1 Schema: definitions, versions, executions, tasks, dependencies, approvals, audit, outbox, AI | Verified | Flyway V1–V4, `ddl-auto=validate` passes |
+| WP1 Workflow create/get/version APIs + React list/detail | Verified | API tests, browser run (screenshots) |
+| WP2 DAG validation | Verified | `WorkflowValidatorTest` (11), cyclic publish 422 in `ApiIT` and smoke test |
+| WP2 Deterministic scheduler | Verified | `diamondRunsInDependencyOrderAndPassesData` |
+| WP2 Atomic claims with lease | Verified | `concurrentWorkersNeverClaimTheSameTask` (6 threads, 20 tasks) |
+| WP2 Tool registry (4 safe tools) | Verified | `ToolHandlersTest` |
+| WP2 Execution status/timeline APIs + React | Verified | `ApiIT`, smoke test, screenshots |
+| WP3 Retry/backoff, lease recovery, cancel, audit | Verified | 8 engine ITs covering each path |
+| WP3 Outbox | Partly | Rows written transactionally (tested); no publisher/Kafka yet (deferred) |
+| WP3 AI gateway + fake provider + proposal review | Verified | 4 proposal tests in `ApiIT`, smoke test |
+| WP3 Human approval gate | Verified | approve and reject ITs, smoke test |
+| WP3 Smoke test | Verified | `node scripts/smoke-test.mjs` → 26/26 PASS |
+
+## 2026-12-21
+
+**Done**
+- Audited: no OrchestriX repository existed; created `Logapriya05/OrchestriX` (private, owner created it) and built from scratch, reusing NEXORA's conventions (Spring Boot 3.5.16, Java 21, Flyway seed folder, Problem Details, opt-in DB tests).
+- Backend: all three work packages (see table). Frontend: login, workflows, versions, runs with live polling, approvals, timeline, AI proposals, operations.
+- Docs: README, DECISIONS (11 ADRs), architecture, API examples, known limitations, handoff.
+
+**Commands run and results**
+- `./mvnw -B test` → 27 tests, 0 failures.
+- `ORCHESTRIX_IT_DB=true ./mvnw -B verify` (PostgreSQL 16) → 27 unit + 27 integration tests, 0 failures, BUILD SUCCESS.
+- `npm run lint` → 0 warnings; `npm run build` → success.
+- `node scripts/smoke-test.mjs` against the running app → SMOKE TEST PASSED (26 checks).
+- Headless Chrome walkthrough of the UI (create → validate → publish → run → approve → completed; AI proposals; operations) → no console errors; screenshots in `docs/screenshots/`.
+
+**Not verified**
+- CI on GitHub Actions has not been observed running yet (workflow file pushed; check the Actions tab).
+- Docker Compose itself was not run in the build environment (no Docker daemon there); PostgreSQL 16 was run directly instead. Run `docker compose up -d db` on the laptop to confirm.
+
+**Next**
+- Phase 2 item 1: Testcontainers for the integration tests (removes the opt-in switch), then the outbox publisher + Kafka consumer with an inbox table.
