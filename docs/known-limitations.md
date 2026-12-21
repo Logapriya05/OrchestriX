@@ -3,8 +3,6 @@
 Honest list of what this MVP does not do yet. Items marked Phase 2 come from the build spec.
 
 ## Deferred (Phase 2)
-- **Kafka worker path and outbox publisher.** Outbox rows are written transactionally but nothing publishes them; there is no `inbox_events` table or consumer deduplication yet. Workers poll PostgreSQL.
-- **Testcontainers.** Integration tests need a running PostgreSQL and `ORCHESTRIX_IT_DB=true`.
 - **Real LLM provider.** Only the deterministic fake adapter exists. No Spring AI, rate limiting, token budgets or real cost figures (cost is recorded as 0).
 - **Observability.** Actuator health only; no Micrometer metrics, tracing or dashboards. Worker health shows this node's worker only.
 - **Resilience4j / circuit breakers** around providers.
@@ -25,4 +23,6 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 - **Mixed clocks.** Lease expiry is set with the database clock and checked with both clocks; they must not drift much (same machine locally).
 - **Tools are mocks.** `http.mock` and `notify.mock` never touch the network. Real integrations need provider idempotency keys and reconciliation for ambiguous outcomes.
 - **Pagination** is fixed (latest 50/100) on list endpoints.
-- **Docker Compose** was written but not run in the build environment; verify locally.
+- **Kafka is optional and off by default.** The outbox publisher marks a row published only after the broker acks it, so a crash between send and mark can publish twice; the consumer's inbox table absorbs that. Publishing stops at the first failure in a batch to keep per-execution order, so one bad row delays the rest (no poison-row skip yet). One topic, no schema registry; events are JSON.
+- **Testcontainers needs Docker.** Without Docker the integration tests are skipped (reported, not failed).
+- **Docker Compose**: the `db` service was run in the build environment; the `kafka` profile was validated (`docker compose config`) and the same image ran under Testcontainers, but the compose service itself was not started there.

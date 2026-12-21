@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orchestrix.audit.Actor;
 import com.orchestrix.audit.EventRecorder;
+import com.orchestrix.events.InboxService;
 import com.orchestrix.execution.domain.TaskExecution;
 import com.orchestrix.execution.domain.TaskExecutionRepository;
 import com.orchestrix.execution.domain.WorkflowExecution;
@@ -36,6 +37,7 @@ public class TaskClaimer {
                 JOIN workflow_executions e ON e.id = c.execution_id
                 WHERE e.status = 'RUNNING'
                   AND (c.status = 'READY' OR (c.status = 'RETRY_WAIT' AND c.next_attempt_at <= now()))
+                  %s
                 ORDER BY c.id
                 LIMIT 1
                 FOR UPDATE OF c SKIP LOCKED
@@ -58,9 +60,11 @@ public class TaskClaimer {
     private final WorkflowExecutionRepository executions;
     private final EventRecorder events;
     private final ObjectMapper mapper;
+    private final InboxService inbox;
 
     public TaskClaimer(JdbcTemplate jdbc, TaskExecutionRepository tasks, WorkflowExecutionRepository executions,
-                       EventRecorder events, ObjectMapper mapper) {
+                       EventRecorder events, ObjectMapper mapper, InboxService inbox) {
+        this.inbox = inbox;
         this.jdbc = jdbc;
         this.tasks = tasks;
         this.executions = executions;
@@ -68,9 +72,40 @@ public class TaskClaimer {
         this.mapper = mapper;
     }
 
+    private static final String CLAIM_ANY = CLAIM_SQL.formatted("");
+    private static final String CLAIM_ONE = CLAIM_SQL.formatted("AND c.id = ?");
+
+    /** Claims the oldest claimable task (poller path). */
     @Transactional
     public Optional<ClaimedTask> claimNext(String workerId, long leaseMs) {
-        List<Long> claimed = jdbc.queryForList(CLAIM_SQL, Long.class, workerId, leaseMs);
+        return load(jdbc.queryForList(CLAIM_ANY, Long.class, workerId, leaseMs), workerId);
+    }
+
+    /**
+     * Claims one specific task (event path). Same guarantees: if the poller or another consumer
+     * already took it, or it is not claimable, nothing happens.
+     */
+    @Transactional
+    public Optional<ClaimedTask> claimById(Long taskId, String workerId, long leaseMs) {
+        // Placeholder order follows the SQL text: the CTE's "c.id = ?" comes before the SET clause.
+        return load(jdbc.queryForList(CLAIM_ONE, Long.class, taskId, workerId, leaseMs), workerId);
+    }
+
+    /**
+     * Event path: record the event in the inbox and claim the task in ONE transaction. If the
+     * claim fails, the inbox row rolls back too, so Kafka's redelivery gets another try instead
+     * of being dropped as a duplicate. A duplicate event returns empty without touching the task.
+     */
+    @Transactional
+    public Optional<ClaimedTask> claimForEvent(String consumer, long eventId, String eventType, Long taskId,
+                                               String workerId, long leaseMs) {
+        if (!inbox.firstDelivery(consumer, eventId, eventType)) {
+            return Optional.empty();
+        }
+        return claimById(taskId, workerId, leaseMs);
+    }
+
+    private Optional<ClaimedTask> load(List<Long> claimed, String workerId) {
         if (claimed.isEmpty()) {
             return Optional.empty();
         }

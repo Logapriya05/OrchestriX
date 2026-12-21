@@ -75,11 +75,22 @@ public class TaskWorker {
         if (claimed.isEmpty()) {
             return false;
         }
-        ClaimedTask task = claimed.get();
+        process(claimed.get());
+        return true;
+    }
+
+    /** Event path: dedupe the event and try to claim exactly this task. Returns true if this worker ran it. */
+    public boolean runTaskForEvent(String consumer, long eventId, String eventType, Long taskId) {
+        Optional<ClaimedTask> claimed = retry.run("claim",
+                () -> claimer.claimForEvent(consumer, eventId, eventType, taskId, workerId, leaseMs));
+        claimed.ifPresent(this::process);
+        return claimed.isPresent();
+    }
+
+    private void process(ClaimedTask task) {
         TaskOutcome outcome = execute(task);
         retry.run("complete", () -> engine.completeTask(task, outcome));
         processed.incrementAndGet();
-        return true;
     }
 
     /** Drains up to maxTasks claimable tasks sequentially. */

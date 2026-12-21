@@ -1,0 +1,69 @@
+package com.orchestrix.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.orchestrix.common.config.OrchestrixProperties;
+import com.orchestrix.events.OutboxPublisher;
+import java.util.concurrent.CompletableFuture;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.SendResult;
+import org.springframework.transaction.PlatformTransactionManager;
+
+/** Publisher behaviour against a real database with a scripted broker (Kafka itself is off here). */
+class OutboxPublisherIT extends IntegrationTestBase {
+
+    @Autowired OrchestrixProperties properties;
+    @Autowired PlatformTransactionManager transactionManager;
+
+    @SuppressWarnings("unchecked")
+    private final KafkaTemplate<String, String> broker = mock(KafkaTemplate.class);
+
+    private long insertEvent(String type, long executionId) {
+        return jdbc.queryForObject("""
+                INSERT INTO outbox_events (aggregate_type, aggregate_id, event_type, payload)
+                VALUES ('TASK', 1, ?, jsonb_build_object('executionId', ?::bigint)) RETURNING id""",
+                Long.class, type, executionId);
+    }
+
+    private OutboxPublisher publisher() {
+        return new OutboxPublisher(jdbc, broker, properties, transactionManager);
+    }
+
+    @Test
+    void brokerFailureKeepsEventsAndStopsTheBatchToPreserveOrder() {
+        long first = insertEvent("FIRST", 7);
+        long second = insertEvent("SECOND", 7);
+        when(broker.send(anyString(), anyString(), any())).thenReturn(CompletableFuture.failedFuture(new IllegalStateException("down")));
+
+        assertThat(publisher().publishBatch()).isZero();
+
+        assertThat(jdbc.queryForObject("SELECT attempts FROM outbox_events WHERE id = ?", Integer.class, first)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_events WHERE published_at IS NULL", Long.class)).isEqualTo(2);
+        // The second event was never attempted, so it cannot overtake the first one.
+        verify(broker, never()).send(anyString(), anyString(), org.mockito.ArgumentMatchers.contains("SECOND"));
+        assertThat(second).isGreaterThan(first);
+    }
+
+    @Test
+    void successfulSendMarksEventsPublishedWithKeyAndEventId() {
+        long id = insertEvent("TASK_READY", 42);
+        when(broker.send(anyString(), anyString(), any()))
+                .thenReturn(CompletableFuture.completedFuture(new SendResult<>(null, null)));
+
+        assertThat(publisher().publishBatch()).isEqualTo(1);
+        assertThat(publisher().publishBatch()).isZero(); // nothing left, nothing re-sent
+
+        verify(broker).send(eq(properties.kafka().topic()), eq("42"),
+                org.mockito.ArgumentMatchers.contains("\"eventId\": " + id));
+        assertThat(jdbc.queryForObject("SELECT published_at IS NOT NULL FROM outbox_events WHERE id = ?", Boolean.class, id)).isTrue();
+    }
+}

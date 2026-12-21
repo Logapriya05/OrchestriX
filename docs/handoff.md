@@ -5,8 +5,9 @@ All three MVP work packages are implemented and tested: JWT auth with workspace 
 workflow versions, a DAG validator shared by manual and AI-proposed workflows, a PostgreSQL-backed
 worker with atomic SKIP LOCKED claims, leases, lease recovery, bounded retries with jitter,
 approval gates, cooperative cancel, operator retry, a per-transition audit + outbox trail, a
-fake-provider AI gateway with proposal review, and a React UI for all of it. Kafka, Testcontainers
-and a real LLM are deferred (see known-limitations.md).
+fake-provider AI gateway with proposal review, and a React UI for all of it. Phase 2 so far adds
+Testcontainers and an optional Kafka path (outbox publisher, consumer, inbox dedup). A real LLM is
+not done yet (see known-limitations.md).
 
 ## 2. Start and stop
 ```bash
@@ -21,7 +22,7 @@ docker compose stop db
 | Command | Result |
 |---|---|
 | `./mvnw -B test` | 27 tests, 0 failures |
-| `ORCHESTRIX_IT_DB=true ./mvnw -B verify` | 27 unit + 27 integration tests, 0 failures, BUILD SUCCESS (PostgreSQL 16) |
+| `./mvnw -B verify` (Docker running) | 27 unit + 32 integration tests, 0 failures, BUILD SUCCESS (Testcontainers: PostgreSQL 16, Kafka 3.9.2) |
 | `npm run lint` / `npm run build` | clean / built |
 | `node scripts/smoke-test.mjs` | 26/26 checks PASS |
 
@@ -31,17 +32,17 @@ See the table in README.md and full examples in api-examples.md.
 ## 5. Tables / migrations
 V1 users, workspaces, workspace_members · V2 workflow_definitions, workflow_versions ·
 V3 workflow_executions, task_executions, task_dependencies, approval_requests, audit_events,
-outbox_events · V4 ai_requests, workflow_proposals · seed V100 demo users.
+outbox_events · V4 ai_requests, workflow_proposals · V5 inbox_events · seed V100 demo users.
 
 ## 6. Environment variables
 See `.env.example` (all safe local values): `ORCHESTRIX_DB_URL/USER/PASSWORD/POOL_SIZE`,
 `ORCHESTRIX_SERVER_PORT`, `ORCHESTRIX_FLYWAY_LOCATIONS`, `ORCHESTRIX_JWT_SECRET` (≥ 32 chars),
 `ORCHESTRIX_TOKEN_TTL_MINUTES`, `ORCHESTRIX_WORKER_ENABLED/POLL_MS/LEASE_MS`,
 `ORCHESTRIX_LEASE_RECOVERY_MS`, `ORCHESTRIX_RETRY_BASE_MS/MAX_MS`, `ORCHESTRIX_AI_TIMEOUT_MS`,
-`ORCHESTRIX_IT_DB`, `ORCHESTRIX_TEST_DB_URL`.
+`ORCHESTRIX_KAFKA_ENABLED`, `ORCHESTRIX_KAFKA_BOOTSTRAP`, `ORCHESTRIX_KAFKA_TOPIC`, `ORCHESTRIX_OUTBOX_PUBLISH_MS`.
 
 ## 7. Deferred to Phase 2
-Testcontainers; outbox publisher + Kafka consumer + inbox dedup; Spring AI real provider with
+Spring AI real provider with
 timeouts/rate limits/cost; Resilience4j, Micrometer, OpenTelemetry; threat-model tests; lease
 heartbeat and in-process parallelism; execution-level timeout and approval expiry; member
 management API; optional RAG.

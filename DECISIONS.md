@@ -8,7 +8,7 @@ Each entry: context, decision, alternatives, consequences.
 - **Alternatives:** Separate worker service; microservices per module.
 - **Consequences:** Simple to run and debug. Module boundaries are package-level only (no enforced compile-time boundaries yet).
 
-## ADR-002 PostgreSQL is the source of truth and the queue (Kafka deferred)
+## ADR-002 PostgreSQL is the source of truth and the queue (Kafka added later as optional, see ADR-013)
 - **Context:** Spec allows "complete PostgreSQL-backed worker execution first and add Kafka after the durable engine works". Kafka + ZooKeeper/KRaft costs about 1 GB RAM locally.
 - **Decision:** Workers poll `task_executions` and claim with `FOR UPDATE SKIP LOCKED`. Every state change also writes an `outbox_events` row in the same transaction; no publisher reads it yet.
 - **Alternatives:** Kafka now; Redis queue.
@@ -55,3 +55,15 @@ Each entry: context, decision, alternatives, consequences.
 ## ADR-011 Tool allowlist compiled into the app
 - **Decision:** Tools are Spring beans implementing `ToolHandler`; `ToolRegistry` is the allowlist. `http.mock` takes an endpoint *name*, never a URL. No shell, code or SQL tool exists. The spec's `tool_definitions` table is not created: definitions live in code, so there is nothing to tamper with at runtime.
 - **Consequences:** Adding a tool is a code change and a deploy, which is intended for this MVP.
+
+## ADR-012 Testcontainers for integration tests
+- **Context:** MVP integration tests needed a hand-started PostgreSQL and an opt-in `ORCHESTRIX_IT_DB` switch, so `mvn verify` silently ran unit tests only on most machines.
+- **Decision:** One shared `PostgreSQLContainer("postgres:16-alpine")` per JVM with `@ServiceConnection`; tables are truncated between tests. `@Testcontainers(disabledWithoutDocker = true)` skips (not fails) when Docker is missing. Failsafe runs `*IT` in `verify`.
+- **Alternatives:** H2 (would not test `SKIP LOCKED`, partial indexes or CHECK constraints); keep the opt-in switch.
+- **Consequences:** Same PostgreSQL version as production in every run, CI no longer needs a service container. Tests need Docker; first run pulls images.
+
+## ADR-013 Kafka as an optional delivery path: outbox publisher + inbox
+- **Context:** Phase 2 asks for the outbox to be published to Kafka and consumed idempotently, without making the 8 GB laptop run a broker for every demo.
+- **Decision:** `OutboxPublisher` polls unpublished `outbox_events` with `FOR UPDATE SKIP LOCKED`, sends each with key = execution id (per-execution order on one partition), waits for the ack (`acks=all`, idempotent producer) and then sets `published_at`. On failure it bumps `attempts` and stops the batch. `TaskEventConsumer` reacts to "task READY" events and claims that exact task; the `inbox_events (consumer_name, event_id)` insert and the claim share one transaction, so a redelivery is a no-op and a failed claim leaves no inbox row. Everything is behind `ORCHESTRIX_KAFKA_ENABLED` (default false); the PostgreSQL poller stays on as a fallback.
+- **Alternatives:** Debezium CDC (another service to run); Kafka transactions (exactly-once only inside Kafka, the side effects are in PostgreSQL anyway); dropping the poller (a lost event would strand a task).
+- **Consequences:** At-least-once publish, effectively-once processing per consumer. Kafka lowers latency compared with the 500 ms poll but correctness never depends on it. The claim SQL is the same statement for both paths, so the fencing and lease rules are unchanged.

@@ -8,22 +8,6 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: orchestrix_test
-          POSTGRES_USER: orchestrix
-          POSTGRES_PASSWORD: orchestrix
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U orchestrix -d orchestrix_test"
-          --health-interval 5s --health-timeout 3s --health-retries 10
-    env:
-      ORCHESTRIX_IT_DB: "true"
-      ORCHESTRIX_TEST_DB_URL: jdbc:postgresql://localhost:5432/orchestrix_test
-      ORCHESTRIX_DB_USER: orchestrix
-      ORCHESTRIX_DB_PASSWORD: orchestrix
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -31,7 +15,7 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-      - name: Unit + PostgreSQL integration tests
+      - name: Unit + integration tests (Testcontainers: PostgreSQL, Kafka)
         working-directory: backend
         run: ./mvnw -B verify
 

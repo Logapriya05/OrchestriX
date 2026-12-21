@@ -3,7 +3,8 @@
 #   docker compose up -d db      start
 #   docker compose stop db       stop (keeps data)
 #   docker compose down -v       remove container AND data volume (destructive)
-# Kafka is deliberately absent: the PostgreSQL-backed worker is the MVP execution path (see DECISIONS.md).
+# Kafka is optional (profile "kafka"): docker compose --profile kafka up -d
+# then run the backend with ORCHESTRIX_KAFKA_ENABLED=true (see README).
 services:
   db:
     image: postgres:16-alpine
@@ -24,6 +25,28 @@ services:
       retries: 10
     command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=40"]
     mem_limit: 256m
+    restart: unless-stopped
+
+  kafka:
+    profiles: ["kafka"]
+    image: apache/kafka:3.9.2   # single-node KRaft, no ZooKeeper
+    container_name: orchestrix-kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx256m"
+    mem_limit: 640m
     restart: unless-stopped
 
 volumes:

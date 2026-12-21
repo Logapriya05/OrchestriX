@@ -21,6 +21,18 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  kafka:
+    bootstrap-servers: ${ORCHESTRIX_KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+    consumer:
+      group-id: orchestrix-workers
+      auto-offset-reset: earliest
+    listener:
+      # Kafka is optional: without this the listener would try to connect at startup.
+      auto-startup: ${ORCHESTRIX_KAFKA_ENABLED:false}
 
 server:
   port: ${ORCHESTRIX_SERVER_PORT:8080}
@@ -50,3 +62,11 @@ orchestrix:
     max-delay-ms: ${ORCHESTRIX_RETRY_MAX_MS:30000}
   ai:
     timeout-ms: ${ORCHESTRIX_AI_TIMEOUT_MS:5000}
+  kafka:
+    # Off by default: the PostgreSQL poller alone runs everything. When on, the outbox publisher
+    # sends every event to Kafka and a consumer claims READY tasks as soon as their event arrives;
+    # the poller keeps running as a safety net (raise ORCHESTRIX_WORKER_POLL_MS, e.g. 5000).
+    enabled: ${ORCHESTRIX_KAFKA_ENABLED:false}
+    topic: ${ORCHESTRIX_KAFKA_TOPIC:orchestrix.events}
+    partitions: 3
+    publish-interval-ms: ${ORCHESTRIX_OUTBOX_PUBLISH_MS:200}

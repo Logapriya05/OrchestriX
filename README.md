@@ -47,7 +47,9 @@ React (Vite) ──/api──> Spring Boot API ──> WorkflowService / Executi
 
 Java 21, Spring Boot 3.5 (Web, Data JPA, Validation, Security + OAuth2 Resource Server for JWT,
 Actuator), PostgreSQL 16, Flyway, Maven wrapper. React 19 + TypeScript + Vite. GitHub Actions CI.
-No Kafka, Redis or vector DB in the MVP (see DECISIONS.md for why).
+Optional Kafka (Spring Kafka, KRaft broker under a compose profile) carries outbox events to workers;
+it is off by default and the PostgreSQL poller works without it. Testcontainers for integration tests.
+No Redis or vector DB (see DECISIONS.md for why).
 
 ## Run it locally
 
@@ -80,15 +82,25 @@ Stop: `Ctrl+C` the backend and frontend, then `docker compose stop db`
 ```bash
 cd backend
 ./mvnw test                                    # 27 unit tests, no database needed
-ORCHESTRIX_IT_DB=true ./mvnw verify            # + 27 integration tests against orchestrix_test
-# PowerShell: $env:ORCHESTRIX_IT_DB="true"; .\mvnw.cmd verify
+./mvnw verify                                  # + 32 integration tests (needs Docker running)
 cd ../frontend && npm run lint && npm run build
 node scripts/smoke-test.mjs                    # end-to-end acceptance check against a running backend
 ```
 
-The integration tests use a separate `orchestrix_test` database (created by
-`scripts/init-test-db.sql` when the compose volume is first created) and truncate it between
-tests. CI runs everything on every push.
+Integration tests start their own PostgreSQL 16 and Kafka containers with Testcontainers, so
+nothing needs to be running except Docker. Without Docker they are skipped, not failed.
+CI runs everything on every push.
+
+### Optional: the Kafka path
+
+```bash
+docker compose --profile kafka up -d       # PostgreSQL + a single KRaft broker (~640 MB limit)
+ORCHESTRIX_KAFKA_ENABLED=true ./mvnw spring-boot:run
+```
+
+The outbox publisher sends committed `outbox_events` rows to the `orchestrix.events` topic
+(keyed by execution id). A consumer claims the task named in each "task READY" event, and an
+`inbox_events` table makes redelivered events a no-op. The poller stays on as a safety net.
 
 ## API
 
@@ -126,7 +138,7 @@ Full request/response examples: [docs/api-examples.md](docs/api-examples.md).
 
 ## Limitations
 
-This is an MVP that runs locally; it is not production-ready. Kafka, Testcontainers, a real LLM
-provider, rate limiting, observability and member management are deferred. The full honest list is
+This runs locally and is not production-ready. A real LLM provider, rate limiting, observability
+and member management are not done yet (Phase 2 in progress). The full honest list is
 in [docs/known-limitations.md](docs/known-limitations.md). Progress is tracked in
 [DAILY_LOG.md](DAILY_LOG.md).

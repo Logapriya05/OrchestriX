@@ -14,7 +14,7 @@
 | WP2 Tool registry (4 safe tools) | Verified | `ToolHandlersTest` |
 | WP2 Execution status/timeline APIs + React | Verified | `ApiIT`, smoke test, screenshots |
 | WP3 Retry/backoff, lease recovery, cancel, audit | Verified | 8 engine ITs covering each path |
-| WP3 Outbox | Partly | Rows written transactionally (tested); no publisher/Kafka yet (deferred) |
+| WP3 Outbox | Verified | Rows written transactionally; publisher + Kafka consumer + inbox in Phase 2 (`KafkaEventPathIT`, `OutboxPublisherIT`) |
 | WP3 AI gateway + fake provider + proposal review | Verified | 4 proposal tests in `ApiIT`, smoke test |
 | WP3 Human approval gate | Verified | approve and reject ITs, smoke test |
 | WP3 Smoke test | Verified | `node scripts/smoke-test.mjs` → 26/26 PASS |
@@ -39,3 +39,21 @@
 
 **Next**
 - Phase 2 item 1: Testcontainers for the integration tests (removes the opt-in switch), then the outbox publisher + Kafka consumer with an inbox table.
+
+## 2026-12-21 (Phase 2, part 1)
+
+**Done**
+- Testcontainers replaced the opt-in `ORCHESTRIX_IT_DB` switch (ADR-012). CI no longer starts a PostgreSQL service.
+- Outbox publisher, Kafka consumer and `inbox_events` dedup (V5), all optional behind `ORCHESTRIX_KAFKA_ENABLED` (ADR-013). Compose profile `kafka` adds a KRaft broker capped at 640 MB.
+- Fixed while testing: the claim-by-id query bound its parameters in the wrong order, and the inbox row was first written in a separate transaction from the claim, so a failed claim was later treated as a duplicate. Both now happen in one transaction.
+
+**Commands run and results**
+- `./mvnw -B verify` with Docker → 27 unit + 32 integration tests (ApiIT 11, ExecutionEngineIT 16, KafkaEventPathIT 3, OutboxPublisherIT 2), 0 failures, BUILD SUCCESS.
+- `docker compose up -d db` → healthy; app jar started with Kafka disabled → `/actuator/health` UP, no Kafka connection attempts in the log.
+- `docker compose --profile kafka config -q` → valid.
+
+**Not verified**
+- The compose `kafka` service itself was not started (the same image ran under Testcontainers).
+
+**Next**
+- Real AI provider adapter behind `AiGateway` (fake stays the default), then Resilience4j, metrics and tracing.

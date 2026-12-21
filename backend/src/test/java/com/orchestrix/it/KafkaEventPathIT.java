@@ -1,0 +1,113 @@
+package com.orchestrix.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.orchestrix.common.config.OrchestrixProperties;
+import com.orchestrix.events.InboxService;
+import com.orchestrix.execution.ExecutionDtos.ExecutionDto;
+import com.orchestrix.execution.ExecutionService;
+import com.orchestrix.workflow.WorkflowService;
+import java.time.Duration;
+import java.util.List;
+import java.util.function.BooleanSupplier;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.test.context.TestPropertySource;
+import org.testcontainers.kafka.KafkaContainer;
+
+/**
+ * The Kafka worker path end to end, with the PostgreSQL poller switched OFF: the only way a task
+ * can run here is outbox -> Kafka -> consumer -> inbox dedup -> atomic claim.
+ */
+@TestPropertySource(properties = {
+        "orchestrix.kafka.enabled=true",
+        "spring.kafka.listener.auto-startup=true",
+        "orchestrix.kafka.publish-interval-ms=100"
+})
+class KafkaEventPathIT extends IntegrationTestBase {
+
+    @ServiceConnection
+    static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:3.9.2");
+
+    static {
+        if (org.testcontainers.DockerClientFactory.instance().isDockerAvailable()) {
+            KAFKA.start();
+        }
+    }
+
+    @Autowired WorkflowService workflows;
+    @Autowired ExecutionService executions;
+    @Autowired InboxService inbox;
+    @Autowired KafkaTemplate<String, String> kafka;
+    @Autowired ObjectMapper mapper;
+    @Autowired OrchestrixProperties properties;
+
+    private long startChain() throws Exception {
+        long wf = workflows.create(ADMIN, "kafka chain", null, mapper.readTree("""
+                {"schemaVersion":1,"tasks":[
+                  {"id":"one","type":"text.transform","params":{"operation":"UPPERCASE","text":"via kafka"}},
+                  {"id":"two","type":"text.transform","params":{"operation":"REVERSE","inputFrom":"one"},"dependsOn":["one"]}]}""")).id();
+        workflows.publish(ADMIN, wf, null);
+        return executions.start(ADMIN, wf, null).executionId();
+    }
+
+    private static void await(String what, BooleanSupplier condition) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+        while (System.nanoTime() < deadline) {
+            if (condition.getAsBoolean()) {
+                return;
+            }
+            Thread.sleep(200);
+        }
+        throw new AssertionError("Timed out waiting for: " + what);
+    }
+
+    @Test
+    void workflowCompletesThroughKafkaWithThePollerOff() throws Exception {
+        long ex = startChain();
+        await("execution completes", () -> executions.get(ADMIN, ex).status().equals("COMPLETED"));
+
+        ExecutionDto done = executions.get(ADMIN, ex);
+        assertThat(done.tasks().get(1).output().path("result").asText()).isEqualTo("AKFAK AIV");
+        await("outbox drained", () -> jdbc.queryForObject(
+                "SELECT count(*) FROM outbox_events WHERE published_at IS NULL", Long.class) == 0);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inbox_events", Long.class)).isEqualTo(2); // one per READY task
+    }
+
+    @Test
+    void redeliveredEventsDoNotRunATaskAgain() throws Exception {
+        long ex = startChain();
+        await("execution completes", () -> executions.get(ADMIN, ex).status().equals("COMPLETED"));
+        long startsBefore = countStarts(ex);
+
+        // Re-send every READY event exactly as the publisher did (what a producer retry or rebalance would cause).
+        List<String> readyEvents = jdbc.queryForList("""
+                SELECT (payload || jsonb_build_object('eventId', id, 'eventType', event_type, 'aggregateType', aggregate_type))::text
+                FROM outbox_events WHERE payload->'data'->>'status' = 'READY'""", String.class);
+        assertThat(readyEvents).hasSize(2);
+        for (String event : readyEvents) {
+            kafka.send(properties.kafka().topic(), String.valueOf(ex), event).get();
+            kafka.send(properties.kafka().topic(), String.valueOf(ex), event).get();
+        }
+        Thread.sleep(3000); // give the consumer time to (not) act
+
+        assertThat(countStarts(ex)).isEqualTo(startsBefore);
+        assertThat(executions.get(ADMIN, ex).tasks()).allMatch(t -> t.attemptCount() == 1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inbox_events", Long.class)).isEqualTo(2);
+    }
+
+    @Test
+    void inboxAcceptsAnEventOncePerConsumer() {
+        assertThat(inbox.firstDelivery("test-consumer", 42L, "TASK_READY")).isTrue();
+        assertThat(inbox.firstDelivery("test-consumer", 42L, "TASK_READY")).isFalse();
+        assertThat(inbox.firstDelivery("other-consumer", 42L, "TASK_READY")).isTrue();
+    }
+
+    private long countStarts(long executionId) {
+        return jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE execution_id = ? AND action = 'TASK_STARTED'",
+                Long.class, executionId);
+    }
+}
