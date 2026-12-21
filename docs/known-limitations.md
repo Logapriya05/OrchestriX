@@ -3,7 +3,7 @@
 Honest list of what this MVP does not do yet. Items marked Phase 2 come from the build spec.
 
 ## Deferred (Phase 2)
-- **Real LLM provider.** Only the deterministic fake adapter exists. No Spring AI, rate limiting, token budgets or real cost figures (cost is recorded as 0).
+- **Real-model evaluation.** The Anthropic adapter is tested against a local mock of the Messages API, not against the real API (no key in CI, no spend). Proposal quality with a real model has not been measured.
 - **Observability.** Actuator health only; no Micrometer metrics, tracing or dashboards. Worker health shows this node's worker only.
 - **Resilience4j / circuit breakers** around providers.
 - **Threat-model test suite** beyond the cases already covered (cross-workspace, unknown tool, approval bypass, oversized params/output).
@@ -25,4 +25,7 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 - **Pagination** is fixed (latest 50/100) on list endpoints.
 - **Kafka is optional and off by default.** The outbox publisher marks a row published only after the broker acks it, so a crash between send and mark can publish twice; the consumer's inbox table absorbs that. Publishing stops at the first failure in a batch to keep per-execution order, so one bad row delays the rest (no poison-row skip yet). One topic, no schema registry; events are JSON.
 - **Testcontainers needs Docker.** Without Docker the integration tests are skipped (reported, not failed).
+- **AI rate limit is per node and in memory.** With several nodes a workspace gets the limit on each node; a restart resets it.
+- **AI cost is an estimate** from token counts and configured list prices. If a server-side fallback answers with another model, the configured (primary) prices are still used.
+- **No AI token budget per workspace or month**; only the per-minute call limit and `max-output-tokens`.
 - **Docker Compose**: the `db` service was run in the build environment; the `kafka` profile was validated (`docker compose config`) and the same image ran under Testcontainers, but the compose service itself was not started there.

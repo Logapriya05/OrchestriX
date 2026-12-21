@@ -24,7 +24,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @TestPropertySource(properties = {
         "orchestrix.worker.enabled=false",
         "orchestrix.retry.base-delay-ms=0",
-        "orchestrix.retry.max-delay-ms=0"
+        "orchestrix.retry.max-delay-ms=0",
+        "orchestrix.ai.rate-limit-per-minute=1000"
 })
 public abstract class IntegrationTestBase {
 

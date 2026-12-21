@@ -61,7 +61,19 @@ orchestrix:
     base-delay-ms: ${ORCHESTRIX_RETRY_BASE_MS:1000}
     max-delay-ms: ${ORCHESTRIX_RETRY_MAX_MS:30000}
   ai:
-    timeout-ms: ${ORCHESTRIX_AI_TIMEOUT_MS:5000}
+    timeout-ms: ${ORCHESTRIX_AI_TIMEOUT_MS:30000}
+    # fake = deterministic local stand-in (default, no network, used by all tests).
+    # anthropic = real model via the official SDK; needs ANTHROPIC_API_KEY in the environment.
+    provider: ${ORCHESTRIX_AI_PROVIDER:fake}
+    rate-limit-per-minute: ${ORCHESTRIX_AI_RATE_LIMIT_PER_MIN:10}
+    anthropic:
+      model: ${ORCHESTRIX_ANTHROPIC_MODEL:claude-opus-5-5}
+      max-output-tokens: ${ORCHESTRIX_ANTHROPIC_MAX_OUTPUT_TOKENS:4096}
+      effort: ${ORCHESTRIX_ANTHROPIC_EFFORT:low}
+      fallbacks: ${ORCHESTRIX_ANTHROPIC_FALLBACKS:true}
+      # Used only for the cost estimate stored with each request (USD per million tokens, claude-opus-5-5 list price).
+      input-usd-per-mtok: ${ORCHESTRIX_ANTHROPIC_INPUT_USD_PER_MTOK:4.00}
+      output-usd-per-mtok: ${ORCHESTRIX_ANTHROPIC_OUTPUT_USD_PER_MTOK:20.00}
   kafka:
     # Off by default: the PostgreSQL poller alone runs everything. When on, the outbox publisher
     # sends every event to Kafka and a consumer claims READY tasks as soon as their event arrives;

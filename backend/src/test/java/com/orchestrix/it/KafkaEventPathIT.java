@@ -10,18 +10,25 @@ import com.orchestrix.execution.ExecutionService;
 import com.orchestrix.workflow.WorkflowService;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.kafka.KafkaContainer;
 
 /**
  * The Kafka worker path end to end, with the PostgreSQL poller switched OFF: the only way a task
  * can run here is outbox -> Kafka -> consumer -> inbox dedup -> atomic claim.
+ *
+ * The context is closed after this class so its outbox publisher and consumer stop touching the
+ * shared database while other test classes run.
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @TestPropertySource(properties = {
         "orchestrix.kafka.enabled=true",
         "spring.kafka.listener.auto-startup=true",
@@ -44,6 +51,19 @@ class KafkaEventPathIT extends IntegrationTestBase {
     @Autowired KafkaTemplate<String, String> kafka;
     @Autowired ObjectMapper mapper;
     @Autowired OrchestrixProperties properties;
+
+    private static final AtomicLong TEST_NUMBER = new AtomicLong();
+
+    /**
+     * The base class truncates tables with RESTART IDENTITY, but the Kafka topic keeps events from
+     * earlier tests. Real event ids are never reused, so give each test its own id range; otherwise a
+     * late event from a previous test could take the inbox slot of a new event with the same id.
+     */
+    @BeforeEach
+    void uniqueEventIds() {
+        jdbc.queryForObject("SELECT setval('outbox_events_id_seq', ?)", Long.class,
+                TEST_NUMBER.incrementAndGet() * 1_000_000L);
+    }
 
     private long startChain() throws Exception {
         long wf = workflows.create(ADMIN, "kafka chain", null, mapper.readTree("""
@@ -74,7 +94,7 @@ class KafkaEventPathIT extends IntegrationTestBase {
         assertThat(done.tasks().get(1).output().path("result").asText()).isEqualTo("AKFAK AIV");
         await("outbox drained", () -> jdbc.queryForObject(
                 "SELECT count(*) FROM outbox_events WHERE published_at IS NULL", Long.class) == 0);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM inbox_events", Long.class)).isEqualTo(2); // one per READY task
+        assertThat(inboxRowsForThisTest()).isEqualTo(2); // one per READY task
     }
 
     @Test
@@ -96,7 +116,7 @@ class KafkaEventPathIT extends IntegrationTestBase {
 
         assertThat(countStarts(ex)).isEqualTo(startsBefore);
         assertThat(executions.get(ADMIN, ex).tasks()).allMatch(t -> t.attemptCount() == 1);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM inbox_events", Long.class)).isEqualTo(2);
+        assertThat(inboxRowsForThisTest()).isEqualTo(2);
     }
 
     @Test
@@ -104,6 +124,11 @@ class KafkaEventPathIT extends IntegrationTestBase {
         assertThat(inbox.firstDelivery("test-consumer", 42L, "TASK_READY")).isTrue();
         assertThat(inbox.firstDelivery("test-consumer", 42L, "TASK_READY")).isFalse();
         assertThat(inbox.firstDelivery("other-consumer", 42L, "TASK_READY")).isTrue();
+    }
+
+    private long inboxRowsForThisTest() {
+        return jdbc.queryForObject("SELECT count(*) FROM inbox_events WHERE event_id >= (SELECT min(id) FROM outbox_events)",
+                Long.class);
     }
 
     private long countStarts(long executionId) {

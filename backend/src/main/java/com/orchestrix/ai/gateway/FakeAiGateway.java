@@ -1,5 +1,6 @@
 package com.orchestrix.ai.gateway;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -9,6 +10,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
@@ -25,6 +27,7 @@ import org.springframework.stereotype.Component;
  * Everything it returns still goes through the same parser and validator as a real model's output.
  */
 @Component
+@ConditionalOnProperty(name = "orchestrix.ai.provider", havingValue = "fake", matchIfMissing = true)
 public class FakeAiGateway implements AiGateway {
 
     private static final Pattern NUMBER = Pattern.compile("-?\\d+(?:\\.\\d+)?");
@@ -68,7 +71,8 @@ public class FakeAiGateway implements AiGateway {
             text = toJson(Map.of("name", nameFor(goal), "workflow",
                     Map.of("schemaVersion", 1, "tasks", planFor(goal, lower))));
         }
-        return new AiCompletion(text, estimateTokens(prompt.system() + prompt.userContent()), estimateTokens(text));
+        return new AiCompletion(text, estimateTokens(prompt.system() + prompt.userContent()), estimateTokens(text),
+                modelName(), BigDecimal.ZERO);
     }
 
     private List<Map<String, Object>> planFor(String goal, String lower) {

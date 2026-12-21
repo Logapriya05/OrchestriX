@@ -98,6 +98,23 @@ docker compose --profile kafka up -d       # PostgreSQL + a single KRaft broker 
 ORCHESTRIX_KAFKA_ENABLED=true ./mvnw spring-boot:run
 ```
 
+### Optional: a real AI model
+
+The default AI provider is a deterministic fake, so nothing needs a key. To use Claude for
+proposals, set the key in your shell (not in `.env` or git) and switch the provider:
+
+```bash
+export ANTHROPIC_API_KEY=...            # or: ant auth login
+ORCHESTRIX_AI_PROVIDER=anthropic ./mvnw spring-boot:run
+```
+
+Calls are billed to your Anthropic account. Each call is limited per workspace
+(`ORCHESTRIX_AI_RATE_LIMIT_PER_MIN`, default 10) and recorded with model, tokens, latency and an
+estimated cost. The model's reply goes through the same parser and validator as before; it can
+only ever become a proposal that a person reviews.
+
+### How the Kafka path works
+
 The outbox publisher sends committed `outbox_events` rows to the `orchestrix.events` topic
 (keyed by execution id). A consumer claims the task named in each "task READY" event, and an
 `inbox_events` table makes redelivered events a no-op. The poller stays on as a safety net.
@@ -138,7 +155,7 @@ Full request/response examples: [docs/api-examples.md](docs/api-examples.md).
 
 ## Limitations
 
-This runs locally and is not production-ready. A real LLM provider, rate limiting, observability
+This runs locally and is not production-ready. Observability, resilience patterns
 and member management are not done yet (Phase 2 in progress). The full honest list is
 in [docs/known-limitations.md](docs/known-limitations.md). Progress is tracked in
 [DAILY_LOG.md](DAILY_LOG.md).

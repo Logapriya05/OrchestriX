@@ -52,6 +52,10 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.BAD_REQUEST, "Invalid request", detail);
     }
 
+    public static ApiException tooManyRequests(String detail) {
+        return new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Too many requests", detail);
+    }
+
     public static ApiException unprocessable(String detail, List<?> errors) {
         return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "Validation failed", detail, errors);
     }

@@ -62,12 +62,14 @@ public class ProposalService {
     private final Clock clock;
     private final long timeoutMs;
     private final TransactionTemplate transactions;
+    private final AiRateLimiter rateLimiter;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public ProposalService(AiGateway gateway, PromptTemplates prompts, WorkflowSpecParser parser,
                            WorkflowValidator validator, WorkflowService workflows, WorkflowProposalRepository proposals,
                            AiRequestLogRepository aiRequests, EventRecorder events, ObjectMapper mapper, Clock clock,
-                           OrchestrixProperties properties, PlatformTransactionManager transactionManager) {
+                           OrchestrixProperties properties, PlatformTransactionManager transactionManager,
+                           AiRateLimiter rateLimiter) {
         this.gateway = gateway;
         this.prompts = prompts;
         this.parser = parser;
@@ -80,6 +82,7 @@ public class ProposalService {
         this.clock = clock;
         this.timeoutMs = properties.ai().timeoutMs();
         this.transactions = new TransactionTemplate(transactionManager);
+        this.rateLimiter = rateLimiter;
     }
 
     /**
@@ -87,6 +90,9 @@ public class ProposalService {
      * connection. The result is saved in a short transaction afterwards.
      */
     public ProposalDto create(WorkspaceContext ctx, String goal) {
+        if (!rateLimiter.tryAcquire(ctx.workspaceId())) {
+            throw ApiException.tooManyRequests("AI proposal limit for this workspace reached; try again in a minute");
+        }
         AiPrompt prompt = prompts.workflowProposal(goal.strip());
         long started = System.nanoTime();
         AiCompletion completion = null;
@@ -113,10 +119,11 @@ public class ProposalService {
     private ProposalDto save(WorkspaceContext ctx, String goal, AiPrompt prompt, AiCompletion completion,
                                long latencyMs, String providerError, Outcome outcome) {
         AiRequestLog log = aiRequests.save(new AiRequestLog(ctx.workspaceId(), ctx.userId(), gateway.providerName(),
-                gateway.modelName(), prompt.promptVersion(),
+                completion == null || completion.servedModel() == null ? gateway.modelName() : completion.servedModel(),
+                prompt.promptVersion(),
                 completion == null ? null : completion.inputTokens(),
                 completion == null ? null : completion.outputTokens(),
-                latencyMs, BigDecimal.ZERO, providerError, clock.instant()));
+                latencyMs, completion == null ? BigDecimal.ZERO : completion.estimatedCostUsd(), providerError, clock.instant()));
         WorkflowProposal proposal = proposals.save(new WorkflowProposal(ctx.workspaceId(), ctx.userId(), goal,
                 outcome.name(), outcome.workflowJson(), outcome.status(),
                 outcome.errors().isEmpty() ? null : toJson(outcome.errors()), outcome.errorCategory(),

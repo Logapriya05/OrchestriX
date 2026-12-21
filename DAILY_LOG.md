@@ -57,3 +57,17 @@
 
 **Next**
 - Real AI provider adapter behind `AiGateway` (fake stays the default), then Resilience4j, metrics and tracing.
+
+## 2026-12-21 (Phase 2, part 2)
+
+**Done**
+- Optional Anthropic adapter behind `AiGateway` using the official Java SDK (ADR-014); fake provider stays the default. Per-workspace AI rate limit (429), served model and estimated cost stored per request.
+- Fixed test isolation exposed by the new test class changing the run order: the Kafka test context now closes after its class, and each Kafka test uses its own outbox id range.
+- Fixed CI: a step name with an unquoted colon made the workflow file invalid (run 50882175120 had no jobs).
+
+**Commands run and results**
+- `./mvnw -B verify` with Docker → 36 unit + 33 integration tests, 0 failures, BUILD SUCCESS; then `AnthropicAiGatewayTest` re-run after one more test was added → 8/8.
+- App started with `ORCHESTRIX_AI_PROVIDER=anthropic` and no key → health UP; a proposal request is stored as FAILED with a recorded error instead of crashing (this first exposed a missing `@Autowired` on the adapter constructor, now fixed).
+
+**Not verified**
+- No call to the real Anthropic API was made (no key in the build environment, and it would be billed).

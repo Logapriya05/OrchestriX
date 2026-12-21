@@ -1,5 +1,6 @@
 package com.orchestrix.common.config;
 
+import java.math.BigDecimal;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /** Typed view of the orchestrix.* settings in application.yml (all overridable by env vars). */
@@ -15,7 +16,22 @@ public record OrchestrixProperties(Security security, Worker worker, Retry retry
     public record Retry(long baseDelayMs, long maxDelayMs) {
     }
 
-    public record Ai(long timeoutMs) {
+    /**
+     * @param provider           "fake" (default, deterministic, no network) or "anthropic"
+     * @param rateLimitPerMinute AI proposal calls allowed per workspace per minute (on this node)
+     */
+    public record Ai(long timeoutMs, String provider, int rateLimitPerMinute, Anthropic anthropic) {
+
+        /**
+         * Settings for the Anthropic adapter. The API key is never configured here: the SDK reads
+         * ANTHROPIC_API_KEY (or an `ant auth login` profile) from the environment.
+         *
+         * @param inputUsdPerMtok  price used for the cost estimate, USD per million input tokens
+         * @param outputUsdPerMtok price used for the cost estimate, USD per million output tokens
+         */
+        public record Anthropic(String model, long maxOutputTokens, String effort, boolean fallbacks,
+                                BigDecimal inputUsdPerMtok, BigDecimal outputUsdPerMtok) {
+        }
     }
 
     public record Kafka(boolean enabled, String topic, int partitions, long publishIntervalMs) {
