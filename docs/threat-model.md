@@ -23,7 +23,7 @@ existed.
 | 14 | **Duplicate delivery runs a task twice.** | Atomic claim + fencing; Kafka consumer inbox dedup in the same transaction as the claim. | `ExecutionEngineIT.concurrentWorkersNeverClaimTheSameTask`, `KafkaEventPathIT.redeliveredEventsDoNotRunATaskAgain` |
 | 16 | **Visitors of the public demo send email.** | The `demo` profile never creates the email step, even if the settings enable it. | `DemoProfileIT.visitorsCannotSendEmailEvenIfItIsSwitchedOnByMistake` |
 | 17 | **Email to strangers** (spam, data sent out). | Recipients must be on a list in the server's settings, checked on save, publish and every attempt; each send needs approval, and the approver sees the recipient and text. | `EmailSendIT.onlyListedRecipientsAndSingleLineSubjectsAreAccepted` |
-| 18 | **The same email is sent twice** after a crash, lost answer or operator retry. | Delivery ledger plus the provider's idempotency key (ADR-019). | `EmailSendIT` |
+| 18 | **The same email is sent twice** after a crash, lost answer or operator retry. | Delivery ledger plus the provider's idempotency key (ADR-021). | `EmailSendIT` |
 
 ## Not covered (known gaps)
 - Token revocation before expiry.

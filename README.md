@@ -137,7 +137,7 @@ export ORCHESTRIX_EMAIL_ALLOWED_RECIPIENTS=you@example.com   # your Resend accou
 ```
 
 If a worker crashes or the answer is lost after the email went out, the retry does not send it again
-(ADR-019). The public demo cannot send email, whatever its settings say.
+(ADR-021). The public demo cannot send email, whatever its settings say.
 
 ### Optional: metrics and dashboard
 

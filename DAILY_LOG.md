@@ -147,7 +147,7 @@
 ## 2026-12-22 (real email step)
 
 **Done**
-- `email.send` step through Resend, with a delivery ledger (migration V7) and the provider's idempotency key so a retry cannot send twice (ADR-019). Off by default, fixed recipient list, always needs approval, never available in the `demo` profile.
+- `email.send` step through Resend, with a delivery ledger (migration V8) and the provider's idempotency key so a retry cannot send twice (ADR-021). Off by default, fixed recipient list, always needs approval, never available in the `demo` profile.
 - The approval card on the run page now shows what is being approved, including the recipient and the final text.
 
 **Commands run and results**
