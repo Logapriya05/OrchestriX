@@ -35,7 +35,7 @@ public class TaskClaimer {
                 SELECT c.id
                 FROM task_executions c
                 JOIN workflow_executions e ON e.id = c.execution_id
-                WHERE e.status = 'RUNNING'
+                WHERE e.status = 'RUNNING' AND e.deadline_at > now()
                   AND (c.status = 'READY' OR (c.status = 'RETRY_WAIT' AND c.next_attempt_at <= now()))
                   %s
                 ORDER BY c.id

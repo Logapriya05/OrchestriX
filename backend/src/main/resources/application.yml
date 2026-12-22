@@ -18,6 +18,9 @@ spring:
   flyway:
     # db/seed holds the synthetic demo users. Set ORCHESTRIX_FLYWAY_LOCATIONS=classpath:db/migration to skip it.
     locations: ${ORCHESTRIX_FLYWAY_LOCATIONS:classpath:db/migration,classpath:db/seed}
+    # The seed is V100, so a database created before a newer schema migration (V5, V6, ...) sees that
+    # migration as out of order. Without this, such a database fails validation at startup.
+    out-of-order: true
   mvc:
     problemdetails:
       enabled: true
@@ -68,6 +71,10 @@ orchestrix:
   retry:
     base-delay-ms: ${ORCHESTRIX_RETRY_BASE_MS:1000}
     max-delay-ms: ${ORCHESTRIX_RETRY_MAX_MS:30000}
+  limits:
+    # Durations such as 90s, 30m, 24h. The run limit is wall-clock time and includes approval waits.
+    execution-timeout: ${ORCHESTRIX_EXECUTION_TIMEOUT:72h}
+    approval-timeout: ${ORCHESTRIX_APPROVAL_TIMEOUT:24h}
   ai:
     timeout-ms: ${ORCHESTRIX_AI_TIMEOUT_MS:30000}
     # fake = deterministic local stand-in (default, no network, used by all tests).

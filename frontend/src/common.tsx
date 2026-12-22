@@ -4,7 +4,7 @@ const STATUS_CLASS: Record<string, string> = {
   COMPLETED: 'ok', SUCCEEDED: 'ok', PUBLISHED: 'ok', PENDING_REVIEW: 'info', ACCEPTED: 'ok', APPROVED: 'ok', VALIDATED: 'info',
   RUNNING: 'info', READY: 'info', PENDING: 'muted', BLOCKED: 'muted', DRAFT: 'muted', ARCHIVED: 'muted',
   WAITING_FOR_APPROVAL: 'warn', RETRY_WAIT: 'warn', INVALID: 'warn',
-  FAILED: 'bad', TIMED_OUT: 'bad', CANCELLED: 'muted', REJECTED: 'bad',
+  FAILED: 'bad', TIMED_OUT: 'bad', CANCELLED: 'muted', REJECTED: 'bad', EXPIRED: 'bad',
 }
 
 export function StatusBadge({ status }: { status: string }) {

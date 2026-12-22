@@ -1,6 +1,7 @@
 package com.orchestrix.execution.domain;
 
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -22,6 +23,11 @@ public interface WorkflowExecutionRepository extends JpaRepository<WorkflowExecu
 
     List<WorkflowExecution> findByWorkspaceIdAndStatusInOrderByIdDesc(Long workspaceId,
                                                                       Collection<ExecutionStatus> statuses, Pageable page);
+
+    @Query("select e.id from WorkflowExecution e where e.status in :statuses and e.deadlineAt <= :now"
+            + " order by e.deadlineAt, e.id")
+    List<Long> findIdsPastDeadline(@Param("statuses") Collection<ExecutionStatus> statuses, @Param("now") Instant now,
+                                   Pageable page);
 
     /**
      * SELECT ... FOR UPDATE on the execution row. Every operation that changes the tasks of an
