@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { api, errorText, session, type User } from './api.ts'
+import logoFull from './assets/logo-full.png'
 
 export function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
   const [email, setEmail] = useState('admin@demo.local')
@@ -29,7 +30,7 @@ export function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
 
   return (
     <div className="login">
-      <h1>OrchestriX</h1>
+      <h1 className="login-logo"><img src={logoFull} alt="OrchestriX: Backend Infrastructure & Workflow Orchestration" /></h1>
       <p className="muted">Durable workflow engine. AI proposes, people approve, the engine executes.</p>
       <form onSubmit={submit} className="card stack">
         <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={254} /></label>

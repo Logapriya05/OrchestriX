@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { AdminPage } from './AdminPage.tsx'
 import { api, session, setUnauthorizedHandler, type User } from './api.ts'
+import logoMark from './assets/logo-mark.png'
+import logoWordmark from './assets/logo-wordmark.png'
 import { navigate } from './hooks.ts'
 import { ExecutionPage } from './ExecutionPage.tsx'
 import { LoginPage } from './LoginPage.tsx'
@@ -61,7 +63,12 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <h1>OrchestriX</h1>
+        <h1 className="brand">
+          <a href="#/workflows">
+            <img className="brand-mark" src={logoMark} alt="" />
+            <img className="brand-word" src={logoWordmark} alt="OrchestriX" />
+          </a>
+        </h1>
         <nav>
           {tab('#/workflows', 'Workflows')}
           {tab('#/proposals', 'AI proposals')}

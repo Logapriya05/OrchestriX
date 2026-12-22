@@ -109,3 +109,13 @@
 
 **Not verified**
 - Evaluation with a real model (needs a key; billed).
+
+## 2026-12-22 (branding)
+
+**Done**
+- UI uses the OrchestriX logo (login page, header, browser tab) and a palette sampled from it: red, orange, amber and espresso brown, defined as CSS variables in `frontend/src/index.css`.
+- Because red is now the brand color, destructive buttons are outlined, Approve is brown and failed badges are solid red. Success badges stay green.
+- README screenshots retaken; the header no longer overflows on phone widths.
+
+**Commands run and results**
+- `npm run lint`, `npm run build` → clean. `node scripts/smoke-test.mjs` → passed.
