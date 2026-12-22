@@ -76,7 +76,7 @@ export function ExecutionPage({ id, role }: { id: number; role: Role }) {
               <span>Task <strong>{a.taskKey}</strong> is waiting for a human decision before it can run.</span>
               <div className="row">
                 <input placeholder="Comment (optional)" value={comment} onChange={(ev) => setComment(ev.target.value)} maxLength={500} />
-                <button disabled={busy} onClick={() => act(() => api.approve(a.id, comment), 'Approved.')}>Approve</button>
+                <button className="confirm" disabled={busy} onClick={() => act(() => api.approve(a.id, comment), 'Approved.')}>Approve</button>
                 <button className="danger" disabled={busy} onClick={() => act(() => api.reject(a.id, comment), 'Rejected.')}>Reject</button>
               </div>
             </div>
