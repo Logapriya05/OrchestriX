@@ -27,7 +27,7 @@ header { display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; margi
 .brand a { display: flex; align-items: center; gap: 0.6rem; }
 .brand-mark { height: 44px; }
 .brand-word { height: 28px; }
-nav { display: flex; gap: 0.25rem; }
+nav { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 nav a { padding: 0.4rem 0.8rem; border-radius: 6px; color: var(--ink-soft); text-decoration: none; font-weight: 600; }
 nav a:hover { background: var(--accent-tint); }
 nav a.active { background: var(--accent-tint); color: var(--brand-dark); box-shadow: inset 0 -3px var(--orange); }
@@ -83,3 +83,6 @@ code { background: var(--canvas); border-radius: 4px; padding: 0 0.25rem; font-s
 .login-logo { margin: 0 0 0.75rem; }
 .login-logo img { display: block; width: 100%; height: auto; }
 .login > .muted { text-align: center; }
+.form-row { align-items: flex-end; }
+.scroll { overflow-x: auto; }
+td a { color: var(--brand); font-weight: 600; }

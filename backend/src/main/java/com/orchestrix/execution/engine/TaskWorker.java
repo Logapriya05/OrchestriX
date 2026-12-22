@@ -13,6 +13,7 @@ import com.orchestrix.tool.ToolHandler;
 import com.orchestrix.tool.ToolRegistry;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
@@ -36,6 +37,9 @@ import org.springframework.stereotype.Component;
  * If this process dies mid-task, nothing is lost: the task stays RUNNING until its lease expires
  * and LeaseRecoveryJob reschedules it (at-least-once execution, which is why tools declare
  * whether they are idempotent and receive an idempotency key).
+ *
+ * While a tool runs, the lease is renewed every third of its duration, so the lease can stay
+ * short (fast crash recovery) without limiting how long a tool may take.
  */
 @Component
 public class TaskWorker {
@@ -74,19 +78,25 @@ public class TaskWorker {
 
     /** Claims and runs at most one task. Returns true if a task was processed. */
     public boolean runOnce() {
+        Optional<ClaimedTask> claimed = claimNext(workerId);
+        claimed.ifPresent(this::runClaimed);
+        return claimed.isPresent();
+    }
+
+    /** Claims the next task under the given lease owner without running it (see WorkerPool). */
+    Optional<ClaimedTask> claimNext(String leaseOwner) {
         lastPollAt.set(clock.instant());
-        Optional<ClaimedTask> claimed = retry.run("claim", () -> claimer.claimNext(workerId, leaseMs));
-        if (claimed.isEmpty()) {
-            return false;
-        }
-        process(claimed.get(), "poll");
-        return true;
+        return retry.run("claim", () -> claimer.claimNext(leaseOwner, leaseMs));
+    }
+
+    void runClaimed(ClaimedTask task) {
+        process(task, "poll");
     }
 
     /** Event path: dedupe the event and try to claim exactly this task. Returns true if this worker ran it. */
     public boolean runTaskForEvent(String consumer, long eventId, String eventType, Long taskId) {
         Optional<ClaimedTask> claimed = retry.run("claim",
-                () -> claimer.claimForEvent(consumer, eventId, eventType, taskId, workerId, leaseMs));
+                () -> claimer.claimForEvent(consumer, eventId, eventType, taskId, workerId + "#event", leaseMs));
         claimed.ifPresent(task -> process(task, "event"));
         return claimed.isPresent();
     }
@@ -95,7 +105,7 @@ public class TaskWorker {
         long started = System.nanoTime();
         TaskOutcome outcome = execute(task);
         metrics.taskExecuted(task.taskType(), outcome instanceof TaskOutcome.Failure f ? f.category() : "SUCCESS", path,
-                java.time.Duration.ofNanos(System.nanoTime() - started));
+                Duration.ofNanos(System.nanoTime() - started));
         boolean applied = retry.run("complete", () -> engine.completeTask(task, outcome));
         if (!applied) {
             metrics.staleResultDiscarded();
@@ -132,7 +142,12 @@ public class TaskWorker {
                 task.attempt(), task.params(), task.upstreamOutputs());
         Future<Map<String, Object>> future = handlerExecutor.submit(() -> handler.execute(context));
         try {
-            Map<String, Object> output = future.get(definition.timeout().toMillis(), TimeUnit.MILLISECONDS);
+            Map<String, Object> output = awaitWithHeartbeat(future, definition.timeout(), task);
+            if (output == null) {
+                future.cancel(true);
+                // Another worker owns the task now; completeTask will discard this outcome as stale.
+                return new TaskOutcome.Failure(true, "LEASE_LOST", "Lease was taken over while the tool was running");
+            }
             byte[] json = mapper.writeValueAsBytes(output);
             if (json.length > MAX_OUTPUT_BYTES) {
                 return new TaskOutcome.Failure(false, "OUTPUT_TOO_LARGE", "Tool output exceeds " + MAX_OUTPUT_BYTES + " bytes");
@@ -154,6 +169,41 @@ public class TaskWorker {
             return new TaskOutcome.Failure(true, "INTERRUPTED", "Worker was interrupted");
         } catch (JsonProcessingException e) {
             return new TaskOutcome.Failure(false, "INVALID_OUTPUT", "Tool output is not serializable");
+        }
+    }
+
+    /**
+     * Waits for the tool in steps of a third of the lease and renews the lease after each step.
+     * Returns null if the lease was lost, and throws TimeoutException at the tool's own timeout.
+     */
+    private Map<String, Object> awaitWithHeartbeat(Future<Map<String, Object>> future, Duration timeout, ClaimedTask task)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        long heartbeat = TimeUnit.MILLISECONDS.toNanos(Math.max(1, leaseMs / 3));
+        while (true) {
+            long remaining = deadline - System.nanoTime();
+            try {
+                Map<String, Object> output = future.get(Math.max(0, Math.min(remaining, heartbeat)), TimeUnit.NANOSECONDS);
+                return output == null ? Map.of() : output;
+            } catch (TimeoutException e) {
+                if (deadline - System.nanoTime() <= 0) {
+                    throw e;
+                }
+                if (!renewLease(task)) {
+                    log.warn("Lost the lease of task {} attempt {}; stopping the tool", task.taskId(), task.attempt());
+                    return null;
+                }
+            }
+        }
+    }
+
+    private boolean renewLease(ClaimedTask task) {
+        try {
+            return claimer.renewLease(task, leaseMs);
+        } catch (RuntimeException e) {
+            // A database hiccup is not a lost lease: keep running, the next heartbeat tries again.
+            log.warn("Could not renew the lease of task {}", task.taskId(), e);
+            return true;
         }
     }
 

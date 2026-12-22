@@ -102,6 +102,13 @@ check('timeline: shout started after fetch succeeded', idx('TASK_STARTED', 'shou
 check('timeline: notify started after approval', idx('TASK_STARTED', 'notify') > idx('APPROVAL_GRANTED', 'notify'))
 check('timeline ends with EXECUTION_COMPLETED', timeline.at(-1)?.action === 'EXECUTION_COMPLETED')
 
+// Schedules (created and removed again; firing is covered by the integration tests).
+const schedule = await call('POST', '/api/v1/schedules', { token: member, body: { workflowId: wf, cron: '0 9 * * 1-5', timezone: 'Asia/Kolkata' } })
+check('schedule created with a next fire time', schedule.status === 201 && new Date(schedule.body.nextFireAt) > new Date(), JSON.stringify(schedule.body))
+check('invalid cron is rejected (400)', (await call('POST', '/api/v1/schedules', { token: member, body: { workflowId: wf, cron: 'soon', timezone: 'UTC' } })).status === 400)
+check('outsider cannot change the schedule', (await call('PATCH', `/api/v1/schedules/${schedule.body.id}`, { token: outsider, workspace: 2, body: { enabled: false } })).status === 404)
+check('schedule deleted', (await call('DELETE', `/api/v1/schedules/${schedule.body.id}`, { token: member })).status === 204)
+
 // Rejections.
 const cyclic = await call('POST', '/api/v1/workflows', {
   token: admin,

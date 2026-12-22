@@ -11,6 +11,8 @@ not visual complexity.
 
 ![Execution view](docs/screenshots/execution-completed.png)
 
+![Schedules](docs/screenshots/schedules.png)
+
 ## What it does
 
 | Area | Implemented |
@@ -19,7 +21,9 @@ not visual complexity.
 | Workflows | Create, list, get; immutable versions (DRAFT → VALIDATED → PUBLISHED → ARCHIVED); one published version per workflow (DB-enforced) |
 | Validation | Strict JSON schema, unique ids, allowlisted task types, per-tool parameter schemas, dependency references, cycle detection (Kahn), max 25 tasks / depth 10, role check per tool |
 | Execution | Deterministic scheduler, `SELECT … FOR UPDATE SKIP LOCKED` task claims with leases, data passing between tasks (`inputFrom`), output size limit |
-| Failure handling | Retryable vs permanent errors, bounded exponential backoff with jitter, lease-expiry recovery, stale-result fencing, cooperative cancel, operator retry, overall run timeout |
+| Parallelism | Each node runs up to 4 tasks at once (configurable) and claims a task only when a slot is free; add nodes to scale out |
+| Schedules | Five-field cron with a time zone; one run per fire time even with several nodes; after downtime, one catch-up run |
+| Failure handling | Retryable vs permanent errors, bounded exponential backoff with jitter, lease renewal while a tool runs, lease-expiry recovery, stale-result fencing, cooperative cancel, operator retry, overall run timeout |
 | Approvals | Tool-level (`notify.mock`) or task-level approval gates; approve/reject API and UI; unanswered approvals expire |
 | Audit | Every transition writes an audit row and an outbox row in the same transaction; per-execution timeline API |
 | AI | Provider-neutral `AiGateway`, deterministic fake provider, versioned prompt, call log (model, tokens, latency, outcome), proposal review (accept as draft / reject) |
@@ -30,7 +34,7 @@ Tools available to workflows (the whole allowlist): `text.transform`, `math.arit
 
 ## Architecture
 
-Modular monolith (`com.orchestrix.*`): `identity`, `workflow`, `execution`, `tool`, `ai`, `audit`.
+Modular monolith (`com.orchestrix.*`): `identity`, `workflow`, `execution`, `schedule`, `tool`, `ai`, `audit`.
 The worker runs in the same process on a timer and can be disabled per node. See
 [docs/architecture.md](docs/architecture.md) and [DECISIONS.md](DECISIONS.md).
 
@@ -42,6 +46,7 @@ React (Vite) ──/api──> Spring Boot API ──> WorkflowService / Executi
                                   └── TaskWorker ──────┘ claim → run tool (no tx) → complete
                                       LeaseRecoveryJob ─ reschedules tasks whose lease expired
                                       DeadlineJob ────── expires approvals, times out runs
+                                      ScheduleJob ────── starts runs for due cron schedules
 ```
 
 ## Stack
@@ -87,8 +92,8 @@ database. Steps: [docs/deployment.md](docs/deployment.md).
 
 ```bash
 cd backend
-./mvnw test                                    # 41 unit tests, no database needed
-./mvnw verify                                  # + 59 integration tests (needs Docker running)
+./mvnw test                                    # 52 unit tests, no database needed
+./mvnw verify                                  # + 76 integration tests (needs Docker running)
 cd ../frontend && npm run lint && npm run build
 node scripts/smoke-test.mjs                    # end-to-end acceptance check against a running backend
 ```

@@ -55,6 +55,13 @@ public class WorkflowExecution {
     @Column(name = "deadline_at")
     private Instant deadlineAt;
 
+    /** Set when a cron schedule started this run: which schedule, and for which fire time. */
+    @Column(name = "schedule_id", updatable = false)
+    private Long scheduleId;
+
+    @Column(name = "scheduled_for", updatable = false)
+    private Instant scheduledFor;
+
     @Version
     @Column(name = "lock_version", nullable = false)
     private long lockVersion;
@@ -63,7 +70,8 @@ public class WorkflowExecution {
     }
 
     public WorkflowExecution(Long workspaceId, Long workflowId, Long workflowVersionId, Long requestedBy,
-                             String idempotencyKey, Instant now, Instant deadlineAt) {
+                             String idempotencyKey, Instant now, Instant deadlineAt, Long scheduleId,
+                             Instant scheduledFor) {
         this.workspaceId = workspaceId;
         this.workflowId = workflowId;
         this.workflowVersionId = workflowVersionId;
@@ -72,6 +80,8 @@ public class WorkflowExecution {
         this.status = ExecutionStatus.PENDING;
         this.createdAt = now;
         this.deadlineAt = deadlineAt;
+        this.scheduleId = scheduleId;
+        this.scheduledFor = scheduledFor;
     }
 
     public void transitionTo(ExecutionStatus next, Instant now) {
@@ -151,6 +161,14 @@ public class WorkflowExecution {
 
     public Instant getCompletedAt() {
         return completedAt;
+    }
+
+    public Long getScheduleId() {
+        return scheduleId;
+    }
+
+    public Instant getScheduledFor() {
+        return scheduledFor;
     }
 
     public Instant getDeadlineAt() {

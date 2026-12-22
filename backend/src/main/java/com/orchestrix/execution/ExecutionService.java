@@ -128,7 +128,7 @@ public class ExecutionService {
                 execution.getWorkflowVersionId(), versionNumber(execution.getWorkflowVersionId()),
                 execution.getStatus().name(), execution.getRequestedBy(), execution.getIdempotencyKey(),
                 execution.getFailureReason(), execution.getCreatedAt(), execution.getStartedAt(),
-                execution.getCompletedAt(), execution.getDeadlineAt(), taskDtos, approvalDtos);
+                execution.getCompletedAt(), execution.getDeadlineAt(), execution.getScheduledFor(), taskDtos, approvalDtos);
     }
 
     @Transactional(readOnly = true)
@@ -163,7 +163,7 @@ public class ExecutionService {
                 .stream().collect(Collectors.toMap(v -> v.getId(), v -> v.getVersionNumber(), (a, b) -> a));
         return list.stream().map(e -> new ExecutionSummary(e.getId(), e.getWorkflowId(), names.get(e.getWorkflowId()),
                 numbers.getOrDefault(e.getWorkflowVersionId(), 0), e.getStatus().name(), e.getRequestedBy(),
-                e.getFailureReason(), e.getCreatedAt(), e.getCompletedAt())).toList();
+                e.getFailureReason(), e.getCreatedAt(), e.getCompletedAt(), e.getScheduledFor())).toList();
     }
 
     private String workflowName(Long workflowId) {
