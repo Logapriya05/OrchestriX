@@ -31,7 +31,7 @@ class AiRateLimiterTest {
 
     private AiRateLimiter limiter(int perMinute) {
         var ai = new OrchestrixProperties.Ai(1000, "fake", perMinute, null);
-        return new AiRateLimiter(new OrchestrixProperties(null, null, null, ai, null), clock);
+        return new AiRateLimiter(new OrchestrixProperties(null, null, null, null, ai, null), clock);
     }
 
     @Test

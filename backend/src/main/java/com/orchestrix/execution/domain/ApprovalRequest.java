@@ -12,7 +12,7 @@ import java.time.Instant;
 @Table(name = "approval_requests")
 public class ApprovalRequest {
 
-    public enum Status { PENDING, APPROVED, REJECTED, CANCELLED }
+    public enum Status { PENDING, APPROVED, REJECTED, CANCELLED, EXPIRED }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -46,16 +46,21 @@ public class ApprovalRequest {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @Column(name = "expires_at", updatable = false)
+    private Instant expiresAt;
+
     protected ApprovalRequest() {
     }
 
-    public ApprovalRequest(Long workspaceId, Long executionId, Long taskExecutionId, Long requestedBy, Instant now) {
+    public ApprovalRequest(Long workspaceId, Long executionId, Long taskExecutionId, Long requestedBy,
+                           Instant now, Instant expiresAt) {
         this.workspaceId = workspaceId;
         this.executionId = executionId;
         this.taskExecutionId = taskExecutionId;
         this.requestedBy = requestedBy;
         this.status = Status.PENDING;
         this.createdAt = now;
+        this.expiresAt = expiresAt;
     }
 
     public void decide(boolean approved, Long userId, String comment, Instant now) {
@@ -73,6 +78,20 @@ public class ApprovalRequest {
             status = Status.CANCELLED;
             decidedAt = now;
         }
+    }
+
+    /** Nobody decided in time. decidedBy stays empty: this was not a person's decision. */
+    public void expire(Instant now) {
+        if (status != Status.PENDING) {
+            throw new IllegalTransitionException("approval", status, Status.EXPIRED);
+        }
+        status = Status.EXPIRED;
+        decidedAt = now;
+    }
+
+    /** True once the time limit has passed, even if the deadline job has not processed it yet. */
+    public boolean isPastExpiry(Instant now) {
+        return expiresAt != null && !now.isBefore(expiresAt);
     }
 
     public Long getId() {
@@ -113,5 +132,9 @@ public class ApprovalRequest {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Instant getExpiresAt() {
+        return expiresAt;
     }
 }

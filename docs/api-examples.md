@@ -91,9 +91,9 @@ curl -s "${H[@]}" -X POST $API/workflows/6/executions -H 'Idempotency-Key: docs-
     "details": { "status": "SUCCEEDED", "attempt": 1, "taskKey": "sum" } } ]
 ```
 Other actions you will see: `TASK_RETRY_SCHEDULED`, `TASK_FAILED`, `TASK_LEASE_EXPIRED`, `TASK_TIMED_OUT`,
-`STALE_RESULT_DISCARDED`, `TASK_WAITING_FOR_APPROVAL`, `APPROVAL_GRANTED`, `APPROVAL_REJECTED`,
+`STALE_RESULT_DISCARDED`, `TASK_WAITING_FOR_APPROVAL`, `APPROVAL_GRANTED`, `APPROVAL_REJECTED`, `APPROVAL_EXPIRED`,
 `TASK_CANCELLED`, `EXECUTION_WAITING_FOR_APPROVAL`, `EXECUTION_RUNNING`, `EXECUTION_COMPLETED`,
-`EXECUTION_FAILED`, `EXECUTION_CANCELLED`, `EXECUTION_RETRIED`.
+`EXECUTION_FAILED`, `EXECUTION_TIMED_OUT`, `EXECUTION_CANCELLED`, `EXECUTION_RETRIED`.
 
 ## Approvals, cancel, retry
 ```bash
@@ -102,7 +102,7 @@ curl -s "${H[@]}" -X POST $API/approvals/1/reject  -d '{"comment":"no"}'   # 204
 curl -s "${H[@]}" -X POST $API/executions/3/cancel                          # 200, execution CANCELLED
 curl -s "${H[@]}" -X POST $API/executions/3/retry                           # 200 (OPERATOR+), 409 unless FAILED/TIMED_OUT
 ```
-Deciding an approval twice → `409 "Approval is already APPROVED"`. A MEMBER calling retry → `403 "This action requires the OPERATOR role"`.
+Deciding an approval twice → `409 "Approval is already APPROVED"`. Deciding after its `expiresAt` → `409 "Approval has expired"`. A MEMBER calling retry → `403 "This action requires the OPERATOR role"`.
 
 ## AI proposals
 ```bash

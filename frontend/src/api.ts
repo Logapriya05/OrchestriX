@@ -39,12 +39,13 @@ export interface Task {
 export interface Approval {
   id: number; taskExecutionId: number; taskKey: string; status: string; requestedBy: number
   decidedBy: number | null; decidedAt: string | null; decisionComment: string | null; createdAt: string
+  expiresAt: string | null
 }
 
 export interface Execution {
   id: number; workflowId: number; workflowName: string; workflowVersionId: number; versionNumber: number
   status: string; requestedBy: number; idempotencyKey: string | null; failureReason: string | null
-  createdAt: string; startedAt: string | null; completedAt: string | null; tasks: Task[]; approvals: Approval[]
+  createdAt: string; startedAt: string | null; completedAt: string | null; deadlineAt: string | null; tasks: Task[]; approvals: Approval[]
 }
 
 export interface ExecutionSummary {
