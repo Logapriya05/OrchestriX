@@ -12,6 +12,7 @@ public class ApiException extends RuntimeException {
     private final HttpStatus status;
     private final String title;
     private final List<?> errors;
+    private Long retryAfterSeconds;
 
     public ApiException(HttpStatus status, String title, String detail) {
         this(status, title, detail, List.of());
@@ -34,6 +35,16 @@ public class ApiException extends RuntimeException {
 
     public List<?> errors() {
         return errors;
+    }
+
+    /** Seconds the client should wait before retrying (sent as the Retry-After header), or null. */
+    public Long retryAfterSeconds() {
+        return retryAfterSeconds;
+    }
+
+    public ApiException retryAfter(long seconds) {
+        this.retryAfterSeconds = Math.max(1, seconds);
+        return this;
     }
 
     public static ApiException notFound(String what) {

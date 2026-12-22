@@ -5,13 +5,17 @@ import com.orchestrix.identity.domain.User;
 import com.orchestrix.identity.domain.UserRepository;
 import com.orchestrix.identity.domain.WorkspaceMemberRepository;
 import com.orchestrix.identity.domain.WorkspaceRepository;
+import com.orchestrix.identity.security.LoginThrottle;
 import com.orchestrix.identity.security.TokenService;
 import com.orchestrix.identity.security.WorkspaceContextResolver;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,14 +34,19 @@ public class AuthController {
     private final WorkspaceRepository workspaces;
     private final PasswordEncoder passwordEncoder;
     private final TokenService tokens;
+    private final LoginThrottle throttle;
+    /** Hash of a random value, checked when the email is unknown so both cases take the same time. */
+    private final String dummyHash;
 
     public AuthController(UserRepository users, WorkspaceMemberRepository members, WorkspaceRepository workspaces,
-                          PasswordEncoder passwordEncoder, TokenService tokens) {
+                          PasswordEncoder passwordEncoder, TokenService tokens, LoginThrottle throttle) {
         this.users = users;
         this.members = members;
         this.workspaces = workspaces;
         this.passwordEncoder = passwordEncoder;
         this.tokens = tokens;
+        this.throttle = throttle;
+        this.dummyHash = passwordEncoder.encode(java.util.UUID.randomUUID().toString());
     }
 
     public record LoginRequest(@NotBlank @Size(max = 254) String email, @NotBlank @Size(max = 200) String password) {
@@ -54,12 +63,26 @@ public class AuthController {
 
     @PostMapping("/auth/login")
     @Transactional(readOnly = true)
-    public LoginResponse login(@Valid @RequestBody LoginRequest request) {
-        // Same message for unknown email and wrong password, so the endpoint does not reveal which emails exist.
-        User user = users.findByEmailIgnoreCase(request.email().trim())
-                .filter(u -> passwordEncoder.matches(request.password(), u.getPasswordHash()))
-                .filter(User::isActive)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Unauthorized", "Invalid email or password"));
+    public LoginResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
+        String email = request.email().trim();
+        // Remote address, not X-Forwarded-For: a client could forge that header. Behind a trusted proxy,
+        // configure server.forward-headers-strategy so this becomes the real client address.
+        String ip = http.getRemoteAddr();
+        OptionalLong blocked = throttle.blockedFor(email, ip);
+        if (blocked.isPresent()) {
+            throw ApiException.tooManyRequests("Too many failed sign-in attempts. Try again later.")
+                    .retryAfter(blocked.getAsLong());
+        }
+        Optional<User> found = users.findByEmailIgnoreCase(email);
+        // Always run one bcrypt check, so an unknown email is not answered faster than a wrong password.
+        boolean passwordOk = passwordEncoder.matches(request.password(), found.map(User::getPasswordHash).orElse(dummyHash));
+        // Same message for unknown email, wrong password and disabled account: no account enumeration.
+        User user = found.filter(u -> passwordOk).filter(User::isActive).orElse(null);
+        if (user == null) {
+            throttle.recordFailure(email, ip);
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Unauthorized", "Invalid email or password");
+        }
+        throttle.recordSuccess(email);
         TokenService.IssuedToken token = tokens.issue(user);
         return new LoginResponse(token.value(), token.expiresAt(), toDto(user));
     }

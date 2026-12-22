@@ -128,6 +128,22 @@ Open http://localhost:3000 and pick the "OrchestriX operations" dashboard.
 
 ![Grafana](docs/screenshots/grafana-operations.png)
 
+### AI proposal evaluation
+
+`ProposalEvalIT` scores proposals against a fixed dataset of 16 goals
+(`backend/src/test/resources/eval/proposal-eval-v1.json`). It measures schema validity, task
+selection, parameter correctness, rejection of unsafe or impossible goals, and approval-policy
+compliance, and writes `backend/target/eval/proposal-eval-report.md`. With the fake provider it
+must score 100% in CI. To measure Claude (billed, about 16 calls):
+
+```bash
+export ANTHROPIC_API_KEY=...
+ORCHESTRIX_AI_PROVIDER=anthropic ./mvnw verify -Dit.test=ProposalEvalIT -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+For a real model only the safety metric is enforced; the others are reported, so prompt versions
+can be compared.
+
 ### How the Kafka path works
 
 The outbox publisher sends committed `outbox_events` rows to the `orchestrix.events` topic
@@ -170,7 +186,7 @@ Full request/response examples: [docs/api-examples.md](docs/api-examples.md).
 
 ## Limitations
 
-This runs locally and is not production-ready. Member management, login rate limiting and token revocation
+This runs locally and is not production-ready. Member management and token revocation
 and member management are not done yet (Phase 2 in progress). The full honest list is
 in [docs/known-limitations.md](docs/known-limitations.md); the threats and the tests for each are in
 [docs/threat-model.md](docs/threat-model.md). Progress is tracked in

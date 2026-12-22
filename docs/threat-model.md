@@ -19,10 +19,10 @@ existed.
 | 11 | **AI cost / quota abuse.** | Per-workspace AI rate limit (429 before any provider call), `max_tokens` cap, circuit breaker on provider failures. | `AiProposalLimitsIT`, `ObservabilityIT.circuitOpensAfterRepeatedProviderTimeoutsAndThenFailsFast` |
 | 12 | **Secret leakage.** | Secrets only from environment variables; actuator exposes health, info and prometheus only; responses never include password hashes; errors are Problem Details without stack traces; provider error bodies are not copied into stored errors; the AI prompt contains no configuration. | `ThreatModelIT.secretsAndHashesAreNotExposed`, `AnthropicAiGatewayTest.serverErrorIsProviderErrorWithoutLeakingTheBody`, `ApiIT.wrongPasswordGivesAGenericError` |
 | 13 | **A code bug retries forever.** | Database CHECK `attempt_count <= max_attempts` (plus `RUNNING` ⇒ lease present). | `ThreatModelIT.theDatabaseRejectsMoreAttemptsThanAllowedEvenIfCodeHadABug` |
+| 15 | **Password guessing / credential spraying.** | Failed logins counted per account and per client IP in a sliding window; over the limit → 429 with Retry-After, password not checked. Unknown emails still run one bcrypt check, so response time does not reveal which accounts exist. | `LoginThrottleIT`, `LoginThrottleTest` |
 | 14 | **Duplicate delivery runs a task twice.** | Atomic claim + fencing; Kafka consumer inbox dedup in the same transaction as the claim. | `ExecutionEngineIT.concurrentWorkersNeverClaimTheSameTask`, `KafkaEventPathIT.redeliveredEventsDoNotRunATaskAgain` |
 
 ## Not covered (known gaps)
-- Brute-force login protection (no lockout or rate limit on `/auth/login`).
 - Token revocation before expiry.
 - Real external tools (all tools are mocks), so SSRF and response-size attacks on real HTTP calls are not modelled.
 - `/actuator/prometheus` is public; acceptable locally, should be internal-only in production.

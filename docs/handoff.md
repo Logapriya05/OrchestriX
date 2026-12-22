@@ -11,6 +11,7 @@ optional Anthropic adapter behind the AI gateway, with a per-workspace rate limi
 Resilience4j circuit breaker on AI calls, Prometheus metrics, tracing hooks and an optional
 Grafana dashboard, a request size cap and a threat-model test suite
 (docs/threat-model.md). RAG was considered and not added (ADR-016).
+Login throttling and an AI proposal evaluation set (ProposalEvalIT) were added on 2026-12-22.
 
 ## 2. Start and stop
 ```bash
@@ -25,7 +26,7 @@ docker compose stop db
 | Command | Result |
 |---|---|
 | `./mvnw -B test` | 27 tests, 0 failures |
-| `./mvnw -B verify` (Docker running) | 37 unit + 45 integration tests, 0 failures, BUILD SUCCESS (Testcontainers: PostgreSQL 16, Kafka 3.9.2) |
+| `./mvnw -B verify` (Docker running) | 41 unit + 48 integration tests, 0 failures, BUILD SUCCESS (Testcontainers: PostgreSQL 16, Kafka 3.9.2) |
 | `npm run lint` / `npm run build` | clean / built |
 | `node scripts/smoke-test.mjs` | 26/26 checks PASS |
 
@@ -47,7 +48,7 @@ effort, fallbacks, prices; the key itself is `ANTHROPIC_API_KEY` in the shell on
 
 ## 7. Not done yet
 Lease heartbeat and in-process parallelism; execution-level timeout and approval expiry; member
-management API; login rate limiting and token revocation; an evaluation set for AI proposals;
+management API; token revocation; real-model evaluation scores;
 span export tested against a real collector. Full list: known-limitations.md.
 
 ## 8. Code walkthrough (read in this order)

@@ -96,3 +96,16 @@
 
 **Next**
 - Phase 2 is complete apart from the items listed in known-limitations.md. Suggested next: login rate limiting, an evaluation set for AI proposals, then the next project's MVP.
+
+## 2026-12-22
+
+**Done**
+- Login brute-force protection: sliding-window limits per account (5) and per IP (20) per 15 minutes, 429 with `Retry-After`; successful login clears only the account counter. Unknown emails now run a dummy bcrypt check so timing does not reveal which accounts exist. `Retry-After` is also sent on the AI rate limit.
+- AI proposal evaluation set: 16 cases (single tool, chains, approval, unsafe, impossible, invalid structure) and `ProposalEvalIT`, scoring schema validity, task selection, parameter correctness, unsafe rejection and approval compliance, with a Markdown/JSON report in `target/eval/`.
+
+**Commands run and results**
+- `./mvnw -B verify` with Docker → 41 unit + 48 integration tests, 0 failures, BUILD SUCCESS.
+- `ProposalEvalIT` with the fake provider → 100% on all five metrics. Sanity check: changing one expected parameter made it fail (parameterCorrectness 90.9%); the dataset was restored.
+
+**Not verified**
+- Evaluation with a real model (needs a key; billed).

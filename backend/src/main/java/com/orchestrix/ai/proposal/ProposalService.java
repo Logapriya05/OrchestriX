@@ -97,7 +97,7 @@ public class ProposalService {
      */
     public ProposalDto create(WorkspaceContext ctx, String goal) {
         if (!rateLimiter.tryAcquire(ctx.workspaceId())) {
-            throw ApiException.tooManyRequests("AI proposal limit for this workspace reached; try again in a minute");
+            throw ApiException.tooManyRequests("AI proposal limit for this workspace reached; try again in a minute").retryAfter(60);
         }
         AiPrompt prompt = prompts.workflowProposal(goal.strip());
         long started = System.nanoTime();

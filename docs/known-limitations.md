@@ -6,8 +6,8 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 - **Real-model evaluation.** The Anthropic adapter is tested against a local mock of the Messages API, not against the real API (no key in CI, no spend). Proposal quality with a real model has not been measured.
 - **Tracing is not exported by default** and has not been tested against a real collector. Traces do not cross the outbox (an HTTP request and the worker that later runs its task have different trace ids; they are linked by execution id).
 - **RAG / pgvector**: deliberately not added (ADR-016).
-- **Login brute-force protection**: no lockout or rate limit on `/auth/login`.
-- **Evaluation dataset** for AI proposals and prompt-version comparison.
+- **Login throttling is per node and in memory** (5 failures per account, 20 per IP, per 15 minutes). It uses the connection's remote address; behind a reverse proxy, set `server.forward-headers-strategy` or every user shares the proxy's IP.
+- **Evaluation set is small** (16 cases) and has only been run with the fake provider; real-model scores have not been measured.
 
 ## Simplifications in the MVP
 - **Sequential worker.** Each node runs one task at a time. Several nodes can run in parallel safely (claims are atomic), but in-process parallelism is not implemented.
