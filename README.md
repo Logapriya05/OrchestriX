@@ -78,12 +78,17 @@ Sign in with a demo account (password `orchestrix-demo`): `admin@demo.local` (AD
 Stop: `Ctrl+C` the backend and frontend, then `docker compose stop db`
 (`docker compose down -v` also deletes the data volume).
 
+## Host a live demo
+
+`Dockerfile` and `render.yaml` run the API, worker and UI as one free Render service with a free Neon
+database. Steps: [docs/deployment.md](docs/deployment.md).
+
 ## Tests
 
 ```bash
 cd backend
 ./mvnw test                                    # 41 unit tests, no database needed
-./mvnw verify                                  # + 56 integration tests (needs Docker running)
+./mvnw verify                                  # + 59 integration tests (needs Docker running)
 cd ../frontend && npm run lint && npm run build
 node scripts/smoke-test.mjs                    # end-to-end acceptance check against a running backend
 ```

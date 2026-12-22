@@ -1,0 +1,8 @@
+# Only the sources the image needs are sent to the build.
+*
+!backend/pom.xml
+!backend/src/main
+!frontend
+frontend/node_modules
+frontend/dist
+**/.env*

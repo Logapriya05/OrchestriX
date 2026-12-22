@@ -46,6 +46,8 @@ See `.env.example` (all safe local values): `ORCHESTRIX_DB_URL/USER/PASSWORD/POO
 effort, fallbacks, prices; the key itself is `ANTHROPIC_API_KEY` in the shell only),
 `ORCHESTRIX_KAFKA_ENABLED`, `ORCHESTRIX_KAFKA_BOOTSTRAP`, `ORCHESTRIX_KAFKA_TOPIC`, `ORCHESTRIX_OUTBOX_PUBLISH_MS`.
 
+Hosted demo: `SPRING_PROFILES_ACTIVE=demo` and `PORT` (docs/deployment.md).
+
 ## 7. Not done yet
 Lease heartbeat and in-process parallelism; per-workflow time limits; member
 management API; token revocation; real-model evaluation scores;

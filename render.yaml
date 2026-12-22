@@ -1,0 +1,22 @@
+# Render Blueprint for the free public demo. Steps: docs/deployment.md.
+services:
+  - type: web
+    name: orchestrix-demo
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    autoDeployTrigger: checksPass
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: demo
+      - key: ORCHESTRIX_JWT_SECRET
+        generateValue: true
+      # Render asks for these three when the Blueprint is created. They come from the Neon project.
+      - key: ORCHESTRIX_DB_URL
+        sync: false
+      - key: ORCHESTRIX_DB_USER
+        sync: false
+      - key: ORCHESTRIX_DB_PASSWORD
+        sync: false

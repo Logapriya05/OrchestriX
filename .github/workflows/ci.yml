@@ -33,3 +33,29 @@ jobs:
           npm ci
           npm run lint
           npm run build
+
+  # Builds the hosted-demo image and runs the acceptance check against it, limited to 512 MB like the free host.
+  demo-image:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: orchestrix
+          POSTGRES_USER: orchestrix
+          POSTGRES_PASSWORD: orchestrix
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U orchestrix" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t orchestrix-demo .
+      - name: Start the image
+        run: |
+          docker run -d --name demo --network host --memory 512m --memory-swap 512m \
+            -e SPRING_PROFILES_ACTIVE=demo -e PORT=10000 \
+            -e ORCHESTRIX_JWT_SECRET="$(openssl rand -base64 48)" orchestrix-demo
+          timeout 120 sh -c 'until curl -fs localhost:10000/actuator/health; do sleep 2; done' || { docker logs demo; exit 1; }
+      - run: curl -fs localhost:10000/ | grep -q '<title>OrchestriX</title>'
+      - run: node scripts/smoke-test.mjs http://localhost:10000
+      - if: failure()
+        run: docker logs demo
