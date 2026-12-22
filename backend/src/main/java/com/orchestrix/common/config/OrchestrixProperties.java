@@ -1,11 +1,12 @@
 package com.orchestrix.common.config;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /** Typed view of the orchestrix.* settings in application.yml (all overridable by env vars). */
 @ConfigurationProperties(prefix = "orchestrix")
-public record OrchestrixProperties(Security security, Worker worker, Retry retry, Ai ai, Kafka kafka) {
+public record OrchestrixProperties(Security security, Worker worker, Retry retry, Limits limits, Ai ai, Kafka kafka) {
 
     public record Security(String jwtSecret, long tokenTtlMinutes) {
     }
@@ -14,6 +15,24 @@ public record OrchestrixProperties(Security security, Worker worker, Retry retry
     }
 
     public record Retry(long baseDelayMs, long maxDelayMs) {
+    }
+
+    /**
+     * @param executionTimeout how long a run may stay open in total, including time spent waiting for approvals
+     * @param approvalTimeout  how long an approval request may stay unanswered
+     */
+    public record Limits(Duration executionTimeout, Duration approvalTimeout) {
+
+        public Limits {
+            requirePositive("execution-timeout", executionTimeout);
+            requirePositive("approval-timeout", approvalTimeout);
+        }
+
+        private static void requirePositive(String name, Duration value) {
+            if (value == null || !value.isPositive()) {
+                throw new IllegalArgumentException("orchestrix.limits." + name + " must be a positive duration, e.g. 24h");
+            }
+        }
     }
 
     /**

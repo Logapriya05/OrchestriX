@@ -13,7 +13,7 @@ import java.util.Set;
  *    |                          ^                   |--retryable error--> RETRY_WAIT --claim--> RUNNING
  *    +--needs approval--> WAITING_FOR_APPROVAL      |--permanent error / attempts used up--> FAILED
  *                           |--approved--> READY    +--lease expired, attempts used up--> TIMED_OUT
- *                           +--rejected--> FAILED
+ *                           +--rejected / expired--> FAILED
  * Non-running tasks can be CANCELLED. FAILED/TIMED_OUT/CANCELLED -> BLOCKED only by an operator retry.
  * </pre>
  */

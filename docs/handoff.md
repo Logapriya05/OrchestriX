@@ -11,7 +11,7 @@ optional Anthropic adapter behind the AI gateway, with a per-workspace rate limi
 Resilience4j circuit breaker on AI calls, Prometheus metrics, tracing hooks and an optional
 Grafana dashboard, a request size cap and a threat-model test suite
 (docs/threat-model.md). RAG was considered and not added (ADR-016).
-Login throttling and an AI proposal evaluation set (ProposalEvalIT) were added on 2026-12-22.
+Login throttling and an AI proposal evaluation set (ProposalEvalIT) were added on 2026-12-22, and so were an overall run timeout and approval expiry (ADR-017).
 
 ## 2. Start and stop
 ```bash
@@ -26,7 +26,7 @@ docker compose stop db
 | Command | Result |
 |---|---|
 | `./mvnw -B test` | 27 tests, 0 failures |
-| `./mvnw -B verify` (Docker running) | 41 unit + 48 integration tests, 0 failures, BUILD SUCCESS (Testcontainers: PostgreSQL 16, Kafka 3.9.2) |
+| `./mvnw -B verify` (Docker running) | 41 unit + 56 integration tests, 0 failures, BUILD SUCCESS (Testcontainers: PostgreSQL 16, Kafka 3.9.2) |
 | `npm run lint` / `npm run build` | clean / built |
 | `node scripts/smoke-test.mjs` | 26/26 checks PASS |
 
@@ -36,27 +36,27 @@ See the table in README.md and full examples in api-examples.md.
 ## 5. Tables / migrations
 V1 users, workspaces, workspace_members · V2 workflow_definitions, workflow_versions ·
 V3 workflow_executions, task_executions, task_dependencies, approval_requests, audit_events,
-outbox_events · V4 ai_requests, workflow_proposals · V5 inbox_events · seed V100 demo users.
+outbox_events · V4 ai_requests, workflow_proposals · V5 inbox_events · V6 run deadline and approval expiry · seed V100 demo users.
 
 ## 6. Environment variables
 See `.env.example` (all safe local values): `ORCHESTRIX_DB_URL/USER/PASSWORD/POOL_SIZE`,
 `ORCHESTRIX_SERVER_PORT`, `ORCHESTRIX_FLYWAY_LOCATIONS`, `ORCHESTRIX_JWT_SECRET` (≥ 32 chars),
 `ORCHESTRIX_TOKEN_TTL_MINUTES`, `ORCHESTRIX_WORKER_ENABLED/POLL_MS/LEASE_MS`,
-`ORCHESTRIX_LEASE_RECOVERY_MS`, `ORCHESTRIX_RETRY_BASE_MS/MAX_MS`, `ORCHESTRIX_AI_PROVIDER/TIMEOUT_MS/RATE_LIMIT_PER_MIN`, `ORCHESTRIX_ANTHROPIC_*` (model, max output tokens,
+`ORCHESTRIX_LEASE_RECOVERY_MS`, `ORCHESTRIX_RETRY_BASE_MS/MAX_MS`, `ORCHESTRIX_EXECUTION_TIMEOUT`, `ORCHESTRIX_APPROVAL_TIMEOUT`, `ORCHESTRIX_AI_PROVIDER/TIMEOUT_MS/RATE_LIMIT_PER_MIN`, `ORCHESTRIX_ANTHROPIC_*` (model, max output tokens,
 effort, fallbacks, prices; the key itself is `ANTHROPIC_API_KEY` in the shell only),
 `ORCHESTRIX_KAFKA_ENABLED`, `ORCHESTRIX_KAFKA_BOOTSTRAP`, `ORCHESTRIX_KAFKA_TOPIC`, `ORCHESTRIX_OUTBOX_PUBLISH_MS`.
 
 Hosted demo: `SPRING_PROFILES_ACTIVE=demo` and `PORT` (docs/deployment.md).
 
 ## 7. Not done yet
-Lease heartbeat and in-process parallelism; execution-level timeout and approval expiry; member
+Lease heartbeat and in-process parallelism; per-workflow time limits; member
 management API; token revocation; real-model evaluation scores;
 span export tested against a real collector. Full list: known-limitations.md.
 
 ## 8. Code walkthrough (read in this order)
 1. `workflow/spec/WorkflowValidator` – every rule a workflow must pass; Kahn's algorithm for cycles and depth.
 2. `execution/domain/TaskStatus` and `TaskExecution` – the state machine and the only methods that change status.
-3. `execution/engine/ExecutionEngine` – start, advance (scheduler), completeTask (fencing), recoverExpiredLease, approve, cancel, retry, failExecution. Read the class comment on locking first.
+3. `execution/engine/ExecutionEngine` – start, advance (scheduler), completeTask (fencing), recoverExpiredLease, expireApproval, timeOutExecution, approve, cancel, retry, failExecution. Read the class comment on locking first.
 4. `execution/engine/TaskClaimer` – the one-statement atomic claim.
 5. `execution/engine/TaskWorker` – claim → run tool outside a transaction → complete; permission re-check and timeouts.
 6. `identity/security/WorkspaceContextResolver` + `WorkspaceAccessService` – how every request gets a verified workspace and role.

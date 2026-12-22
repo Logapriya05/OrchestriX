@@ -122,13 +122,13 @@ public class ExecutionService {
         List<ApprovalDto> approvalDtos = approvals.findByExecutionIdOrderByIdAsc(executionId).stream()
                 .map(a -> new ApprovalDto(a.getId(), a.getTaskExecutionId(), keys.get(a.getTaskExecutionId()),
                         a.getStatus().name(), a.getRequestedBy(), a.getDecidedBy(), a.getDecidedAt(),
-                        a.getDecisionComment(), a.getCreatedAt()))
+                        a.getDecisionComment(), a.getCreatedAt(), a.getExpiresAt()))
                 .toList();
         return new ExecutionDto(execution.getId(), execution.getWorkflowId(), workflowName(execution.getWorkflowId()),
                 execution.getWorkflowVersionId(), versionNumber(execution.getWorkflowVersionId()),
                 execution.getStatus().name(), execution.getRequestedBy(), execution.getIdempotencyKey(),
                 execution.getFailureReason(), execution.getCreatedAt(), execution.getStartedAt(),
-                execution.getCompletedAt(), taskDtos, approvalDtos);
+                execution.getCompletedAt(), execution.getDeadlineAt(), taskDtos, approvalDtos);
     }
 
     @Transactional(readOnly = true)

@@ -120,6 +120,17 @@
 **Commands run and results**
 - `npm run lint`, `npm run build` → clean. `node scripts/smoke-test.mjs` → passed.
 
+## 2026-12-22 (time limits)
+
+**Done**
+- Overall run timeout (default 72 h → TIMED_OUT) and approval expiry (default 24 h → approval EXPIRED, run FAILED), migration V6, `DeadlineJob`, both limits shown on the run page. See ADR-017.
+- Flyway `out-of-order` enabled so databases created before V6 can upgrade past the V100 seed.
+
+**Commands run and results**
+- Backend suite → 41 unit + 56 integration tests passing (8 new in `DeadlineIT`). Docker Hub was rate-limiting the PostgreSQL image, so locally this ran against an installed PostgreSQL 16 from a scratch copy; Testcontainers runs it in CI.
+- Upgrade check: a waiting run created by the previous build got both limits after V6. `node scripts/smoke-test.mjs` → passed. With a 12 s limit an approval expired in the running app.
+- `npm run lint`, `npm run build` → clean.
+
 ## 2026-12-22 (live demo preparation)
 
 **Done**

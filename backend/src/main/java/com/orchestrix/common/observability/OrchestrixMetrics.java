@@ -59,6 +59,18 @@ public class OrchestrixMetrics {
         }
     }
 
+    public void executionsTimedOut(int count) {
+        if (count > 0) {
+            Counter.builder("orchestrix.executions.timed_out").register(registry).increment(count);
+        }
+    }
+
+    public void approvalsExpired(int count) {
+        if (count > 0) {
+            Counter.builder("orchestrix.approvals.expired").register(registry).increment(count);
+        }
+    }
+
     public void executionStarted(boolean created) {
         Counter.builder("orchestrix.executions.started").tag("deduplicated", String.valueOf(!created))
                 .register(registry).increment();

@@ -17,13 +17,14 @@ public final class ExecutionDtos {
     }
 
     public record ApprovalDto(Long id, Long taskExecutionId, String taskKey, String status, Long requestedBy,
-                              Long decidedBy, Instant decidedAt, String decisionComment, Instant createdAt) {
+                              Long decidedBy, Instant decidedAt, String decisionComment, Instant createdAt,
+                              Instant expiresAt) {
     }
 
     public record ExecutionDto(Long id, Long workflowId, String workflowName, Long workflowVersionId,
                                int versionNumber, String status, Long requestedBy, String idempotencyKey,
                                String failureReason, Instant createdAt, Instant startedAt, Instant completedAt,
-                               List<TaskDto> tasks, List<ApprovalDto> approvals) {
+                               Instant deadlineAt, List<TaskDto> tasks, List<ApprovalDto> approvals) {
     }
 
     public record ExecutionSummary(Long id, Long workflowId, String workflowName, int versionNumber, String status,

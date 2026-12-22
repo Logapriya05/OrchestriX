@@ -12,14 +12,14 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 ## Simplifications in the MVP
 - **Sequential worker.** Each node runs one task at a time. Several nodes can run in parallel safely (claims are atomic), but in-process parallelism is not implemented.
 - **No lease heartbeat.** Leases are not renewed; tool timeouts (≤ 3 s) are far below the 30 s lease. A long-running tool would need renewal.
-- **Execution-level timeout** (`TIMED_OUT` for a whole execution) is not enforced; only task leases time out.
-- **Approval never answered** stays WAITING_FOR_APPROVAL until someone decides or cancels; there is no expiry.
+- **Time limits are global.** Run timeout (72 h) and approval expiry (24 h) are settings for the whole installation, not per workflow, and nobody is notified before an approval expires.
+- **Time limits need a worker node.** The deadline job runs with the in-process worker, so with every node set to `ORCHESTRIX_WORKER_ENABLED=false` nothing is timed out (late approvals are still refused).
 - **Running tasks are not interrupted on cancel** (by design, ADR-007); tools have no cancellation hook.
 - **DLQ** is the "failed runs" view plus operator retry; there is no separate dead-letter store.
 - **Member and workspace management** (invite, change role, create workspace) has no API or UI; demo users come from the seed migration.
 - **Tokens cannot be revoked** before they expire (8 h). Disabling a user or removing a membership does take effect immediately for all workspace calls.
 - **JWT in sessionStorage** in the UI: simple, but readable by any script on the page if an XSS bug existed. The UI renders server data only as text.
-- **Mixed clocks.** Lease expiry is set with the database clock and checked with both clocks; they must not drift much (same machine locally).
+- **Mixed clocks.** Lease expiry is set with the database clock and checked with both clocks; run deadlines are set with the application clock and also checked by the database when a task is claimed; they must not drift much (same machine locally).
 - **Tools are mocks.** `http.mock` and `notify.mock` never touch the network. Real integrations need provider idempotency keys and reconciliation for ambiguous outcomes.
 - **Pagination** is fixed (latest 50/100) on list endpoints.
 - **Kafka is optional and off by default.** The outbox publisher marks a row published only after the broker acks it, so a crash between send and mark can publish twice; the consumer's inbox table absorbs that. Publishing stops at the first failure in a batch to keep per-execution order, so one bad row delays the rest (no poison-row skip yet). One topic, no schema registry; events are JSON.

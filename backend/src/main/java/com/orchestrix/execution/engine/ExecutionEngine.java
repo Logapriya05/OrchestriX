@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orchestrix.audit.Actor;
 import com.orchestrix.audit.EventRecorder;
 import com.orchestrix.common.api.ApiException;
+import com.orchestrix.common.config.OrchestrixProperties;
 import com.orchestrix.execution.domain.ApprovalRequest;
 import com.orchestrix.execution.domain.ApprovalRequestRepository;
 import com.orchestrix.execution.domain.ExecutionStatus;
@@ -75,11 +76,13 @@ public class ExecutionEngine {
     private final EventRecorder events;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final OrchestrixProperties.Limits limits;
 
     public ExecutionEngine(WorkflowExecutionRepository executions, TaskExecutionRepository tasks,
                            ApprovalRequestRepository approvals, WorkflowDefinitionRepository workflows,
                            WorkflowVersionRepository versions, WorkflowSpecParser parser, WorkflowValidator validator,
-                           RetryPolicy retryPolicy, EventRecorder events, ObjectMapper mapper, Clock clock) {
+                           RetryPolicy retryPolicy, EventRecorder events, ObjectMapper mapper, Clock clock,
+                           OrchestrixProperties properties) {
         this.executions = executions;
         this.tasks = tasks;
         this.approvals = approvals;
@@ -91,6 +94,7 @@ public class ExecutionEngine {
         this.events = events;
         this.mapper = mapper;
         this.clock = clock;
+        this.limits = properties.limits();
     }
 
     // --- start ---------------------------------------------------------------------------------
@@ -121,7 +125,8 @@ public class ExecutionEngine {
 
         Instant now = clock.instant();
         WorkflowExecution execution = executions.save(new WorkflowExecution(
-                ctx.workspaceId(), workflow.getId(), version.getId(), ctx.userId(), idempotencyKey, now));
+                ctx.workspaceId(), workflow.getId(), version.getId(), ctx.userId(), idempotencyKey, now,
+                now.plus(limits.executionTimeout())));
         Map<String, TaskExecution> byKey = new LinkedHashMap<>();
         for (TaskSpec taskSpec : spec.tasksOrEmpty()) {
             TaskExecution task = new TaskExecution(execution.getId(), taskSpec.id(), taskSpec.type(),
@@ -224,6 +229,49 @@ public class ExecutionEngine {
         }
     }
 
+    // --- time limits ---------------------------------------------------------------------------
+
+    /**
+     * Nobody answered the approval in time: the gated task fails and so does the run, exactly like
+     * a rejection. Returns false (and changes nothing) if it was decided or cancelled meanwhile.
+     */
+    @Transactional
+    public boolean expireApproval(Long approvalId) {
+        Long executionId = approvals.findExecutionIdById(approvalId).orElse(null);
+        if (executionId == null) {
+            return false;
+        }
+        WorkflowExecution execution = lockExecution(executionId);
+        ApprovalRequest approval = approvals.findById(approvalId).orElseThrow();
+        Instant now = clock.instant();
+        if (approval.getStatus() != ApprovalRequest.Status.PENDING || !approval.isPastExpiry(now)) {
+            return false;
+        }
+        TaskExecution task = tasks.findById(approval.getTaskExecutionId()).orElseThrow();
+        Actor actor = Actor.system("approval-expiry");
+        approval.expire(now);
+        task.fail("APPROVAL_EXPIRED", "Nobody approved or rejected this task in time", now);
+        recordTask(execution, task, actor, "APPROVAL_EXPIRED", Map.of("approvalId", approvalId,
+                "expiresAt", approval.getExpiresAt().toString()));
+        failExecution(execution, "Approval for task '" + task.getTaskKey() + "' expired without a decision", actor);
+        return true;
+    }
+
+    /**
+     * The run is past its overall deadline: it becomes TIMED_OUT and everything not started is
+     * cancelled. Like cancel, a RUNNING task is not interrupted and still records its own result.
+     */
+    @Transactional
+    public boolean timeOutExecution(Long executionId) {
+        WorkflowExecution execution = lockExecution(executionId);
+        if (execution.getStatus().isTerminal() || !execution.isPastDeadline(clock.instant())) {
+            return false; // finished or retried in the meantime
+        }
+        stopExecution(execution, ExecutionStatus.TIMED_OUT, "Run did not finish before its deadline ("
+                + execution.getDeadlineAt() + ")", "execution timed out", Actor.system("execution-timeout"));
+        return true;
+    }
+
     // --- human actions -------------------------------------------------------------------------
 
     @Transactional
@@ -235,8 +283,12 @@ public class ExecutionEngine {
         if (approval.getStatus() != ApprovalRequest.Status.PENDING) {
             throw ApiException.conflict("Approval is already " + approval.getStatus());
         }
-        TaskExecution task = tasks.findById(approval.getTaskExecutionId()).orElseThrow();
         Instant now = clock.instant();
+        if (approval.isPastExpiry(now)) {
+            // The deadline job has not processed it yet; a late decision must not slip through.
+            throw ApiException.conflict("Approval has expired");
+        }
+        TaskExecution task = tasks.findById(approval.getTaskExecutionId()).orElseThrow();
         Actor actor = Actor.user(ctx.userId());
         approval.decide(approved, ctx.userId(), comment, now);
         Map<String, Object> meta = new HashMap<>();
@@ -293,7 +345,7 @@ public class ExecutionEngine {
     /**
      * Operator retry of a FAILED/TIMED_OUT execution. Tasks that already SUCCEEDED are kept and
      * not re-run (their side effects already happened); failed, timed-out and cancelled tasks go
-     * back to BLOCKED with a fresh attempt budget.
+     * back to BLOCKED with a fresh attempt budget, and the run gets a fresh deadline.
      */
     @Transactional
     public void retry(WorkspaceContext ctx, Long executionId) {
@@ -312,6 +364,7 @@ public class ExecutionEngine {
                 reset++;
             }
         }
+        execution.extendDeadline(now.plus(limits.executionTimeout()));
         execution.transitionTo(ExecutionStatus.RUNNING, now);
         events.record(execution.getWorkspaceId(), actor, "EXECUTION_RETRIED", "EXECUTION", execution.getId(),
                 execution.getId(), Map.of("tasksReset", reset));
@@ -343,7 +396,8 @@ public class ExecutionEngine {
             if (task.isRequiresApproval()) {
                 task.awaitApproval();
                 ApprovalRequest approval = approvals.save(new ApprovalRequest(execution.getWorkspaceId(),
-                        execution.getId(), task.getId(), execution.getRequestedBy(), now));
+                        execution.getId(), task.getId(), execution.getRequestedBy(), now,
+                        now.plus(limits.approvalTimeout())));
                 recordTask(execution, task, actor, "TASK_WAITING_FOR_APPROVAL", Map.of("approvalId", approval.getId()));
             } else {
                 task.markReady();
@@ -375,6 +429,11 @@ public class ExecutionEngine {
 
     /** Fails the execution and cancels every task that has not started. Running tasks finish on their own. */
     private void failExecution(WorkflowExecution execution, String reason, Actor actor) {
+        stopExecution(execution, ExecutionStatus.FAILED, reason, "execution failed", actor);
+    }
+
+    private void stopExecution(WorkflowExecution execution, ExecutionStatus finalStatus, String reason,
+                               String taskCancelReason, Actor actor) {
         if (execution.getStatus().isTerminal()) {
             return;
         }
@@ -382,15 +441,15 @@ public class ExecutionEngine {
         for (TaskExecution task : loadTasks(execution)) {
             if (CANCELLABLE.contains(task.getStatus())) {
                 task.cancel(now);
-                recordTask(execution, task, actor, "TASK_CANCELLED", Map.of("reason", "execution failed"));
+                recordTask(execution, task, actor, "TASK_CANCELLED", Map.of("reason", taskCancelReason));
             }
         }
         approvals.findByExecutionIdAndStatus(execution.getId(), ApprovalRequest.Status.PENDING)
                 .forEach(a -> a.cancel(now));
-        execution.transitionTo(ExecutionStatus.FAILED, now);
+        execution.transitionTo(finalStatus, now);
         execution.setFailureReason(reason);
-        events.record(execution.getWorkspaceId(), actor, "EXECUTION_FAILED", "EXECUTION", execution.getId(),
-                execution.getId(), Map.of("reason", reason));
+        events.record(execution.getWorkspaceId(), actor, "EXECUTION_" + finalStatus.name(), "EXECUTION",
+                execution.getId(), execution.getId(), Map.of("reason", reason));
     }
 
     // --- helpers -------------------------------------------------------------------------------

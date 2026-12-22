@@ -86,6 +86,12 @@ Each entry: context, decision, alternatives, consequences.
 - **Alternatives:** pgvector over past accepted workflows as few-shot examples, filtered by workspace_id (the most useful future option); a local embedding model.
 - **Consequences:** No new paid service or extension. If a corpus appears (for example many accepted workflows per workspace), revisit with workspace-filtered retrieval and an evaluation set that shows it improves proposal validity.
 
+## ADR-017 Overall run timeout and approval expiry
+- **Context:** `TIMED_OUT` existed for whole runs but nothing set it, and an approval nobody answered kept its run open forever.
+- **Decision:** Each run stores `deadline_at` (default 72 h) and each approval `expires_at` (default 24 h), set from `orchestrix.limits.*` when the row is created. `DeadlineJob` finds rows past their limit and the engine applies the change under the execution lock. A run past its deadline becomes TIMED_OUT. An expired approval fails its task and its run, like a rejection, because running a gated task without a decision would defeat the gate. The run limit is wall-clock time and includes approval waits. Both outcomes can be retried by an operator, with a fresh deadline and a new approval.
+- **Alternatives:** Pausing the run clock during approvals (more state, and no upper bound on a run); computing limits at query time from `created_at` (changing the setting would change runs already in progress); per-workflow limits in the spec (possible later, needs a schema change).
+- **Consequences:** Every open run ends. `spring.flyway.out-of-order` is now on: the demo seed is V100, so a database created earlier refused V6 at startup. The alternative, numbering schema migrations above 100, would mix them with the seed.
+
 ## ADR-018 Public demo: one image on Render, database on Neon
 - **Context:** The project needs a link to show in interviews, at no cost.
 - **Decision:** One Docker image in which Spring Boot also serves the built React UI, run by Render's free web service and configured by `render.yaml`. PostgreSQL is on Neon's free plan. A `demo` profile loads sample workflows, forces the fake AI provider, requires a signing key, hides metrics and raises the login limits (the passwords are public, so a lockout would only let one visitor block the others). The image contains a class data sharing archive made at build time to shorten cold starts.

@@ -61,6 +61,13 @@
 ### Lease recovery
 Every 5 s: find RUNNING tasks with `lease_expires_at < now()`; for each, lock its execution, re-check, then RETRY_WAIT (attempts left) or TIMED_OUT + fail the execution.
 
+### Time limits (`DeadlineJob`)
+Every 5 s, on each worker node: find PENDING approvals with `expires_at` in the past, then open runs with `deadline_at` in the past. For each, lock the execution, re-check, then:
+- **Approval expired:** approval EXPIRED, task FAILED (`APPROVAL_EXPIRED`), execution FAILED, as for a rejection.
+- **Run past its deadline:** execution TIMED_OUT, tasks that have not started and pending approvals are cancelled. A RUNNING task finishes and records its result.
+
+Between two runs of the job the limits still hold: the claim query skips runs past their deadline, and a late decision gets a 409. An operator retry gives the run a new deadline and the task a new approval.
+
 ### Approval
 Approve: lock execution → approval must be PENDING → task WAITING_FOR_APPROVAL → READY → `advance()` (execution back to RUNNING). Reject: task FAILED (`APPROVAL_REJECTED`) → execution FAILED.
 
@@ -73,7 +80,7 @@ Approve: lock execution → approval must be PENDING → task WAITING_FOR_APPROV
 |---|---|---|
 | claim | one statement + audit insert | row lock on the claimed task (SKIP LOCKED) |
 | tool run | none | none |
-| complete / approve / cancel / retry / lease recovery | one per call, re-run on optimistic conflict (max 3) | `workflow_executions` row FOR UPDATE |
+| complete / approve / cancel / retry / lease recovery / time limits | one per call, re-run on optimistic conflict (max 3) | `workflow_executions` row FOR UPDATE |
 | new version / publish | one | `workflow_definitions` row FOR UPDATE |
 | AI call | none during the call; one short tx to save | none |
 
@@ -83,4 +90,6 @@ Approve: lock execution → approval must be PENDING → task WAITING_FOR_APPROV
 - V2 `workflow_definitions` (unique name per workspace), `workflow_versions` (unique `(workflow_id, version_number)`, partial unique index: one PUBLISHED per workflow)
 - V3 `workflow_executions` (unique `(workspace_id, idempotency_key)`), `task_executions` (unique `(execution_id, task_key)`, CHECKs: attempts ≤ max, RUNNING ⇒ lease), `task_dependencies`, `approval_requests` (one PENDING per task), `audit_events`, `outbox_events`
 - V4 `ai_requests`, `workflow_proposals`
+- V5 `inbox_events`
+- V6 `workflow_executions.deadline_at`, `approval_requests.expires_at` (CHECKs: open run ⇒ deadline, PENDING approval ⇒ expiry), approval status EXPIRED
 - Seed (`db/seed/V100`): three demo users in two workspaces

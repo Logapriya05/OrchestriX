@@ -51,6 +51,10 @@ public class WorkflowExecution {
     @Column(name = "completed_at")
     private Instant completedAt;
 
+    /** When the whole run times out. Set at start and again on an operator retry. */
+    @Column(name = "deadline_at")
+    private Instant deadlineAt;
+
     @Version
     @Column(name = "lock_version", nullable = false)
     private long lockVersion;
@@ -59,7 +63,7 @@ public class WorkflowExecution {
     }
 
     public WorkflowExecution(Long workspaceId, Long workflowId, Long workflowVersionId, Long requestedBy,
-                             String idempotencyKey, Instant now) {
+                             String idempotencyKey, Instant now, Instant deadlineAt) {
         this.workspaceId = workspaceId;
         this.workflowId = workflowId;
         this.workflowVersionId = workflowVersionId;
@@ -67,6 +71,7 @@ public class WorkflowExecution {
         this.idempotencyKey = idempotencyKey;
         this.status = ExecutionStatus.PENDING;
         this.createdAt = now;
+        this.deadlineAt = deadlineAt;
     }
 
     public void transitionTo(ExecutionStatus next, Instant now) {
@@ -86,6 +91,14 @@ public class WorkflowExecution {
             failureReason = null;
         }
         status = next;
+    }
+
+    public void extendDeadline(Instant newDeadline) {
+        this.deadlineAt = newDeadline;
+    }
+
+    public boolean isPastDeadline(Instant now) {
+        return deadlineAt != null && !now.isBefore(deadlineAt);
     }
 
     public void setFailureReason(String reason) {
@@ -138,5 +151,9 @@ public class WorkflowExecution {
 
     public Instant getCompletedAt() {
         return completedAt;
+    }
+
+    public Instant getDeadlineAt() {
+        return deadlineAt;
     }
 }

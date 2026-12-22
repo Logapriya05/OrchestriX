@@ -54,7 +54,8 @@ export function ExecutionPage({ id, role }: { id: number; role: Role }) {
           <button className="link" onClick={() => navigate(`#/workflows/${e.workflowId}`)}>← {e.workflowName}</button>
           <h2>Run #{e.id} <StatusBadge status={e.status} /></h2>
           <p className="muted">Version {e.versionNumber} · started {formatTime(e.startedAt)}
-            {e.completedAt && <> · finished {formatTime(e.completedAt)}</>}</p>
+            {e.completedAt && <> · finished {formatTime(e.completedAt)}</>}
+            {!TERMINAL.has(e.status) && e.deadlineAt && <> · times out {formatTime(e.deadlineAt)}</>}</p>
           {e.failureReason && <p className="error">{e.failureReason}</p>}
         </div>
         <div className="row">
@@ -73,7 +74,8 @@ export function ExecutionPage({ id, role }: { id: number; role: Role }) {
           <h3>Approval needed</h3>
           {pending.map((a) => (
             <div key={a.id} className="row between">
-              <span>Task <strong>{a.taskKey}</strong> is waiting for a human decision before it can run.</span>
+              <span>Task <strong>{a.taskKey}</strong> is waiting for a human decision before it can run.
+                {a.expiresAt && <span className="muted"> Expires {formatTime(a.expiresAt)}.</span>}</span>
               <div className="row">
                 <input placeholder="Comment (optional)" value={comment} onChange={(ev) => setComment(ev.target.value)} maxLength={500} />
                 <button className="confirm" disabled={busy} onClick={() => act(() => api.approve(a.id, comment), 'Approved.')}>Approve</button>
