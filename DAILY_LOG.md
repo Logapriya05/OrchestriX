@@ -185,3 +185,15 @@
 
 **Not verified**
 - The demo script was run on Linux only, not yet on Windows.
+
+## 2026-12-22 (pull requests 4 to 7 combined)
+
+**Done**
+- Merged the four branches into one and resolved their conflicts.
+- Crash demo adapted to worker slots: a lease owner is now `worker-id#slot`, which the script did not recognise. It runs one task per worker, as in the video.
+- The cron schedule job got its own scheduler thread (pool size 5), and the scheduler decision was renumbered to ADR-022.
+
+**Commands run and results**
+- `./mvnw -B verify` with Docker → 55 unit + 86 integration tests, 0 failures. `npm run lint`, `npm run build` → clean.
+- `node scripts/crash-demo.mjs --auto` → 32/32 tasks, each with one recorded result; takeover 11.1 s after the kill, with other processes running on the same machine.
+- `demo` profile started on a database created by the previous version: V7 and V8 applied, `node scripts/smoke-test.mjs` → 30/30.

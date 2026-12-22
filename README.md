@@ -98,8 +98,8 @@ and shows the others finishing its work. Steps, a video and what it proves: [doc
 
 ```bash
 cd backend
-./mvnw test                                    # 52 unit tests, no database needed
-./mvnw verify                                  # + 76 integration tests (needs Docker running)
+./mvnw test                                    # 55 unit tests, no database needed
+./mvnw verify                                  # + 86 integration tests (needs Docker running)
 cd ../frontend && npm run lint && npm run build
 node scripts/smoke-test.mjs                    # end-to-end acceptance check against a running backend
 ```
