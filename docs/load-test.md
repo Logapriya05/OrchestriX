@@ -23,7 +23,7 @@ How fast one worker node runs workflows, measured with `scripts/load-test.mjs`.
 
 Every run completed and no task ran more than once.
 
-## The bottleneck
+## Bottleneck 1: the worker sleeps between batches
 
 The worker is asleep most of the time. `WorkerScheduler.poll()` runs at most 20 tasks and then waits 500 ms, even when
 more tasks are ready. In the repeated burst, 30.1 s of the 37.6 s between the first and last task went to 59 of these pauses and
@@ -37,7 +37,30 @@ To check this without changing code, the same tests ran with `ORCHESTRIX_WORKER_
 | Steady 600 runs/min for 20 s | 200 | keeps up | 28 ms | 40 ms | 45 ms |
 
 That setting is an experiment, not the fix: an idle worker would query the database hundreds of times per second.
-The fix is still to be made.
+PR #4 (parallel tasks) removes the pause properly: a worker looks for its next task as soon as one finishes.
+
+## Bottleneck 2: the claim query slows down as the queue grows
+
+Measured on the PR #4 branch (commit ef2cff3), 4 tasks at a time, same machine and workflow:
+
+| Load | Runs | Throughput | p50 | p95 | p99 |
+|---|---|---|---|---|---|
+| Burst: 300 runs at once | 300 | 2,797 runs/min | 3.4 s | 4.6 s | 4.7 s |
+| Same burst, repeated | 300 | 3,703 runs/min | 2.6 s | 3.3 s | 3.3 s |
+| Steady 1,800 runs/min for 30 s | 900 | keeps up | 193 ms | 381 ms | 414 ms |
+| Burst: 2,000 runs at once | 2,000 | 1,774 runs/min | 49.1 s | 59.9 s | 60.6 s |
+| Same burst on a fresh database | 2,000 | 3,261 runs/min | 19.2 s | 25.0 s | 25.6 s |
+
+Every run completed and no task ran more than once.
+
+In the first 2,000-run burst, the query that claims the next task averaged 21 ms per call and 171 s in total across the
+parallel workers. The next most expensive statement took 3 s. The claim needs one task, but with a backlog PostgreSQL can
+choose a plan that joins every ready task with every running workflow, sorts the result and keeps one row. One captured
+plan read 815 ready tasks, discarded 330,893 joined rows and took 178 ms. Whether it picks that plan depends on its table
+statistics, which probably explains the spread between the two bursts. An extra index on its own did not help: the
+planner did not use it.
+
+This one is still to be fixed.
 
 ## Run it yourself
 
