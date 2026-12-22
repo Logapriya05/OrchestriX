@@ -77,6 +77,11 @@ Sign in with a demo account (password `orchestrix-demo`): `admin@demo.local` (AD
 Stop: `Ctrl+C` the backend and frontend, then `docker compose stop db`
 (`docker compose down -v` also deletes the data volume).
 
+## Host a live demo
+
+`Dockerfile` and `render.yaml` run the API, worker and UI as one free Render service with a free Neon
+database. Steps: [docs/deployment.md](docs/deployment.md).
+
 ## Tests
 
 ```bash

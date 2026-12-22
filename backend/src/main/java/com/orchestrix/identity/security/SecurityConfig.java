@@ -9,6 +9,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
@@ -40,6 +41,9 @@ public class SecurityConfig {
                         // Prometheus scrapes without a token. Metrics carry no ids or user data (see OrchestrixMetrics);
                         // in production, serve actuator on an internal-only port instead.
                         .requestMatchers("/actuator/health", "/actuator/info", "/actuator/prometheus", "/api/v1/auth/login").permitAll()
+                        // The built UI, when it is packaged into the jar (Dockerfile). It holds no data.
+                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/favicon.png",
+                                "/apple-touch-icon.png").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth -> oauth
                         .jwt(Customizer.withDefaults())

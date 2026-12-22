@@ -119,3 +119,16 @@
 
 **Commands run and results**
 - `npm run lint`, `npm run build` → clean. `node scripts/smoke-test.mjs` → passed.
+
+## 2026-12-22 (live demo preparation)
+
+**Done**
+- One Docker image for the API, worker and UI, a `demo` profile with three sample workflows, `render.yaml` for a free Render service, and steps in `docs/deployment.md` (ADR-018).
+- CI builds the image and runs the smoke test against it with a 512 MB limit.
+
+**Commands run and results**
+- `mvn -B verify` with Docker → 41 unit + 51 integration tests, 0 failures. `npm run lint`, `npm run build` → clean.
+- Image with 512 MB: smoke test passed, about 250 MB used. Limited to 0.1 CPU, it started in 65 s with the class data archive and 103 s without it.
+
+**Not verified**
+- A real deployment on Render and Neon (needs the owner's accounts).

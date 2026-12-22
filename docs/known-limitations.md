@@ -30,4 +30,5 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 - **AI rate limit is per node and in memory.** With several nodes a workspace gets the limit on each node; a restart resets it.
 - **AI cost is an estimate** from token counts and configured list prices. If a server-side fallback answers with another model, the configured (primary) prices are still used.
 - **No AI token budget per workspace or month**; only the per-minute call limit and `max-output-tokens`.
+- **The public demo is shared.** Its accounts are public, visitors see each other's data and nothing resets it automatically. The free host sleeps when idle, so the first visit is slow.
 - **Docker Compose**: the `db` service was run in the build environment; the `kafka` profile was validated (`docker compose config`) and the same image ran under Testcontainers, but the compose service itself was not started there.

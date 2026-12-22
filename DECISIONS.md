@@ -85,3 +85,9 @@ Each entry: context, decision, alternatives, consequences.
 - **Decision:** Not added. Nothing in OrchestriX needs retrieval today: the model only needs the tool catalog, which is small, versioned with the code, and already sent in full in the prompt. A retrieval layer would also need an embeddings provider (Anthropic has no embeddings API, so a second paid vendor or a local model), the pgvector extension, and a corpus that does not exist yet.
 - **Alternatives:** pgvector over past accepted workflows as few-shot examples, filtered by workspace_id (the most useful future option); a local embedding model.
 - **Consequences:** No new paid service or extension. If a corpus appears (for example many accepted workflows per workspace), revisit with workspace-filtered retrieval and an evaluation set that shows it improves proposal validity.
+
+## ADR-018 Public demo: one image on Render, database on Neon
+- **Context:** The project needs a link to show in interviews, at no cost.
+- **Decision:** One Docker image in which Spring Boot also serves the built React UI, run by Render's free web service and configured by `render.yaml`. PostgreSQL is on Neon's free plan. A `demo` profile loads sample workflows, forces the fake AI provider, requires a signing key, hides metrics and raises the login limits (the passwords are public, so a lockout would only let one visitor block the others). The image contains a class data sharing archive made at build time to shorten cold starts.
+- **Alternatives:** Render's free PostgreSQL (deleted after 30 days); a separate static site for the UI (needs CORS or a proxy, and a second thing to deploy); a paid always-on instance.
+- **Consequences:** Free, but the first visit after 15 idle minutes waits for a cold start, and all visitors share one data set.
