@@ -102,7 +102,7 @@ export function WorkflowDetailPage({ id }: { id: number }) {
               <tbody>
                 {runs.data.map((r) => (
                   <tr key={r.id} className="clickable" onClick={() => navigate(`#/executions/${r.id}`)}>
-                    <td>#{r.id}</td><td>v{r.versionNumber}</td><td><StatusBadge status={r.status} /></td><td>{formatTime(r.createdAt)}</td>
+                    <td>#{r.id}</td><td>v{r.versionNumber}</td><td><StatusBadge status={r.status} /></td><td>{formatTime(r.createdAt)}{r.scheduledFor && <div className="muted">by schedule</div>}</td>
                   </tr>
                 ))}
               </tbody>

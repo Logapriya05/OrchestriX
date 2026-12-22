@@ -41,6 +41,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -112,6 +113,20 @@ public class ExecutionEngine {
                 return new StartResult(existing.get().getId(), false);
             }
         }
+        return new StartResult(create(ctx, workflowId, idempotencyKey, null, null), true);
+    }
+
+    /**
+     * Starts the run for one fire time of a cron schedule, with the rights of the schedule's
+     * creator. Joins the caller's transaction, so the run and the schedule's next fire time commit
+     * together. The unique (schedule_id, scheduled_for) index is the last guard against a double fire.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Long startScheduled(WorkspaceContext creator, Long workflowId, Long scheduleId, Instant scheduledFor) {
+        return create(creator, workflowId, null, scheduleId, scheduledFor);
+    }
+
+    private Long create(WorkspaceContext ctx, Long workflowId, String idempotencyKey, Long scheduleId, Instant scheduledFor) {
         WorkflowDefinition workflow = workflows.findByIdAndWorkspaceId(workflowId, ctx.workspaceId())
                 .orElseThrow(() -> ApiException.notFound("Workflow " + workflowId));
         WorkflowVersion version = versions.findByWorkflowIdAndStatus(workflow.getId(), VersionStatus.PUBLISHED)
@@ -126,7 +141,7 @@ public class ExecutionEngine {
         Instant now = clock.instant();
         WorkflowExecution execution = executions.save(new WorkflowExecution(
                 ctx.workspaceId(), workflow.getId(), version.getId(), ctx.userId(), idempotencyKey, now,
-                now.plus(limits.executionTimeout())));
+                now.plus(limits.executionTimeout()), scheduleId, scheduledFor));
         Map<String, TaskExecution> byKey = new LinkedHashMap<>();
         for (TaskSpec taskSpec : spec.tasksOrEmpty()) {
             TaskExecution task = new TaskExecution(execution.getId(), taskSpec.id(), taskSpec.type(),
@@ -140,12 +155,19 @@ public class ExecutionEngine {
             taskSpec.dependsOnOrEmpty().forEach(dep -> task.getDependsOn().add(byKey.get(dep).getId()));
         }
         execution.transitionTo(ExecutionStatus.RUNNING, now);
-        Actor actor = Actor.user(ctx.userId());
+        Actor actor = scheduleId == null ? Actor.user(ctx.userId()) : Actor.system("scheduler");
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("workflowId", workflow.getId());
+        details.put("versionNumber", version.getVersionNumber());
+        details.put("taskCount", byKey.size());
+        if (scheduleId != null) {
+            details.put("scheduleId", scheduleId);
+            details.put("scheduledFor", scheduledFor.toString());
+        }
         events.record(ctx.workspaceId(), actor, "EXECUTION_STARTED", "EXECUTION", execution.getId(), execution.getId(),
-                Map.of("workflowId", workflow.getId(), "versionNumber", version.getVersionNumber(),
-                        "taskCount", byKey.size()));
+                details);
         advance(execution, new ArrayList<>(byKey.values()), actor);
-        return new StartResult(execution.getId(), true);
+        return execution.getId();
     }
 
     public record StartResult(Long executionId, boolean created) {

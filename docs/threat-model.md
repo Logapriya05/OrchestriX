@@ -21,8 +21,10 @@ existed.
 | 13 | **A code bug retries forever.** | Database CHECK `attempt_count <= max_attempts` (plus `RUNNING` ⇒ lease present). | `ThreatModelIT.theDatabaseRejectsMoreAttemptsThanAllowedEvenIfCodeHadABug` |
 | 15 | **Password guessing / credential spraying.** | Failed logins counted per account and per client IP in a sliding window; over the limit → 429 with Retry-After, password not checked. Unknown emails still run one bcrypt check, so response time does not reveal which accounts exist. | `LoginThrottleIT`, `LoginThrottleTest` |
 | 14 | **Duplicate delivery runs a task twice.** | Atomic claim + fencing; Kafka consumer inbox dedup in the same transaction as the claim. | `ExecutionEngineIT.concurrentWorkersNeverClaimTheSameTask`, `KafkaEventPathIT.redeliveredEventsDoNotRunATaskAgain` |
+| 16 | **Visitors of the public demo send email.** | The `demo` profile never creates the email step, even if the settings enable it. | `DemoProfileIT.visitorsCannotSendEmailEvenIfItIsSwitchedOnByMistake` |
+| 17 | **Email to strangers** (spam, data sent out). | Recipients must be on a list in the server's settings, checked on save, publish and every attempt; each send needs approval, and the approver sees the recipient and text. | `EmailSendIT.onlyListedRecipientsAndSingleLineSubjectsAreAccepted` |
+| 18 | **The same email is sent twice** after a crash, lost answer or operator retry. | Delivery ledger plus the provider's idempotency key (ADR-021). | `EmailSendIT` |
 
 ## Not covered (known gaps)
 - Token revocation before expiry.
-- Real external tools (all tools are mocks), so SSRF and response-size attacks on real HTTP calls are not modelled.
 - `/actuator/prometheus` is public; acceptable locally, should be internal-only in production.

@@ -27,6 +27,15 @@ orchestrix:
       # lock a demo account for everyone.
       max-failures-per-account: 1000
       max-failures-per-ip: 1000
+  worker:
+    # Two of the four database connections stay free for web requests.
+    concurrency: ${ORCHESTRIX_WORKER_CONCURRENCY:2}
+  schedules:
+    # Anyone can add schedules to the shared demo.
+    max-per-workspace: 5
+  email:
+    # Visitors must not be able to send email. The code also refuses to load the step in this profile.
+    enabled: false
   ai:
     # Always the fake: visitors must not be able to spend money.
     provider: fake

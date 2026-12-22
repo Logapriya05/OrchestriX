@@ -1,5 +1,6 @@
 package com.orchestrix.execution.engine;
 
+import com.orchestrix.schedule.ScheduleJob;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -7,8 +8,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Drives the in-process worker, lease recovery and the deadline job on a timer. Disabled with
- * ORCHESTRIX_WORKER_ENABLED=false (tests drive TaskWorker and the jobs directly).
+ * Drives the in-process worker, lease recovery, the deadline job and cron schedules on a timer. Disabled with
+ * ORCHESTRIX_WORKER_ENABLED=false (tests drive TaskWorker, WorkerPool and the jobs directly).
  */
 @Component
 @ConditionalOnProperty(name = "orchestrix.worker.enabled", havingValue = "true")
@@ -16,20 +17,22 @@ public class WorkerScheduler {
 
     private static final Logger log = LoggerFactory.getLogger(WorkerScheduler.class);
 
-    private final TaskWorker worker;
+    private final WorkerPool pool;
     private final LeaseRecoveryJob recovery;
     private final DeadlineJob deadlines;
+    private final ScheduleJob schedules;
 
-    public WorkerScheduler(TaskWorker worker, LeaseRecoveryJob recovery, DeadlineJob deadlines) {
-        this.worker = worker;
+    public WorkerScheduler(WorkerPool pool, LeaseRecoveryJob recovery, DeadlineJob deadlines, ScheduleJob schedules) {
+        this.pool = pool;
         this.recovery = recovery;
         this.deadlines = deadlines;
+        this.schedules = schedules;
     }
 
     @Scheduled(fixedDelayString = "${orchestrix.worker.poll-interval-ms}")
     void poll() {
         try {
-            worker.drain(20);
+            pool.fill();
         } catch (RuntimeException e) {
             log.error("Worker poll failed", e);
         }
@@ -56,6 +59,18 @@ public class WorkerScheduler {
             }
         } catch (RuntimeException e) {
             log.error("Deadline check failed", e);
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${orchestrix.schedules.poll-interval-ms}")
+    void fireSchedules() {
+        try {
+            int started = schedules.fireDue();
+            if (started > 0) {
+                log.info("Started {} scheduled run(s)", started);
+            }
+        } catch (RuntimeException e) {
+            log.error("Schedule check failed", e);
         }
     }
 }

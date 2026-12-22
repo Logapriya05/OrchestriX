@@ -10,22 +10,27 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 - **Evaluation set is small** (16 cases) and has only been run with the fake provider; real-model scores have not been measured.
 
 ## Simplifications in the MVP
-- **Sequential worker.** Each node runs one task at a time. Several nodes can run in parallel safely (claims are atomic), but in-process parallelism is not implemented.
-- **No lease heartbeat.** Leases are not renewed; tool timeouts (≤ 3 s) are far below the 30 s lease. A long-running tool would need renewal.
+- **No fairness between workspaces.** Tasks are claimed oldest first, so one busy workspace can fill all worker slots.
+- **Lease renewal has no long-running tool to serve yet.** Tool timeouts (≤ 12 s) are well below the 30 s lease; renewal is tested with a test-only slow tool.
+- **Kafka-triggered tasks run outside the slot limit**, one at a time on the consumer thread.
+- **Schedules can overlap.** A new run starts even if the previous one is still going, for example waiting for an approval.
+- **Schedules fire only while a worker node is awake.** On the free demo host, which sleeps when idle, a due schedule fires once when the app next wakes.
+- **Cron follows Spring's rules.** When both day-of-month and day-of-week are set, both must match (classic cron fires when either matches). Macros such as `@daily` are not accepted.
 - **Time limits are global.** Run timeout (72 h) and approval expiry (24 h) are settings for the whole installation, not per workflow, and nobody is notified before an approval expires.
-- **Time limits need a worker node.** The deadline job runs with the in-process worker, so with every node set to `ORCHESTRIX_WORKER_ENABLED=false` nothing is timed out (late approvals are still refused).
+- **Time limits and schedules need a worker node.** Both jobs run with the in-process worker, so with every node set to `ORCHESTRIX_WORKER_ENABLED=false` no schedule fires and nothing is timed out (late approvals are still refused).
 - **Running tasks are not interrupted on cancel** (by design, ADR-007); tools have no cancellation hook.
 - **DLQ** is the "failed runs" view plus operator retry; there is no separate dead-letter store.
 - **Member and workspace management** (invite, change role, create workspace) has no API or UI; demo users come from the seed migration.
 - **Tokens cannot be revoked** before they expire (8 h). Disabling a user or removing a membership does take effect immediately for all workspace calls.
 - **JWT in sessionStorage** in the UI: simple, but readable by any script on the page if an XSS bug existed. The UI renders server data only as text.
 - **Mixed clocks.** Lease expiry is set with the database clock and checked with both clocks; run deadlines are set with the application clock and also checked by the database when a task is claimed; they must not drift much (same machine locally).
-- **Tools are mocks.** `http.mock` and `notify.mock` never touch the network. Real integrations need provider idempotency keys and reconciliation for ambiguous outcomes.
+- **One real integration.** Only `email.send` touches the network; `http.mock` and `notify.mock` are mocks.
+- **An unclear email is not resolved automatically.** If a send had no clear answer and is not retried within 23 hours, the step fails with `DELIVERY_UNKNOWN` and a person checks the provider's log. "Sent" means Resend accepted it, not that it reached the inbox; bounces are not tracked.
 - **Pagination** is fixed (latest 50/100) on list endpoints.
 - **Kafka is optional and off by default.** The outbox publisher marks a row published only after the broker acks it, so a crash between send and mark can publish twice; the consumer's inbox table absorbs that. Publishing stops at the first failure in a batch to keep per-execution order, so one bad row delays the rest (no poison-row skip yet). One topic, no schema registry; events are JSON.
 - **Testcontainers needs Docker.** Without Docker the integration tests are skipped (reported, not failed).
 - **`/actuator/prometheus` is unauthenticated** (no ids or user data in it). In production serve actuator on an internal port or network.
-- **Circuit breaker only around the AI provider.** Mock tools have their own timeouts and retries; a real external tool would want its own breaker.
+- **Circuit breaker only around the AI provider.** The email step has a timeout and bounded retries, but no breaker.
 - **Queue gauges run a COUNT query on each scrape** (every 10 s); fine locally, would need a cheaper source at scale.
 - **AI rate limit is per node and in memory.** With several nodes a workspace gets the limit on each node; a restart resets it.
 - **AI cost is an estimate** from token counts and configured list prices. If a server-side fallback answers with another model, the configured (primary) prices are still used.

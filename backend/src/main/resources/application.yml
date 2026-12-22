@@ -21,6 +21,12 @@ spring:
     # The seed is V100, so a database created before a newer schema migration (V5, V6, ...) sees that
     # migration as out of order. Without this, such a database fails validation at startup.
     out-of-order: true
+  task:
+    scheduling:
+      pool:
+        # One thread per @Scheduled job (poll, lease recovery, deadlines, cron schedules, outbox). Spring's default is a
+        # single shared thread, so a worker busy with a queue of tasks could not recover expired leases.
+        size: 5
   mvc:
     problemdetails:
       enabled: true
@@ -68,6 +74,16 @@ orchestrix:
     poll-interval-ms: ${ORCHESTRIX_WORKER_POLL_MS:500}
     lease-duration-ms: ${ORCHESTRIX_WORKER_LEASE_MS:30000}
     recovery-interval-ms: ${ORCHESTRIX_LEASE_RECOVERY_MS:5000}
+    # Tasks this node runs at the same time. Keep it below the database pool size.
+    concurrency: ${ORCHESTRIX_WORKER_CONCURRENCY:4}
+    shutdown-grace-ms: ${ORCHESTRIX_WORKER_SHUTDOWN_GRACE_MS:10000}
+  schedules:
+    # How often worker nodes look for due cron schedules.
+    poll-interval-ms: ${ORCHESTRIX_SCHEDULE_POLL_MS:1000}
+    max-per-workspace: ${ORCHESTRIX_SCHEDULES_PER_WORKSPACE:20}
+  tools:
+    # demo.wait takes a few seconds on purpose. Only scripts/crash-demo.mjs needs it.
+    wait-enabled: ${ORCHESTRIX_WAIT_TOOL_ENABLED:false}
   retry:
     base-delay-ms: ${ORCHESTRIX_RETRY_BASE_MS:1000}
     max-delay-ms: ${ORCHESTRIX_RETRY_MAX_MS:30000}
@@ -89,6 +105,15 @@ orchestrix:
       # Used only for the cost estimate stored with each request (USD per million tokens, claude-opus-5-5 list price).
       input-usd-per-mtok: ${ORCHESTRIX_ANTHROPIC_INPUT_USD_PER_MTOK:4.00}
       output-usd-per-mtok: ${ORCHESTRIX_ANTHROPIC_OUTPUT_USD_PER_MTOK:20.00}
+  email:
+    # Off by default: the email.send step does not exist until this is on. Never available in the demo profile.
+    enabled: ${ORCHESTRIX_EMAIL_ENABLED:false}
+    api-key: ${RESEND_API_KEY:}
+    # Resend's shared test sender. It only delivers to the address of your own Resend account.
+    from: ${ORCHESTRIX_EMAIL_FROM:OrchestriX <onboarding@resend.dev>}
+    # Comma-separated. Workflows can send to these addresses and to nobody else.
+    allowed-recipients: ${ORCHESTRIX_EMAIL_ALLOWED_RECIPIENTS:}
+    base-url: https://api.resend.com
   kafka:
     # Off by default: the PostgreSQL poller alone runs everything. When on, the outbox publisher
     # sends every event to Kafka and a consumer claims READY tasks as soon as their event arrives;

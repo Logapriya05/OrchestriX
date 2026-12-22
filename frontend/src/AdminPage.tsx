@@ -20,6 +20,7 @@ export function AdminPage() {
             <div><dt>This node's worker</dt><dd>{health.data.localWorkerId} {health.data.localWorkerEnabled ? '' : '(disabled)'}</dd></div>
             <div><dt>Last poll</dt><dd>{formatTime(health.data.localLastPollAt)}</dd></div>
             <div><dt>Tasks processed</dt><dd>{health.data.localTasksProcessed}</dd></div>
+            <div><dt>Running now</dt><dd>{health.data.localBusySlots} of {health.data.localConcurrency} slots</dd></div>
             <div><dt>Lease duration</dt><dd>{health.data.leaseDurationMs / 1000}s</dd></div>
             <div><dt>Expired leases</dt><dd>{health.data.expiredLeases}</dd></div>
             {Object.entries(health.data.workspaceTaskCounts).map(([status, count]) => (

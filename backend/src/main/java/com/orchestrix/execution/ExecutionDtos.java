@@ -24,11 +24,13 @@ public final class ExecutionDtos {
     public record ExecutionDto(Long id, Long workflowId, String workflowName, Long workflowVersionId,
                                int versionNumber, String status, Long requestedBy, String idempotencyKey,
                                String failureReason, Instant createdAt, Instant startedAt, Instant completedAt,
-                               Instant deadlineAt, List<TaskDto> tasks, List<ApprovalDto> approvals) {
+                               Instant deadlineAt, Instant scheduledFor, List<TaskDto> tasks,
+                               List<ApprovalDto> approvals) {
     }
 
     public record ExecutionSummary(Long id, Long workflowId, String workflowName, int versionNumber, String status,
-                                   Long requestedBy, String failureReason, Instant createdAt, Instant completedAt) {
+                                   Long requestedBy, String failureReason, Instant createdAt, Instant completedAt,
+                                   Instant scheduledFor) {
     }
 
     public record TimelineEntry(Long id, Instant at, String action, String actorType, Long actorId, String actorLabel,

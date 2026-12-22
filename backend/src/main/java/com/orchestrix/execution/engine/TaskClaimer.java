@@ -105,6 +105,20 @@ public class TaskClaimer {
         return claimById(taskId, workerId, leaseMs);
     }
 
+    /**
+     * Heartbeat: extends the lease while the tool is still running. Same fencing rule as a
+     * completion, so a worker that already lost the task gets false. Bumping the version makes a
+     * lease recovery that read the old expiry fail and re-check, instead of taking the task away.
+     */
+    @Transactional
+    public boolean renewLease(ClaimedTask task, long leaseMs) {
+        return jdbc.update("""
+                UPDATE task_executions
+                SET lease_expires_at = now() + (? * INTERVAL '1 millisecond'), version = version + 1
+                WHERE id = ? AND status = 'RUNNING' AND lease_owner = ? AND attempt_count = ?""",
+                leaseMs, task.taskId(), task.workerId(), task.attempt()) == 1;
+    }
+
     private Optional<ClaimedTask> load(List<Long> claimed, String workerId) {
         if (claimed.isEmpty()) {
             return Optional.empty();

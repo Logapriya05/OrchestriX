@@ -94,6 +94,7 @@ Other actions you will see: `TASK_RETRY_SCHEDULED`, `TASK_FAILED`, `TASK_LEASE_E
 `STALE_RESULT_DISCARDED`, `TASK_WAITING_FOR_APPROVAL`, `APPROVAL_GRANTED`, `APPROVAL_REJECTED`, `APPROVAL_EXPIRED`,
 `TASK_CANCELLED`, `EXECUTION_WAITING_FOR_APPROVAL`, `EXECUTION_RUNNING`, `EXECUTION_COMPLETED`,
 `EXECUTION_FAILED`, `EXECUTION_TIMED_OUT`, `EXECUTION_CANCELLED`, `EXECUTION_RETRIED`.
+Runs started by a schedule have `actorLabel: "scheduler"` on `EXECUTION_STARTED`, with `scheduleId` and `scheduledFor`.
 
 ## Approvals, cancel, retry
 ```bash
@@ -103,6 +104,21 @@ curl -s "${H[@]}" -X POST $API/executions/3/cancel                          # 20
 curl -s "${H[@]}" -X POST $API/executions/3/retry                           # 200 (OPERATOR+), 409 unless FAILED/TIMED_OUT
 ```
 Deciding an approval twice → `409 "Approval is already APPROVED"`. Deciding after its `expiresAt` → `409 "Approval has expired"`. A MEMBER calling retry → `403 "This action requires the OPERATOR role"`.
+
+## Schedules
+```bash
+curl -s "${H[@]}" -X POST $API/schedules -d '{"workflowId":5,"cron":"0 9 * * 1-5","timezone":"Asia/Kolkata"}'   # 201
+curl -s "${H[@]}" $API/schedules                                              # 200, list
+curl -s "${H[@]}" -X PATCH $API/schedules/2 -d '{"enabled":false}'            # 200; also cron, timezone
+curl -s "${H[@]}" -X DELETE $API/schedules/2                                  # 204, its runs are kept
+```
+```json
+{ "id": 2, "workflowId": 5, "workflowName": "Morning weather report", "cron": "0 9 * * 1-5", "timezone": "Asia/Kolkata",
+  "enabled": true, "nextFireAt": "2026-12-23T03:30:00Z", "lastFiredAt": null, "lastError": null, "createdBy": 1 }
+```
+Cron has five fields: minute, hour, day of month, month, day of week. A bad expression or time zone → `400`.
+A workflow without a published version → `409`. Changing someone else's schedule needs OPERATOR → otherwise `403`.
+If a run cannot start, `lastError` says why and the next fire time is tried normally.
 
 ## AI proposals
 ```bash
@@ -131,7 +147,8 @@ The new workflow's version 1 is `DRAFT`; starting it before publishing → `409 
 `GET /admin/workers/health`
 ```json
 { "localWorkerId": "worker-b0604e46", "localWorkerEnabled": true, "localLastPollAt": "2026-12-21T19:01:21.108Z",
-  "localTasksProcessed": 14, "leaseDurationMs": 30000, "workspaceTaskCounts": {}, "expiredLeases": 0, "leaseHolders": [] }
+  "localTasksProcessed": 14, "leaseDurationMs": 30000, "workspaceTaskCounts": {}, "expiredLeases": 0, "leaseHolders": [],
+  "localConcurrency": 4, "localBusySlots": 0 }
 ```
 `GET /admin/executions/failed` → list of FAILED/TIMED_OUT runs with `failureReason`.
 

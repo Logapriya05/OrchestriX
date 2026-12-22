@@ -1,0 +1,212 @@
+<!doctype html>
+<!-- Live view for scripts/crash-demo.mjs. Reads /state four times a second and draws it. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OrchestriX crash demo</title>
+<style>
+  :root {
+    --brand: #d3181f; --brand-dark: #ab1319; --orange: #f75c06; --amber: #fe9404;
+    --ink: #2d1210; --muted: #75605c; --canvas: #fdf8f4; --line: #eee0d8; --tint: #fff0e0;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: var(--ink); background: var(--canvas); line-height: 1.35;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; border-top: 4px solid var(--brand); }
+  main { max-width: 1280px; margin: 0 auto; padding: 14px 24px; display: grid; gap: 12px; }
+  header { display: flex; align-items: center; gap: 10px; }
+  header h1 { font-size: 18px; margin: 0 0 0 10px; font-weight: 600; }
+  #clock { margin-left: auto; font-size: 18px; font-variant-numeric: tabular-nums; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 6px; padding: 8px 16px; background: var(--brand); color: #fff; cursor: pointer; }
+  button:hover { background: var(--brand-dark); }
+  button.kill { background: #fff; color: var(--brand-dark); box-shadow: inset 0 0 0 1.5px var(--brand); padding: 5px 12px; }
+  button.kill:hover { background: #fdeceb; }
+  button[hidden] { display: none; }
+  :focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+  #caption { background: var(--ink); color: #fff; border-radius: 8px; padding: 12px 18px; font-size: 20px; min-height: 52px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
+  .workers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .worker { min-height: 122px; }
+  .worker .top { display: flex; justify-content: space-between; align-items: center; min-height: 32px; }
+  .worker h2 { font-size: 18px; margin: 0; }
+  .worker .small, .small { font-size: 13px; color: var(--muted); }
+  .worker .doing { font-size: 17px; margin: 6px 0 2px; }
+  .worker.dead { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .worker.dead .small { color: #dcc9c4; }
+  .lower { display: grid; grid-template-columns: 7fr 5fr; gap: 12px; }
+  h3 { font-size: 15px; margin: 0 0 8px; }
+  table { border-collapse: separate; border-spacing: 5px 5px; width: 100%; table-layout: fixed; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; text-align: left; padding: 0 6px; }
+  th:first-child { width: 58px; }
+  td { font-size: 14px; border-radius: 5px; padding: 6px 8px; background: #f7f1ec; color: var(--muted); height: 34px; white-space: nowrap; }
+  td.RUNNING { background: var(--amber); color: var(--ink); font-weight: 600; }
+  td.SUCCEEDED { background: #e2eedd; color: #23501b; }
+  td.RETRY_WAIT { background: var(--tint); color: #8a3600; font-weight: 600; box-shadow: inset 0 0 0 2px var(--orange); }
+  td.FAILED, td.TIMED_OUT, td.CANCELLED { background: #fdeceb; color: var(--brand-dark); }
+  td.orphan { background: var(--ink); color: #fff; }
+  td.recovered { box-shadow: inset 0 0 0 2px var(--orange); font-weight: 600; }
+  ol { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+  #log { height: 322px; overflow: hidden; }
+  #log li { padding: 4px 6px; border-radius: 4px; }
+  #log li.hot { background: var(--tint); font-weight: 600; }
+  #log time { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 8px; font-weight: 400; }
+  #checks li { padding: 5px 0; font-size: 16px; }
+  #checks b { display: inline-block; width: 52px; color: #23501b; }
+  #checks li.bad b { color: var(--brand); }
+  @media (max-width: 860px) { .workers, .lower { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="/logo-mark.png" alt="" height="36"><img src="/logo-wordmark.png" alt="OrchestriX" height="22">
+    <h1>Worker crash demo</h1>
+    <span id="clock"></span>
+    <button id="start" hidden>Start 8 runs</button>
+  </header>
+  <div id="caption" role="status">Loading...</div>
+  <section class="workers" id="workers"></section>
+  <section class="lower">
+    <div class="card"><h3>Tasks, one row per workflow run</h3><table id="runs"></table></div>
+    <div class="card"><h3 id="side-title">What happened, newest first</h3><ol id="checks"></ol><ol id="log"></ol></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id)
+const KEYS = ['fetch', 'enrich', 'score', 'report']
+const post = (path) => fetch(path, { method: 'POST', headers: { 'X-Crash-Demo': '1' } })
+
+function el(tag, className, ...children) {
+  const node = document.createElement(tag)
+  if (className) node.className = className
+  node.append(...children)
+  return node
+}
+
+const seconds = (ms) => (Math.max(0, ms) / 1000).toFixed(1) + ' s'
+const capital = (s) => s[0].toUpperCase() + s.slice(1)
+
+/** The tasks that lost their worker, with whatever happened to each of them since. */
+function interruptions(s) {
+  return s.workers.filter((w) => w.killedAt).map((w) => {
+    const expired = s.events.find((e) => e.action === 'TASK_LEASE_EXPIRED' && e.previousWorker === w.name)
+    const run = expired?.run ?? w.task?.run
+    const key = expired?.task ?? w.task?.key
+    const later = (action) => s.events.find((e) => expired && e.id > expired.id && e.action === action && e.run === run && e.task === key)
+    return { worker: w, run, key, expired, taken: later('TASK_STARTED'), done: later('TASK_SUCCEEDED') }
+  })
+}
+
+function caption(s, lost) {
+  if (s.phase === 'ready') return 'Three worker processes are up and waiting. Nothing is running yet.'
+  if (s.phase === 'finished') {
+    const good = s.checks.every((c) => c.ok)
+    if (!good) return 'Finished, but a check failed. See the list below.'
+    return lost.length ? 'Everything finished. No task was lost, even though a worker died in the middle of one.' : 'Everything finished. No worker was killed this time.'
+  }
+  const last = lost.sort((a, b) => a.worker.killedAt - b.worker.killedAt).at(-1)
+  if (!last) return 'Each worker claims one task at a time from PostgreSQL and holds it with a lease.'
+  const name = capital(last.worker.name)
+  const task = `run ${last.run} ${last.key}`
+  if (!last.run) return `${name} was killed between two tasks, so nothing was interrupted.`
+  if (last.done) return `${capital(last.done.worker)} finished ${task}. The rest of the queue carries on.`
+  if (last.taken) return `${capital(last.taken.worker)} claimed ${task} and is running it again from the start.`
+  if (last.expired) return `The lease ran out, so ${task} is back in the queue.`
+  return `${name} was killed in the middle of ${task}. Its lease runs out in ${seconds(last.worker.task.leaseExpiresAt - s.now)}.`
+}
+
+function drawWorkers(s) {
+  // Buttons are rebuilt only when a worker's state changes, so a click never lands on a replaced one.
+  const cards = $('workers')
+  s.workers.forEach((w, i) => {
+    let card = cards.children[i]
+    if (!card) {
+      card = el('div', 'card worker', el('div', 'top', el('h2', '', capital(w.name)), el('button', 'kill', 'Kill process')),
+        el('div', 'doing'), el('div', 'small'), el('div', 'small'))
+      card.querySelector('button').onclick = () => post('/kill?worker=' + encodeURIComponent(w.name))
+      cards.append(card)
+    }
+    const [, doing, detail, footer] = card.children
+    const alive = s.workers.filter((x) => !x.killedAt).length
+    card.classList.toggle('dead', Boolean(w.killedAt))
+    card.querySelector('button').hidden = s.phase !== 'running' || Boolean(w.killedAt) || alive === 1
+    footer.textContent = `Process ${w.pid}, ${w.finished} task${w.finished === 1 ? '' : 's'} finished`
+    if (w.killedAt) {
+      doing.textContent = 'Killed'
+      detail.textContent = w.task ? `Was running run ${w.task.run} ${w.task.key}` : 'Holds no task'
+    } else if (w.task) {
+      doing.textContent = `Run ${w.task.run} ${w.task.key}` + (w.task.attempt > 1 ? `, attempt ${w.task.attempt}` : '')
+      detail.textContent = `Lease runs out in ${seconds(w.task.leaseExpiresAt - s.now)}`
+    } else {
+      doing.textContent = 'Idle'
+      detail.textContent = 'Looking for a task'
+    }
+  })
+}
+
+const LABELS = { BLOCKED: 'waiting', READY: 'queued', SUCCEEDED: 'done', RETRY_WAIT: 'back in queue' }
+
+function drawRuns(s) {
+  const dead = s.workers.filter((w) => w.killedAt).map((w) => w.name)
+  const rows = [el('tr', '', el('th', ''), ...KEYS.map((k) => el('th', '', k)))]
+  const runs = s.runs.length ? s.runs : Array.from({ length: 8 }, () => null)
+  runs.forEach((run, i) => {
+    const row = el('tr', '', el('th', '', `Run ${i + 1}`))
+    for (const key of KEYS) {
+      const t = run?.tasks.find((x) => x.key === key)
+      if (!t) { row.append(el('td', '')); continue }
+      const orphan = t.status === 'RUNNING' && dead.includes(t.worker)
+      const recovered = s.events.some((e) => e.action === 'TASK_LEASE_EXPIRED' && e.run === i + 1 && e.task === key)
+      const finisher = s.events.find((e) => e.action === 'TASK_SUCCEEDED' && e.run === i + 1 && e.task === key)?.worker
+      const text = orphan ? 'worker dead' : t.status === 'RUNNING' ? t.worker
+        : t.status === 'SUCCEEDED' && finisher ? `done, ${finisher}` : LABELS[t.status] ?? t.status.toLowerCase()
+      row.append(el('td', [t.status, orphan && 'orphan', recovered && 'recovered'].filter(Boolean).join(' '), text))
+    }
+    rows.push(row)
+  })
+  $('runs').replaceChildren(...rows)
+}
+
+function describe(e) {
+  const task = `run ${e.run} ${e.task}`
+  if (e.action === 'TASK_STARTED') return `${capital(e.worker)} started ${task}${e.attempt > 1 ? `, attempt ${e.attempt}` : ''}`
+  if (e.action === 'TASK_SUCCEEDED') return `${capital(e.worker)} finished ${task}`
+  if (e.action === 'TASK_LEASE_EXPIRED') return `Lease of ${e.previousWorker} expired on ${task}`
+  return null
+}
+
+function drawSide(s, lost) {
+  const finished = s.phase === 'finished'
+  $('side-title').textContent = finished ? 'Result, checked in the PostgreSQL audit trail' : 'What happened, newest first'
+  $('checks').replaceChildren(...(s.checks ?? []).map((c) => el('li', c.ok ? '' : 'bad', el('b', '', c.ok ? 'PASS' : 'FAIL'), c.text)))
+  const isHot = (e) => lost.some((l) => l.run === e.run && l.key === e.task)
+  const entries = s.events.filter((e) => describe(e) && (!finished || isHot(e))).map((e) => ({ at: e.at, text: describe(e), hot: isHot(e) }))
+  for (const w of s.workers.filter((x) => x.killedAt)) entries.push({ at: w.killedAt, text: `${capital(w.name)} killed`, hot: true })
+  entries.sort((a, b) => a.at - b.at)
+  const shown = finished ? entries : entries.reverse().slice(0, 12)
+  $('log').style.height = finished ? 'auto' : ''
+  $('log').replaceChildren(...shown.map((e) =>
+    el('li', e.hot ? 'hot' : '', el('time', '', seconds(e.at - s.startedAt)), e.text)))
+}
+
+async function refresh() {
+  try {
+    const s = await (await fetch('/state')).json()
+    const lost = interruptions(s)
+    $('start').hidden = s.phase !== 'ready'
+    $('clock').textContent = s.startedAt ? seconds((s.finishedAt ?? s.now) - s.startedAt) : ''
+    $('caption').textContent = caption(s, lost)
+    drawWorkers(s)
+    drawRuns(s)
+    drawSide(s, lost)
+  } catch {
+    $('caption').textContent = 'The demo script has stopped. Start it again to run another one.'
+  }
+  setTimeout(refresh, 250)
+}
+
+$('start').onclick = () => post('/start')
+refresh()
+</script>
+</body>
+</html>

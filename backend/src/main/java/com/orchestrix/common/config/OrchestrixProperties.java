@@ -6,12 +6,28 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /** Typed view of the orchestrix.* settings in application.yml (all overridable by env vars). */
 @ConfigurationProperties(prefix = "orchestrix")
-public record OrchestrixProperties(Security security, Worker worker, Retry retry, Limits limits, Ai ai, Kafka kafka) {
+public record OrchestrixProperties(Security security, Worker worker, Retry retry, Limits limits, Ai ai, Kafka kafka,
+                                   Schedules schedules) {
 
     public record Security(String jwtSecret, long tokenTtlMinutes) {
     }
 
-    public record Worker(boolean enabled, long pollIntervalMs, long leaseDurationMs, long recoveryIntervalMs) {
+    /**
+     * @param concurrency     how many tasks this node runs at the same time
+     * @param shutdownGraceMs how long shutdown waits for running tasks before giving up on them
+     */
+    public record Worker(boolean enabled, long pollIntervalMs, long leaseDurationMs, long recoveryIntervalMs,
+                         int concurrency, long shutdownGraceMs) {
+
+        public Worker {
+            if (concurrency < 1 || concurrency > 64) {
+                throw new IllegalArgumentException("orchestrix.worker.concurrency must be between 1 and 64");
+            }
+        }
+    }
+
+    /** @param maxPerWorkspace how many cron schedules one workspace may have */
+    public record Schedules(long pollIntervalMs, int maxPerWorkspace) {
     }
 
     public record Retry(long baseDelayMs, long maxDelayMs) {

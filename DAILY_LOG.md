@@ -143,3 +143,57 @@
 
 **Not verified**
 - A real deployment on Render and Neon (needs the owner's accounts).
+
+## 2026-12-22 (parallel workers, lease renewal, cron schedules)
+
+**Done**
+- `WorkerPool`: up to 4 tasks at once per node (2 in the demo profile), one lease owner per slot, graceful shutdown. ADR-019.
+- Lease renewal while a tool runs; the tool is interrupted when its lease is lost. ADR-019.
+- Cron schedules: migration V7, `/api/v1/schedules`, `ScheduleJob`, Schedules page, "scheduled for" on runs. ADR-020.
+
+**Commands run and results**
+- `mvn -B verify` with Docker → 52 unit + 76 integration tests, 0 failures (new: `CronScheduleTest`, `WorkerPoolIT`, `ScheduleIT`).
+- Two backend processes on one database: `node scripts/smoke-test.mjs` → passed (30 checks); an every-minute schedule fired once per minute for the two minutes observed, and both processes ran tasks.
+- Schedules page used in a browser (create, turn off, delete). `npm run lint`, `npm run build` → clean.
+
+**Not verified**
+- Killing a worker process in the middle of a tool: the built-in tools finish too quickly. Lease expiry and takeover are covered by integration tests that simulate it.
+- Throughput with different slot counts has not been measured.
+
+## 2026-12-22 (real email step)
+
+**Done**
+- `email.send` step through Resend, with a delivery ledger (migration V8) and the provider's idempotency key so a retry cannot send twice (ADR-021). Off by default, fixed recipient list, always needs approval, never available in the `demo` profile.
+- The approval card on the run page now shows what is being approved, including the recipient and the final text.
+
+**Commands run and results**
+- `./mvnw -B verify` with Docker → 43 unit + 68 integration tests, 0 failures. `npm run lint`, `npm run build` → clean.
+- Running app against a local stand-in for Resend: killed the process (`kill -9`) after the provider had accepted the email and before it answered. After a restart the run completed on attempt 2: 2 requests, 1 email.
+
+**Not verified**
+- A send through the real Resend API (needs the owner's key).
+
+## 2026-12-22 (worker crash demo)
+
+**Done**
+- `scripts/crash-demo.mjs`: one API and three worker processes, a live page with a kill button, and an `--auto` mode that checks the result. Video and explanation in `docs/crash-demo.md`.
+- Fixed late lease recovery on busy workers (ADR-022).
+
+**Commands run and results**
+- `node scripts/crash-demo.mjs --auto` → before the fix: 32/32 tasks, takeover 27.0 s after the kill. After it, four runs: 32/32 tasks each, takeover 8.0 to 10.9 s.
+- `mvn -B verify` with Docker → 42 unit + 60 integration tests, 0 failures.
+
+**Not verified**
+- The demo script was run on Linux only, not yet on Windows.
+
+## 2026-12-22 (pull requests 4 to 7 combined)
+
+**Done**
+- Merged the four branches into one and resolved their conflicts.
+- Crash demo adapted to worker slots: a lease owner is now `worker-id#slot`, which the script did not recognise. It runs one task per worker, as in the video.
+- The cron schedule job got its own scheduler thread (pool size 5), and the scheduler decision was renumbered to ADR-022.
+
+**Commands run and results**
+- `./mvnw -B verify` with Docker → 55 unit + 86 integration tests, 0 failures. `npm run lint`, `npm run build` → clean.
+- `node scripts/crash-demo.mjs --auto` → 32/32 tasks, each with one recorded result; takeover 11.1 s after the kill, with other processes running on the same machine.
+- `demo` profile started on a database created by the previous version: V7 and V8 applied, `node scripts/smoke-test.mjs` → 30/30.

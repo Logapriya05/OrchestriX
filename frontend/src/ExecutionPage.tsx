@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, errorText, formatTime, type Role, type TimelineEntry } from './api.ts'
+import { api, errorText, formatTime, type Execution, type Role, type TimelineEntry } from './api.ts'
 import { Json, StatusBadge } from './common.tsx'
 import { navigate, useLoad } from './hooks.ts'
 
@@ -53,7 +53,7 @@ export function ExecutionPage({ id, role }: { id: number; role: Role }) {
         <div>
           <button className="link" onClick={() => navigate(`#/workflows/${e.workflowId}`)}>← {e.workflowName}</button>
           <h2>Run #{e.id} <StatusBadge status={e.status} /></h2>
-          <p className="muted">Version {e.versionNumber} · started {formatTime(e.startedAt)}
+          <p className="muted">Version {e.versionNumber}{e.scheduledFor && <> · scheduled for {formatTime(e.scheduledFor)}</>} · started {formatTime(e.startedAt)}
             {e.completedAt && <> · finished {formatTime(e.completedAt)}</>}
             {!TERMINAL.has(e.status) && e.deadlineAt && <> · times out {formatTime(e.deadlineAt)}</>}</p>
           {e.failureReason && <p className="error">{e.failureReason}</p>}
@@ -75,7 +75,8 @@ export function ExecutionPage({ id, role }: { id: number; role: Role }) {
           {pending.map((a) => (
             <div key={a.id} className="row between">
               <span>Task <strong>{a.taskKey}</strong> is waiting for a human decision before it can run.
-                {a.expiresAt && <span className="muted"> Expires {formatTime(a.expiresAt)}.</span>}</span>
+                {a.expiresAt && <span className="muted"> Expires {formatTime(a.expiresAt)}.</span>}
+                <Json value={approvalInput(e, a.taskKey)} /></span>
               <div className="row">
                 <input placeholder="Comment (optional)" value={comment} onChange={(ev) => setComment(ev.target.value)} maxLength={500} />
                 <button className="confirm" disabled={busy} onClick={() => act(() => api.approve(a.id, comment), 'Approved.')}>Approve</button>
@@ -119,6 +120,13 @@ export function ExecutionPage({ id, role }: { id: number; role: Role }) {
       </div>
     </section>
   )
+}
+
+/** What the approver is agreeing to: the task's settings, with the text it takes from an earlier task filled in. */
+function approvalInput(execution: Execution, taskKey: string) {
+  const input = (execution.tasks.find((t) => t.taskKey === taskKey)?.input ?? {}) as Record<string, unknown>
+  const source = execution.tasks.find((t) => t.taskKey === input.inputFrom)?.output as { result?: unknown } | null | undefined
+  return source?.result === undefined ? input : { ...input, message: source.result }
 }
 
 function TimelineItem({ entry }: { entry: TimelineEntry }) {

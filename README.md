@@ -11,6 +11,8 @@ not visual complexity.
 
 ![Execution view](docs/screenshots/execution-completed.png)
 
+![Schedules](docs/screenshots/schedules.png)
+
 ## What it does
 
 | Area | Implemented |
@@ -19,18 +21,21 @@ not visual complexity.
 | Workflows | Create, list, get; immutable versions (DRAFT → VALIDATED → PUBLISHED → ARCHIVED); one published version per workflow (DB-enforced) |
 | Validation | Strict JSON schema, unique ids, allowlisted task types, per-tool parameter schemas, dependency references, cycle detection (Kahn), max 25 tasks / depth 10, role check per tool |
 | Execution | Deterministic scheduler, `SELECT … FOR UPDATE SKIP LOCKED` task claims with leases, data passing between tasks (`inputFrom`), output size limit |
-| Failure handling | Retryable vs permanent errors, bounded exponential backoff with jitter, lease-expiry recovery, stale-result fencing, cooperative cancel, operator retry, overall run timeout |
+| Parallelism | Each node runs up to 4 tasks at once (configurable) and claims a task only when a slot is free; add nodes to scale out |
+| Schedules | Five-field cron with a time zone; one run per fire time even with several nodes; after downtime, one catch-up run |
+| Failure handling | Retryable vs permanent errors, bounded exponential backoff with jitter, lease renewal while a tool runs, lease-expiry recovery, stale-result fencing, cooperative cancel, operator retry, overall run timeout |
 | Approvals | Tool-level (`notify.mock`) or task-level approval gates; approve/reject API and UI; unanswered approvals expire |
 | Audit | Every transition writes an audit row and an outbox row in the same transaction; per-execution timeline API |
 | AI | Provider-neutral `AiGateway`, deterministic fake provider, versioned prompt, call log (model, tokens, latency, outcome), proposal review (accept as draft / reject) |
 | UI | React + TypeScript: workflows, versions, live run view with tasks / approvals / timeline, AI proposals, operations page |
 
 Tools available to workflows (the whole allowlist): `text.transform`, `math.arithmetic`,
-`http.mock` (named fake endpoints only, no URLs), `notify.mock` (simulated, always needs approval).
+`http.mock` (named fake endpoints only, no URLs), `notify.mock` (simulated, always needs approval), and
+`email.send` (real email, off by default, always needs approval).
 
 ## Architecture
 
-Modular monolith (`com.orchestrix.*`): `identity`, `workflow`, `execution`, `tool`, `ai`, `audit`.
+Modular monolith (`com.orchestrix.*`): `identity`, `workflow`, `execution`, `schedule`, `tool`, `ai`, `audit`.
 The worker runs in the same process on a timer and can be disabled per node. See
 [docs/architecture.md](docs/architecture.md) and [DECISIONS.md](DECISIONS.md).
 
@@ -42,6 +47,7 @@ React (Vite) ──/api──> Spring Boot API ──> WorkflowService / Executi
                                   └── TaskWorker ──────┘ claim → run tool (no tx) → complete
                                       LeaseRecoveryJob ─ reschedules tasks whose lease expired
                                       DeadlineJob ────── expires approvals, times out runs
+                                      ScheduleJob ────── starts runs for due cron schedules
 ```
 
 ## Stack
@@ -83,12 +89,17 @@ Stop: `Ctrl+C` the backend and frontend, then `docker compose stop db`
 `Dockerfile` and `render.yaml` run the API, worker and UI as one free Render service with a free Neon
 database. Steps: [docs/deployment.md](docs/deployment.md).
 
+## Watch a worker crash
+
+`node scripts/crash-demo.mjs` starts three worker processes, lets you kill one in the middle of a task
+and shows the others finishing its work. Steps, a video and what it proves: [docs/crash-demo.md](docs/crash-demo.md).
+
 ## Tests
 
 ```bash
 cd backend
-./mvnw test                                    # 41 unit tests, no database needed
-./mvnw verify                                  # + 59 integration tests (needs Docker running)
+./mvnw test                                    # 55 unit tests, no database needed
+./mvnw verify                                  # + 86 integration tests (needs Docker running)
 cd ../frontend && npm run lint && npm run build
 node scripts/smoke-test.mjs                    # end-to-end acceptance check against a running backend
 ```
@@ -118,6 +129,25 @@ Calls are billed to your Anthropic account. Each call is limited per workspace
 (`ORCHESTRIX_AI_RATE_LIMIT_PER_MIN`, default 10) and recorded with model, tokens, latency and an
 estimated cost. The model's reply goes through the same parser and validator as before; it can
 only ever become a proposal that a person reviews.
+
+### Optional: send real email
+
+`email.send` sends through [Resend](https://resend.com). The free plan is enough and needs no domain: its
+test sender delivers only to your own Resend account's address. Create an API key, then:
+
+```bash
+export RESEND_API_KEY=...               # in your shell, not in .env or git
+export ORCHESTRIX_EMAIL_ENABLED=true
+export ORCHESTRIX_EMAIL_ALLOWED_RECIPIENTS=you@example.com   # your Resend account's address
+./mvnw spring-boot:run
+```
+
+```json
+{"id": "send", "type": "email.send", "params": {"to": "you@example.com", "subject": "Report", "message": "Done"}}
+```
+
+If a worker crashes or the answer is lost after the email went out, the retry does not send it again
+(ADR-021). The public demo cannot send email, whatever its settings say.
 
 ### Optional: metrics and dashboard
 

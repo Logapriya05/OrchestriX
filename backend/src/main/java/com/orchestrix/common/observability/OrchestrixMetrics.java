@@ -6,6 +6,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.function.Supplier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -38,6 +39,17 @@ public class OrchestrixMetrics {
         } catch (RuntimeException e) {
             return Double.NaN; // database unavailable: report "no data", not zero
         }
+    }
+
+    public void workerSlots(Supplier<Number> busy, int total) {
+        Gauge.builder("orchestrix.worker.slots.busy", busy).description("Tasks this node is running now").register(registry);
+        Gauge.builder("orchestrix.worker.slots.total", () -> total).description("Tasks this node can run at once").register(registry);
+    }
+
+    /** One due cron schedule. outcome = started or failed. */
+    public void scheduleFired(boolean started) {
+        Counter.builder("orchestrix.schedules.fired").tag("outcome", started ? "started" : "failed")
+                .register(registry).increment();
     }
 
     /** One tool run on a worker. outcome = SUCCESS or the failure category (TIMEOUT, NOT_AUTHORIZED, ...). */
