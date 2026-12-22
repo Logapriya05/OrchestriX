@@ -21,6 +21,12 @@ spring:
     # The seed is V100, so a database created before a newer schema migration (V5, V6, ...) sees that
     # migration as out of order. Without this, such a database fails validation at startup.
     out-of-order: true
+  task:
+    scheduling:
+      pool:
+        # One thread per @Scheduled job (poll, lease recovery, deadlines, outbox). Spring's default is a
+        # single shared thread, so a worker busy with a queue of tasks could not recover expired leases.
+        size: 4
   mvc:
     problemdetails:
       enabled: true
@@ -68,6 +74,9 @@ orchestrix:
     poll-interval-ms: ${ORCHESTRIX_WORKER_POLL_MS:500}
     lease-duration-ms: ${ORCHESTRIX_WORKER_LEASE_MS:30000}
     recovery-interval-ms: ${ORCHESTRIX_LEASE_RECOVERY_MS:5000}
+  tools:
+    # demo.wait takes a few seconds on purpose. Only scripts/crash-demo.mjs needs it.
+    wait-enabled: ${ORCHESTRIX_WAIT_TOOL_ENABLED:false}
   retry:
     base-delay-ms: ${ORCHESTRIX_RETRY_BASE_MS:1000}
     max-delay-ms: ${ORCHESTRIX_RETRY_MAX_MS:30000}

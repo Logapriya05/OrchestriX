@@ -83,12 +83,17 @@ Stop: `Ctrl+C` the backend and frontend, then `docker compose stop db`
 `Dockerfile` and `render.yaml` run the API, worker and UI as one free Render service with a free Neon
 database. Steps: [docs/deployment.md](docs/deployment.md).
 
+## Watch a worker crash
+
+`node scripts/crash-demo.mjs` starts three worker processes, lets you kill one in the middle of a task
+and shows the others finishing its work. Steps, a video and what it proves: [docs/crash-demo.md](docs/crash-demo.md).
+
 ## Tests
 
 ```bash
 cd backend
-./mvnw test                                    # 41 unit tests, no database needed
-./mvnw verify                                  # + 59 integration tests (needs Docker running)
+./mvnw test                                    # 42 unit tests, no database needed
+./mvnw verify                                  # + 60 integration tests (needs Docker running)
 cd ../frontend && npm run lint && npm run build
 node scripts/smoke-test.mjs                    # end-to-end acceptance check against a running backend
 ```

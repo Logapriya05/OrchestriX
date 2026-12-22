@@ -97,3 +97,9 @@ Each entry: context, decision, alternatives, consequences.
 - **Decision:** One Docker image in which Spring Boot also serves the built React UI, run by Render's free web service and configured by `render.yaml`. PostgreSQL is on Neon's free plan. A `demo` profile loads sample workflows, forces the fake AI provider, requires a signing key, hides metrics and raises the login limits (the passwords are public, so a lockout would only let one visitor block the others). The image contains a class data sharing archive made at build time to shorten cold starts.
 - **Alternatives:** Render's free PostgreSQL (deleted after 30 days); a separate static site for the UI (needs CORS or a proxy, and a second thing to deploy); a paid always-on instance.
 - **Consequences:** Free, but the first visit after 15 idle minutes waits for a cold start, and all visitors share one data set.
+
+## ADR-019 One scheduler thread per background job
+- **Context:** The crash demo (docs/crash-demo.md) showed a lost task being picked up 27 s after its worker was killed, with an 8 s lease. Polling, lease recovery, deadlines and the outbox publisher shared Spring's single default scheduler thread, so a worker draining the queue did no recovery meanwhile.
+- **Decision:** `spring.task.scheduling.pool.size: 4`, one thread for each `@Scheduled` job. Each job still never overlaps itself (`fixedDelay`).
+- **Alternatives:** Recover leases inside the poll loop (mixes two jobs, and one slow task still delays it); a separate recovery node (one more process to run).
+- **Consequences:** The takeover took 8 to 11 s in four demo runs. A worker now needs a few database connections at once; the smallest configured pool is 4.
