@@ -9,6 +9,10 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 - **Login throttling is per node and in memory** (5 failures per account, 20 per IP, per 15 minutes). It uses the connection's remote address; behind a reverse proxy, set `server.forward-headers-strategy` or every user shares the proxy's IP.
 - **Evaluation set is small** (16 cases) and has only been run with the fake provider; real-model scores have not been measured.
 
+## Open defects
+- **Anyone in the workspace can approve**, including the person who started the run. There is no separate approver rule.
+- **Lease recovery ignores the `idempotent` flag.** After a crash, a task whose tool is unsafe to repeat runs again (`ExecutionEngine.recoverExpiredLease`). Of the current tools this affects only `notify.mock`, which sends nothing.
+
 ## Simplifications in the MVP
 - **No fairness between workspaces.** Tasks are claimed oldest first, so one busy workspace can fill all worker slots.
 - **Lease renewal has no long-running tool to serve yet.** Tool timeouts (≤ 12 s) are well below the 30 s lease; renewal is tested with a test-only slow tool.
