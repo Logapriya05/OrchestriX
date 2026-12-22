@@ -172,3 +172,16 @@
 
 **Not verified**
 - A send through the real Resend API (needs the owner's key).
+
+## 2026-12-22 (worker crash demo)
+
+**Done**
+- `scripts/crash-demo.mjs`: one API and three worker processes, a live page with a kill button, and an `--auto` mode that checks the result. Video and explanation in `docs/crash-demo.md`.
+- Fixed late lease recovery on busy workers (ADR-022).
+
+**Commands run and results**
+- `node scripts/crash-demo.mjs --auto` → before the fix: 32/32 tasks, takeover 27.0 s after the kill. After it, four runs: 32/32 tasks each, takeover 8.0 to 10.9 s.
+- `mvn -B verify` with Docker → 42 unit + 60 integration tests, 0 failures.
+
+**Not verified**
+- The demo script was run on Linux only, not yet on Windows.

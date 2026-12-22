@@ -7,6 +7,7 @@ import com.orchestrix.tool.handlers.ArithmeticTool;
 import com.orchestrix.tool.handlers.MockHttpTool;
 import com.orchestrix.tool.handlers.MockNotifyTool;
 import com.orchestrix.tool.handlers.TextTransformTool;
+import com.orchestrix.tool.handlers.WaitTool;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -55,5 +56,16 @@ class ToolHandlersTest {
         assertThat(tool.definition().requiresApproval()).isTrue();
         assertThat(tool.execute(ctx(Map.of("channel", "EMAIL", "message", "hi"), 1, Map.of())))
                 .containsEntry("simulated", true).containsEntry("idempotencyKey", "1:t");
+    }
+
+    @Test
+    void waitToolOnlyAcceptsAFewSecondsAndPassesItsInputOn() throws Exception {
+        WaitTool tool = new WaitTool();
+        assertThat(tool.validateParams(Map.of("seconds", 3, "text", "x"))).isEmpty();
+        assertThat(tool.validateParams(Map.of("seconds", 6, "text", "x"))).isNotEmpty();
+        assertThat(tool.validateParams(Map.of("seconds", "3", "text", "x"))).isNotEmpty();
+        assertThat(tool.validateParams(Map.of("text", "x"))).isNotEmpty();
+        assertThat(tool.execute(ctx(Map.of("seconds", 1, "inputFrom", "fetch"), 1,
+                Map.of("fetch", Map.of("result", "hello"))))).containsEntry("result", "hello");
     }
 }
