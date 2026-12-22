@@ -33,6 +33,9 @@ orchestrix:
   schedules:
     # Anyone can add schedules to the shared demo.
     max-per-workspace: 5
+  email:
+    # Visitors must not be able to send email. The code also refuses to load the step in this profile.
+    enabled: false
   ai:
     # Always the fake: visitors must not be able to spend money.
     provider: fake

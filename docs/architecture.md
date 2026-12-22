@@ -28,7 +28,7 @@
 └───────────────┬──────────────────────────────────────────────────────────┘
                 │ JDBC (Hikari, 8 connections)
 ┌───────────────▼────────────┐
-│ PostgreSQL 16 (Flyway V1-7)│
+│ PostgreSQL 16 (Flyway V1-8)│
 └────────────────────────────┘
 ```
 
@@ -103,4 +103,5 @@ Approve: lock execution → approval must be PENDING → task WAITING_FOR_APPROV
 - V5 `inbox_events`
 - V6 `workflow_executions.deadline_at`, `approval_requests.expires_at` (CHECKs: open run ⇒ deadline, PENDING approval ⇒ expiry), approval status EXPIRED
 - V7 `workflow_schedules`; `workflow_executions.schedule_id`, `scheduled_for` (partial unique index: one run per schedule and fire time)
+- V8 `email_deliveries` (one row per email task: provider key, IN_FLIGHT / NOT_SENT / SENT)
 - Seed (`db/seed/V100`): three demo users in two workspaces

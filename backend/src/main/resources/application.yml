@@ -96,6 +96,15 @@ orchestrix:
       # Used only for the cost estimate stored with each request (USD per million tokens, claude-opus-5-5 list price).
       input-usd-per-mtok: ${ORCHESTRIX_ANTHROPIC_INPUT_USD_PER_MTOK:4.00}
       output-usd-per-mtok: ${ORCHESTRIX_ANTHROPIC_OUTPUT_USD_PER_MTOK:20.00}
+  email:
+    # Off by default: the email.send step does not exist until this is on. Never available in the demo profile.
+    enabled: ${ORCHESTRIX_EMAIL_ENABLED:false}
+    api-key: ${RESEND_API_KEY:}
+    # Resend's shared test sender. It only delivers to the address of your own Resend account.
+    from: ${ORCHESTRIX_EMAIL_FROM:OrchestriX <onboarding@resend.dev>}
+    # Comma-separated. Workflows can send to these addresses and to nobody else.
+    allowed-recipients: ${ORCHESTRIX_EMAIL_ALLOWED_RECIPIENTS:}
+    base-url: https://api.resend.com
   kafka:
     # Off by default: the PostgreSQL poller alone runs everything. When on, the outbox publisher
     # sends every event to Kafka and a consumer claims READY tasks as soon as their event arrives;

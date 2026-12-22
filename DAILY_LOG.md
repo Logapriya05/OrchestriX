@@ -159,3 +159,16 @@
 **Not verified**
 - Killing a worker process in the middle of a tool: the built-in tools finish too quickly. Lease expiry and takeover are covered by integration tests that simulate it.
 - Throughput with different slot counts has not been measured.
+
+## 2026-12-22 (real email step)
+
+**Done**
+- `email.send` step through Resend, with a delivery ledger (migration V8) and the provider's idempotency key so a retry cannot send twice (ADR-021). Off by default, fixed recipient list, always needs approval, never available in the `demo` profile.
+- The approval card on the run page now shows what is being approved, including the recipient and the final text.
+
+**Commands run and results**
+- `./mvnw -B verify` with Docker → 43 unit + 68 integration tests, 0 failures. `npm run lint`, `npm run build` → clean.
+- Running app against a local stand-in for Resend: killed the process (`kill -9`) after the provider had accepted the email and before it answered. After a restart the run completed on attempt 2: 2 requests, 1 email.
+
+**Not verified**
+- A send through the real Resend API (needs the owner's key).

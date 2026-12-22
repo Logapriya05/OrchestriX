@@ -30,7 +30,8 @@ not visual complexity.
 | UI | React + TypeScript: workflows, versions, live run view with tasks / approvals / timeline, AI proposals, operations page |
 
 Tools available to workflows (the whole allowlist): `text.transform`, `math.arithmetic`,
-`http.mock` (named fake endpoints only, no URLs), `notify.mock` (simulated, always needs approval).
+`http.mock` (named fake endpoints only, no URLs), `notify.mock` (simulated, always needs approval), and
+`email.send` (real email, off by default, always needs approval).
 
 ## Architecture
 
@@ -123,6 +124,25 @@ Calls are billed to your Anthropic account. Each call is limited per workspace
 (`ORCHESTRIX_AI_RATE_LIMIT_PER_MIN`, default 10) and recorded with model, tokens, latency and an
 estimated cost. The model's reply goes through the same parser and validator as before; it can
 only ever become a proposal that a person reviews.
+
+### Optional: send real email
+
+`email.send` sends through [Resend](https://resend.com). The free plan is enough and needs no domain: its
+test sender delivers only to your own Resend account's address. Create an API key, then:
+
+```bash
+export RESEND_API_KEY=...               # in your shell, not in .env or git
+export ORCHESTRIX_EMAIL_ENABLED=true
+export ORCHESTRIX_EMAIL_ALLOWED_RECIPIENTS=you@example.com   # your Resend account's address
+./mvnw spring-boot:run
+```
+
+```json
+{"id": "send", "type": "email.send", "params": {"to": "you@example.com", "subject": "Report", "message": "Done"}}
+```
+
+If a worker crashes or the answer is lost after the email went out, the retry does not send it again
+(ADR-021). The public demo cannot send email, whatever its settings say.
 
 ### Optional: metrics and dashboard
 

@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.orchestrix.identity.domain.WorkspaceRole;
+import com.orchestrix.tool.ToolRegistry;
 import com.orchestrix.workflow.spec.WorkflowSpecParser;
 import com.orchestrix.workflow.spec.WorkflowValidator;
 import java.util.List;
@@ -25,7 +26,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 /** The public demo's profile. Uses its own database, because it loads sample data the other tests do not expect. */
 @SpringBootTest(properties = {
         "orchestrix.worker.enabled=false",
-        "ORCHESTRIX_JWT_SECRET=test-only-secret-test-only-secret-1234"
+        "ORCHESTRIX_JWT_SECRET=test-only-secret-test-only-secret-1234",
+        // The worst case: someone switches real email on for the demo host.
+        "orchestrix.email.enabled=true",
+        "orchestrix.email.api-key=test-key-not-real",
+        "orchestrix.email.allowed-recipients=owner@example.com"
 })
 @ActiveProfiles("demo")
 @AutoConfigureMockMvc
@@ -40,6 +45,7 @@ class DemoProfileIT {
     @Autowired JdbcTemplate jdbc;
     @Autowired WorkflowSpecParser parser;
     @Autowired WorkflowValidator validator;
+    @Autowired ToolRegistry tools;
 
     @Test
     void everySampleWorkflowIsPublishedAndPassesNormalValidation() {
@@ -56,6 +62,15 @@ class DemoProfileIT {
             mvc.perform(login("wrong")).andExpect(status().isUnauthorized());
         }
         mvc.perform(login("orchestrix-demo")).andExpect(status().isOk());
+    }
+
+    @Test
+    void visitorsCannotSendEmailEvenIfItIsSwitchedOnByMistake() {
+        assertThat(tools.contains("email.send")).isFalse();
+        assertThat(validator.validateForRole(parser.parse("""
+                {"schemaVersion": 1, "tasks": [{"id": "send", "type": "email.send",
+                  "params": {"to": "owner@example.com", "subject": "Hi", "message": "x"}}]}"""), WorkspaceRole.ADMIN))
+                .extracting(e -> e.code()).containsExactly("UNKNOWN_TASK_TYPE");
     }
 
     @Test
