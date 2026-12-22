@@ -27,6 +27,9 @@ orchestrix:
       # lock a demo account for everyone.
       max-failures-per-account: 1000
       max-failures-per-ip: 1000
+  email:
+    # Visitors must not be able to send email. The code also refuses to load the step in this profile.
+    enabled: false
   ai:
     # Always the fake: visitors must not be able to spend money.
     provider: fake
