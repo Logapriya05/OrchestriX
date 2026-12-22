@@ -7,6 +7,7 @@ import { navigate } from './hooks.ts'
 import { ExecutionPage } from './ExecutionPage.tsx'
 import { LoginPage } from './LoginPage.tsx'
 import { ProposalsPage } from './ProposalsPage.tsx'
+import { SchedulesPage } from './SchedulesPage.tsx'
 import { WorkflowDetailPage } from './WorkflowDetailPage.tsx'
 import { WorkflowsPage } from './WorkflowsPage.tsx'
 
@@ -52,6 +53,7 @@ export default function App() {
   let match
   if ((match = hash.match(/^#\/workflows\/(\d+)$/))) page = <WorkflowDetailPage key={`${membership.id}-${match[1]}`} id={Number(match[1])} />
   else if ((match = hash.match(/^#\/executions\/(\d+)$/))) page = <ExecutionPage key={`${membership.id}-${match[1]}`} id={Number(match[1])} role={membership.role} />
+  else if (hash === '#/schedules') page = <SchedulesPage key={membership.id} userId={user.id} isOperator={isOperator} />
   else if (hash === '#/proposals') page = <ProposalsPage key={membership.id} />
   else if (hash === '#/admin' && isOperator) page = <AdminPage key={membership.id} />
   else page = <WorkflowsPage key={membership.id} />
@@ -71,6 +73,7 @@ export default function App() {
         </h1>
         <nav>
           {tab('#/workflows', 'Workflows')}
+          {tab('#/schedules', 'Schedules')}
           {tab('#/proposals', 'AI proposals')}
           {isOperator && tab('#/admin', 'Operations')}
         </nav>

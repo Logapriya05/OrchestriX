@@ -19,14 +19,16 @@
 │             engine/: ExecutionEngine (all state transitions)              │
 │                      TaskClaimer (SKIP LOCKED claim + lease)              │
 │                      TaskWorker (runs tools, no transaction held)         │
+│                      WorkerPool (N slots per node)                        │
 │                      LeaseRecoveryJob, WorkerScheduler, RetryPolicy       │
+│  schedule   ScheduleController -> ScheduleService; ScheduleJob (cron)     │
 │  tool       ToolRegistry (allowlist) + 4 ToolHandlers                     │
 │  ai         AiGateway <- FakeAiGateway, PromptTemplates, ProposalService  │
 │  audit      EventRecorder -> audit_events + outbox_events (same tx)       │
 └───────────────┬──────────────────────────────────────────────────────────┘
                 │ JDBC (Hikari, 8 connections)
 ┌───────────────▼────────────┐
-│ PostgreSQL 16 (Flyway V1-4)│
+│ PostgreSQL 16 (Flyway V1-7)│
 └────────────────────────────┘
 ```
 
@@ -37,6 +39,7 @@
 | `identity` | users, workspaces, memberships, tokens, per-request authorization | business state |
 | `workflow` | definitions, immutable versions, validation, publishing | executions |
 | `execution` | executions, tasks, dependencies, approvals, scheduling, claiming, recovery | tool logic |
+| `schedule` | cron schedules, fire times | task state (it calls `ExecutionEngine.startScheduled`) |
 | `tool` | the allowlist and each tool's parameter schema and behaviour | DB access |
 | `ai` | model calls, prompt versions, call log, proposals | publishing or running workflows |
 | `audit` | audit rows and outbox rows | decisions |
@@ -53,13 +56,17 @@
 4. `advance()`: every BLOCKED task whose prerequisites all SUCCEEDED becomes READY (or WAITING_FOR_APPROVAL + an `approval_requests` row). Recompute the execution status.
 5. Each change writes audit + outbox rows. Commit. A unique-constraint race on the idempotency key is caught and the winner is returned.
 
-### Worker loop (`TaskWorker.runOnce`)
+### Worker loop (`WorkerPool` + `TaskWorker`)
+`WorkerPool.fill()` takes a free slot, claims a task for it and runs it on a virtual thread, until no slot is free or nothing is claimable. It runs on every poll (500 ms) and again whenever a task finishes, so dependents start without waiting for the poll. Each slot is its own lease owner (`worker-ab12cd34#2`). For each task:
 1. **Claim** (short tx): the SKIP LOCKED UPDATE in `TaskClaimer`; load the task's params and its prerequisites' outputs; record `TASK_STARTED`.
-2. **Run** (no tx, no locks): re-check the requester still has the tool's role; validate params; run the handler on a virtual thread with the tool's timeout; cap output at 16 KB.
+2. **Run** (no tx, no locks): re-check the requester still has the tool's role; validate params; run the handler on a virtual thread with the tool's timeout, renewing the lease every third of its duration; if the lease was lost, interrupt the handler; cap output at 16 KB.
 3. **Complete** (short tx): lock the execution row; accept the result only if the task is still RUNNING under this worker and attempt; then SUCCEEDED → `advance()`, or retryable failure with attempts left → RETRY_WAIT with backoff, or FAILED → fail the execution and cancel tasks that have not started.
 
 ### Lease recovery
 Every 5 s: find RUNNING tasks with `lease_expires_at < now()`; for each, lock its execution, re-check, then RETRY_WAIT (attempts left) or TIMED_OUT + fail the execution.
+
+### Cron schedules (`ScheduleJob`)
+Every second, on each worker node: find enabled schedules with `next_fire_at` in the past. For each, in one transaction: claim the row (`FOR UPDATE SKIP LOCKED`, conditions re-checked), read the creator's current role, start the run with `scheduled_for = next_fire_at`, and set `next_fire_at` to the first fire time after now. If the run cannot start, that transaction rolls back and a second one stores the reason and moves on.
 
 ### Time limits (`DeadlineJob`)
 Every 5 s, on each worker node: find PENDING approvals with `expires_at` in the past, then open runs with `deadline_at` in the past. For each, lock the execution, re-check, then:
@@ -81,6 +88,9 @@ Approve: lock execution → approval must be PENDING → task WAITING_FOR_APPROV
 | claim | one statement + audit insert | row lock on the claimed task (SKIP LOCKED) |
 | tool run | none | none |
 | complete / approve / cancel / retry / lease recovery / time limits | one per call, re-run on optimistic conflict (max 3) | `workflow_executions` row FOR UPDATE |
+| renew lease | one statement | row lock on the task |
+| fire a schedule | one (a second one if the run cannot start) | `workflow_schedules` row FOR UPDATE SKIP LOCKED |
+| edit / delete a schedule | one | `workflow_schedules` row FOR UPDATE |
 | new version / publish | one | `workflow_definitions` row FOR UPDATE |
 | AI call | none during the call; one short tx to save | none |
 
@@ -92,4 +102,5 @@ Approve: lock execution → approval must be PENDING → task WAITING_FOR_APPROV
 - V4 `ai_requests`, `workflow_proposals`
 - V5 `inbox_events`
 - V6 `workflow_executions.deadline_at`, `approval_requests.expires_at` (CHECKs: open run ⇒ deadline, PENDING approval ⇒ expiry), approval status EXPIRED
+- V7 `workflow_schedules`; `workflow_executions.schedule_id`, `scheduled_for` (partial unique index: one run per schedule and fire time)
 - Seed (`db/seed/V100`): three demo users in two workspaces

@@ -53,7 +53,7 @@ export function ExecutionPage({ id, role }: { id: number; role: Role }) {
         <div>
           <button className="link" onClick={() => navigate(`#/workflows/${e.workflowId}`)}>← {e.workflowName}</button>
           <h2>Run #{e.id} <StatusBadge status={e.status} /></h2>
-          <p className="muted">Version {e.versionNumber} · started {formatTime(e.startedAt)}
+          <p className="muted">Version {e.versionNumber}{e.scheduledFor && <> · scheduled for {formatTime(e.scheduledFor)}</>} · started {formatTime(e.startedAt)}
             {e.completedAt && <> · finished {formatTime(e.completedAt)}</>}
             {!TERMINAL.has(e.status) && e.deadlineAt && <> · times out {formatTime(e.deadlineAt)}</>}</p>
           {e.failureReason && <p className="error">{e.failureReason}</p>}

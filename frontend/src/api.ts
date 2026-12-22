@@ -45,12 +45,19 @@ export interface Approval {
 export interface Execution {
   id: number; workflowId: number; workflowName: string; workflowVersionId: number; versionNumber: number
   status: string; requestedBy: number; idempotencyKey: string | null; failureReason: string | null
-  createdAt: string; startedAt: string | null; completedAt: string | null; deadlineAt: string | null; tasks: Task[]; approvals: Approval[]
+  createdAt: string; startedAt: string | null; completedAt: string | null; deadlineAt: string | null
+  scheduledFor: string | null; tasks: Task[]; approvals: Approval[]
 }
 
 export interface ExecutionSummary {
   id: number; workflowId: number; workflowName: string; versionNumber: number; status: string
   requestedBy: number; failureReason: string | null; createdAt: string; completedAt: string | null
+  scheduledFor: string | null
+}
+
+export interface Schedule {
+  id: number; workflowId: number; workflowName: string; cron: string; timezone: string; enabled: boolean
+  nextFireAt: string | null; lastFiredAt: string | null; lastError: string | null; createdBy: number; createdAt: string
 }
 
 export interface TimelineEntry {
@@ -78,7 +85,7 @@ export interface Tool {
 export interface WorkerHealth {
   localWorkerId: string; localWorkerEnabled: boolean; localLastPollAt: string | null; localTasksProcessed: number
   leaseDurationMs: number; workspaceTaskCounts: Record<string, number>; expiredLeases: number
-  leaseHolders: { workerId: string; runningTasks: number }[]
+  leaseHolders: { workerId: string; runningTasks: number }[]; localConcurrency: number; localBusySlots: number
 }
 
 /** Error carrying the backend's Problem Details message (and validation errors) when available. */
@@ -174,6 +181,12 @@ export const api = {
   retry: (id: number) => request<Execution>('POST', `/api/v1/executions/${id}/retry`),
   approve: (approvalId: number, comment: string) => request<void>('POST', `/api/v1/approvals/${approvalId}/approve`, { comment: comment || null }),
   reject: (approvalId: number, comment: string) => request<void>('POST', `/api/v1/approvals/${approvalId}/reject`, { comment: comment || null }),
+
+  schedules: () => request<Schedule[]>('GET', '/api/v1/schedules'),
+  createSchedule: (workflowId: number, cron: string, timezone: string) =>
+    request<Schedule>('POST', '/api/v1/schedules', { workflowId, cron, timezone }),
+  setScheduleEnabled: (id: number, enabled: boolean) => request<Schedule>('PATCH', `/api/v1/schedules/${id}`, { enabled }),
+  deleteSchedule: (id: number) => request<void>('DELETE', `/api/v1/schedules/${id}`),
 
   proposals: () => request<Proposal[]>('GET', '/api/v1/workflow-proposals'),
   propose: (goal: string) => request<Proposal>('POST', '/api/v1/workflow-proposals', { goal }),

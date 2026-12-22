@@ -59,7 +59,7 @@ class StateMachineTest {
         assertThat(ExecutionStatus.FAILED.canTransitionTo(ExecutionStatus.RUNNING)).isTrue();
         assertThat(ExecutionStatus.CANCELLED.isSchedulable()).isFalse();
 
-        WorkflowExecution execution = new WorkflowExecution(1L, 1L, 1L, 1L, null, now, now.plusSeconds(60));
+        WorkflowExecution execution = new WorkflowExecution(1L, 1L, 1L, 1L, null, now, now.plusSeconds(60), null, null);
         execution.transitionTo(ExecutionStatus.RUNNING, now);
         execution.transitionTo(ExecutionStatus.COMPLETED, now);
         assertThat(execution.getCompletedAt()).isEqualTo(now);

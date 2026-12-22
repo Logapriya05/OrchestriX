@@ -68,6 +68,13 @@ orchestrix:
     poll-interval-ms: ${ORCHESTRIX_WORKER_POLL_MS:500}
     lease-duration-ms: ${ORCHESTRIX_WORKER_LEASE_MS:30000}
     recovery-interval-ms: ${ORCHESTRIX_LEASE_RECOVERY_MS:5000}
+    # Tasks this node runs at the same time. Keep it below the database pool size.
+    concurrency: ${ORCHESTRIX_WORKER_CONCURRENCY:4}
+    shutdown-grace-ms: ${ORCHESTRIX_WORKER_SHUTDOWN_GRACE_MS:10000}
+  schedules:
+    # How often worker nodes look for due cron schedules.
+    poll-interval-ms: ${ORCHESTRIX_SCHEDULE_POLL_MS:1000}
+    max-per-workspace: ${ORCHESTRIX_SCHEDULES_PER_WORKSPACE:20}
   retry:
     base-delay-ms: ${ORCHESTRIX_RETRY_BASE_MS:1000}
     max-delay-ms: ${ORCHESTRIX_RETRY_MAX_MS:30000}

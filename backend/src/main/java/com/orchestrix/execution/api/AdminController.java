@@ -5,6 +5,7 @@ import com.orchestrix.execution.ExecutionDtos.ExecutionSummary;
 import com.orchestrix.execution.ExecutionService;
 import com.orchestrix.execution.domain.ExecutionStatus;
 import com.orchestrix.execution.engine.TaskWorker;
+import com.orchestrix.execution.engine.WorkerPool;
 import com.orchestrix.identity.WorkspaceContext;
 import com.orchestrix.identity.domain.WorkspaceRole;
 import com.orchestrix.identity.security.CurrentWorkspace;
@@ -23,13 +24,15 @@ public class AdminController {
 
     private final ExecutionService executions;
     private final TaskWorker worker;
+    private final WorkerPool pool;
     private final JdbcTemplate jdbc;
     private final OrchestrixProperties properties;
 
-    public AdminController(ExecutionService executions, TaskWorker worker, JdbcTemplate jdbc,
+    public AdminController(ExecutionService executions, TaskWorker worker, WorkerPool pool, JdbcTemplate jdbc,
                            OrchestrixProperties properties) {
         this.executions = executions;
         this.worker = worker;
+        this.pool = pool;
         this.jdbc = jdbc;
         this.properties = properties;
     }
@@ -44,7 +47,8 @@ public class AdminController {
 
     public record WorkerHealth(String localWorkerId, boolean localWorkerEnabled, Instant localLastPollAt,
                                long localTasksProcessed, long leaseDurationMs, Map<String, Long> workspaceTaskCounts,
-                               long expiredLeases, List<LeaseHolder> leaseHolders) {
+                               long expiredLeases, List<LeaseHolder> leaseHolders, int localConcurrency,
+                               int localBusySlots) {
     }
 
     /** Task counts are scoped to the caller's workspace; worker identity is this node's in-process worker. */
@@ -63,11 +67,11 @@ public class AdminController {
                 WHERE e.workspace_id = ? AND t.status = 'RUNNING' AND t.lease_expires_at < now()""",
                 Long.class, ws.workspaceId());
         List<LeaseHolder> holders = jdbc.query("""
-                SELECT t.lease_owner, count(*) FROM task_executions t JOIN workflow_executions e ON e.id = t.execution_id
-                WHERE e.workspace_id = ? AND t.status = 'RUNNING' GROUP BY t.lease_owner ORDER BY t.lease_owner""",
+                SELECT split_part(t.lease_owner, '#', 1) AS worker, count(*) FROM task_executions t JOIN workflow_executions e ON e.id = t.execution_id
+                WHERE e.workspace_id = ? AND t.status = 'RUNNING' GROUP BY worker ORDER BY worker""",
                 (rs, i) -> new LeaseHolder(rs.getString(1), rs.getLong(2)), ws.workspaceId());
         return new WorkerHealth(worker.workerId(), properties.worker().enabled(), worker.lastPollAt(),
                 worker.processedCount(), properties.worker().leaseDurationMs(), counts,
-                expired == null ? 0 : expired, holders);
+                expired == null ? 0 : expired, holders, pool.concurrency(), pool.busySlots());
     }
 }

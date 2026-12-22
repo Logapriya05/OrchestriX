@@ -10,10 +10,14 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 - **Evaluation set is small** (16 cases) and has only been run with the fake provider; real-model scores have not been measured.
 
 ## Simplifications in the MVP
-- **Sequential worker.** Each node runs one task at a time. Several nodes can run in parallel safely (claims are atomic), but in-process parallelism is not implemented.
-- **No lease heartbeat.** Leases are not renewed; tool timeouts (≤ 3 s) are far below the 30 s lease. A long-running tool would need renewal.
+- **No fairness between workspaces.** Tasks are claimed oldest first, so one busy workspace can fill all worker slots.
+- **Lease renewal has no long-running tool to serve yet.** Built-in tools finish within 3 s, far below the 30 s lease; renewal is tested with a test-only slow tool.
+- **Kafka-triggered tasks run outside the slot limit**, one at a time on the consumer thread.
+- **Schedules can overlap.** A new run starts even if the previous one is still going, for example waiting for an approval.
+- **Schedules fire only while a worker node is awake.** On the free demo host, which sleeps when idle, a due schedule fires once when the app next wakes.
+- **Cron follows Spring's rules.** When both day-of-month and day-of-week are set, both must match (classic cron fires when either matches). Macros such as `@daily` are not accepted.
 - **Time limits are global.** Run timeout (72 h) and approval expiry (24 h) are settings for the whole installation, not per workflow, and nobody is notified before an approval expires.
-- **Time limits need a worker node.** The deadline job runs with the in-process worker, so with every node set to `ORCHESTRIX_WORKER_ENABLED=false` nothing is timed out (late approvals are still refused).
+- **Time limits and schedules need a worker node.** Both jobs run with the in-process worker, so with every node set to `ORCHESTRIX_WORKER_ENABLED=false` no schedule fires and nothing is timed out (late approvals are still refused).
 - **Running tasks are not interrupted on cancel** (by design, ADR-007); tools have no cancellation hook.
 - **DLQ** is the "failed runs" view plus operator retry; there is no separate dead-letter store.
 - **Member and workspace management** (invite, change role, create workspace) has no API or UI; demo users come from the seed migration.

@@ -143,3 +143,19 @@
 
 **Not verified**
 - A real deployment on Render and Neon (needs the owner's accounts).
+
+## 2026-12-22 (parallel workers, lease renewal, cron schedules)
+
+**Done**
+- `WorkerPool`: up to 4 tasks at once per node (2 in the demo profile), one lease owner per slot, graceful shutdown. ADR-019.
+- Lease renewal while a tool runs; the tool is interrupted when its lease is lost. ADR-019.
+- Cron schedules: migration V7, `/api/v1/schedules`, `ScheduleJob`, Schedules page, "scheduled for" on runs. ADR-020.
+
+**Commands run and results**
+- `mvn -B verify` with Docker → 52 unit + 76 integration tests, 0 failures (new: `CronScheduleTest`, `WorkerPoolIT`, `ScheduleIT`).
+- Two backend processes on one database: `node scripts/smoke-test.mjs` → passed (30 checks); an every-minute schedule fired once per minute for the two minutes observed, and both processes ran tasks.
+- Schedules page used in a browser (create, turn off, delete). `npm run lint`, `npm run build` → clean.
+
+**Not verified**
+- Killing a worker process in the middle of a tool: the built-in tools finish too quickly. Lease expiry and takeover are covered by integration tests that simulate it.
+- Throughput with different slot counts has not been measured.
