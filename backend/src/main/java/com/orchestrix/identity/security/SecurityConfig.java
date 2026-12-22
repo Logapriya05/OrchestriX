@@ -4,9 +4,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import com.orchestrix.common.config.OrchestrixProperties;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.util.Map;
+import java.util.Set;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -31,6 +35,8 @@ import org.springframework.security.web.SecurityFilterChain;
  */
 @Configuration
 public class SecurityConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper) throws Exception {
@@ -67,9 +73,29 @@ public class SecurityConfig {
                 Map.of("type", "about:blank", "title", title, "status", status.value(), "detail", detail));
     }
 
+    /**
+     * The values printed in application.yml and .env.example. They are in the repository, so anyone
+     * could sign a valid token with them. They are never used as the key.
+     */
+    static final Set<String> PUBLIC_SECRETS = Set.of(
+            "local-dev-only-secret-change-me-0123456789",
+            "replace-with-a-long-random-string-of-32-plus-chars");
+
+    /**
+     * Without a private secret, each start gets its own random key. Local development still works
+     * with no setup, but a restart signs everyone out, and nodes reject each other's tokens.
+     */
     @Bean
     SecretKey jwtSigningKey(OrchestrixProperties properties) {
-        byte[] bytes = properties.security().jwtSecret().getBytes(StandardCharsets.UTF_8);
+        String secret = properties.security().jwtSecret();
+        if (PUBLIC_SECRETS.contains(secret)) {
+            log.warn("ORCHESTRIX_JWT_SECRET is not set to a private value. Using a random signing key: "
+                    + "tokens stop working when this process restarts and are not accepted by other nodes.");
+            byte[] random = new byte[32];
+            new SecureRandom().nextBytes(random);
+            return new SecretKeySpec(random, "HmacSHA256");
+        }
+        byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
         if (bytes.length < 32) {
             throw new IllegalStateException("ORCHESTRIX_JWT_SECRET must be at least 32 bytes for HS256");
         }
