@@ -197,3 +197,13 @@
 - `./mvnw -B verify` with Docker → 55 unit + 86 integration tests, 0 failures. `npm run lint`, `npm run build` → clean.
 - `node scripts/crash-demo.mjs --auto` → 32/32 tasks, each with one recorded result; takeover 11.1 s after the kill, with other processes running on the same machine.
 - `demo` profile started on a database created by the previous version: V7 and V8 applied, `node scripts/smoke-test.mjs` → 30/30.
+
+## 2026-12-23 (slow claim query)
+
+**Done**
+- Rewrote the claim query and replaced its index (V9, ADR-023). `scripts/claim-plan.sql` now compares the old and new plans; explanation in `docs/claim-query.md`.
+
+**Commands run and results**
+- `mvn -B verify` with Docker → 60 unit + 88 integration tests, 0 failures (2 new in `ClaimQueryIT`).
+- `node scripts/load-test.mjs --burst 2000`, five times before and five times after → median 4,171 to 5,888 runs/min, worst 1,551 to 4,093.
+- `scripts/claim-plan.sql` → one claim with 2,000 tasks waiting took 370 ms with the old query and 0.06 ms with the new one.

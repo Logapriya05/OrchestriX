@@ -60,7 +60,28 @@ plan read 815 ready tasks, discarded 330,893 joined rows and took 178 ms. Whethe
 statistics, which probably explains the spread between the two bursts. An extra index on its own did not help: the
 planner did not use it.
 
-This one is still to be fixed.
+## After the fix
+
+Migration V9 and a rewritten claim query (ADR-023, explained in [claim-query.md](claim-query.md)). Both versions were
+measured on 2026-12-23 on the same kind of machine: 4 vCPUs, 15 GB RAM, one backend with 4 worker slots, PostgreSQL 16
+with default settings. "Before" is `main` at 5bdf4f8. The load was 2,000 runs at once, five times per version. Three of the
+five used a fresh database each, alternating between versions; the other two ran back to back after the smaller loads. Three
+more "after" runs with plan logging switched on (5,018 to 5,327 runs/min) are left out.
+
+| 2,000 runs at once | Before: median (range) | After: median (range) |
+|---|---|---|
+| Throughput, runs/min | 4,171 (1,551 to 4,917) | 5,888 (4,093 to 7,336) |
+| Time per claim | 2.07 ms (1.01 to 27.5) | 0.11 ms (0.10 to 1.46) |
+| p95 latency | 20.8 s (16.8 to 61.6) | 14.3 s (12.5 to 19.7) |
+
+- **The main gain is the worst case.** Before, one burst in five hit the bad plan and took 77 s to drain. After, the slowest
+  took 29 s. The median rose by about 40%.
+- **Small queues are unchanged.** 300 runs at once: 3,534 and 4,202 runs/min before, 3,322 and 4,826 after. Steady 1,800
+  runs/min: p95 376 ms before, 395 ms after, which is within normal variation.
+- **What is left:** for a short time after a sudden burst, until PostgreSQL refreshes its statistics, it can still sort the
+  waiting tasks. That is the likely cause of the slowest "after" run (1.46 ms per claim).
+
+Every run completed and no task ran more than once.
 
 ## Run it yourself
 

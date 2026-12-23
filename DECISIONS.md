@@ -121,3 +121,9 @@ Each entry: context, decision, alternatives, consequences.
 - **Decision:** `spring.task.scheduling.pool.size: 5`, one thread for each `@Scheduled` job (the cron schedule job from ADR-020 is the fifth). Each job still never overlaps itself (`fixedDelay`).
 - **Alternatives:** Recover leases inside the poll loop (mixes two jobs, and one slow task still delays it); a separate recovery node (one more process to run).
 - **Consequences:** The takeover took 8 to 11 s in four demo runs. A worker now needs a few database connections at once; the smallest configured pool is 4.
+
+## ADR-023 Claim query: ordered partial index and a scalar subquery
+- **Context:** With a long queue, claiming one task could take up to 178 ms (docs/load-test.md). The query joined tasks to runs, and the only index on waiting tasks was ordered by status, so PostgreSQL could compare every waiting task with every running run and sort the matches to return one row. It did this when its table statistics were out of date, which is normal right after a burst.
+- **Decision:** V9 replaces the index with a partial index on `task_executions (id)` for READY and RETRY_WAIT. The run's status and deadline are checked with a scalar subquery, which PostgreSQL does not turn into a join. The locking, order and conditions are unchanged.
+- **Alternatives:** The new index next to the old one, with the join kept (tested, the planner did not use it); `ANALYZE` on a timer (treats the symptom, and a burst can still arrive in between); copying the run's status onto each task (one more thing to keep in step); claiming in batches (leases run down while tasks wait).
+- **Consequences:** The bad join can no longer happen. Until statistics catch up with a burst, PostgreSQL may still sort the waiting tasks, which cost about 1.5 ms per claim in the slowest test. Waiting tasks whose run is past its deadline are skipped one by one, and `DeadlineJob` removes them within seconds.
