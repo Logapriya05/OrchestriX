@@ -40,15 +40,15 @@ This leaves four test workflows behind. To keep the list clean, sign in and run 
 - **Open the link a few minutes before.** Render stops a free service after 15 minutes without
   visitors, and the next visit has to wait for it to start.
 - Sign in as `admin@demo.local` with password `orchestrix-demo`.
-- Run **Weather alert with approval**: a task fails twice and is retried, then the run waits until you
-  approve it. **Provider outage** always fails, so it appears under Operations, where it can be retried.
+- Run **Weather alert with approval**: a task fails twice and is retried, then the run waits for approval.
+  You started it, so you cannot approve it. Press **Continue as member@demo.local**, then **Approve**. **Provider outage** always fails, so it appears under Operations, where it can be retried.
 
 ## What to know
 
 - Everyone with the link shares the same accounts and data, and can read what others typed. Do not
   enter anything real. To start clean, delete the Neon project and repeat step 1.
 - The `demo` profile (`application-demo.yml`) uses the fake AI provider, so visitors cannot cause AI
-  charges. It also hides the metrics endpoint and relaxes the login limits.
+  charges. It also hides the metrics endpoint and relaxes the login limits. Sign-up and member changes are off.
 - Do not add an uptime pinger. The worker polls the database while the app is awake, so an app that
   never sleeps would use up Neon's free monthly compute allowance (100 CU-hours on 2026-12-22).
 - Pushes to `main` are deployed after the GitHub checks pass.

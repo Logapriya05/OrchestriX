@@ -36,14 +36,14 @@ See the table in README.md and full examples in api-examples.md.
 ## 5. Tables / migrations
 V1 users, workspaces, workspace_members · V2 workflow_definitions, workflow_versions ·
 V3 workflow_executions, task_executions, task_dependencies, approval_requests, audit_events,
-outbox_events · V4 ai_requests, workflow_proposals · V5 inbox_events · V6 run deadline and approval expiry · V7 workflow_schedules · V8 email_deliveries · seed V100 demo users.
+outbox_events · V4 ai_requests, workflow_proposals · V5 inbox_events · V6 run deadline and approval expiry · V7 workflow_schedules · V8 email_deliveries · V10 outbox failures and retention indexes (V9: claim query, separate change) · seed V100 demo users.
 
 ## 6. Environment variables
 See `.env.example` (all safe local values): `ORCHESTRIX_DB_URL/USER/PASSWORD/POOL_SIZE`,
 `ORCHESTRIX_SERVER_PORT`, `ORCHESTRIX_FLYWAY_LOCATIONS`, `ORCHESTRIX_JWT_SECRET` (≥ 32 chars),
 `ORCHESTRIX_TOKEN_TTL_MINUTES`, `ORCHESTRIX_WORKER_ENABLED/POLL_MS/LEASE_MS/CONCURRENCY/SHUTDOWN_GRACE_MS`,
 `ORCHESTRIX_SCHEDULE_POLL_MS`, `ORCHESTRIX_SCHEDULES_PER_WORKSPACE`,
-`ORCHESTRIX_LEASE_RECOVERY_MS`, `ORCHESTRIX_RETRY_BASE_MS/MAX_MS`, `ORCHESTRIX_EXECUTION_TIMEOUT`, `ORCHESTRIX_APPROVAL_TIMEOUT`, `ORCHESTRIX_AI_PROVIDER/TIMEOUT_MS/RATE_LIMIT_PER_MIN`, `ORCHESTRIX_ANTHROPIC_*` (model, max output tokens,
+`ORCHESTRIX_LEASE_RECOVERY_MS`, `ORCHESTRIX_RETRY_BASE_MS/MAX_MS`, `ORCHESTRIX_EXECUTION_TIMEOUT`, `ORCHESTRIX_APPROVAL_TIMEOUT`, `ORCHESTRIX_SELF_SERVICE`, `ORCHESTRIX_WORKFLOW_CHANGES_PER_MIN`, `ORCHESTRIX_RUNS_PER_MIN`, `ORCHESTRIX_RETENTION_RUNS/EVENTS`, `ORCHESTRIX_AI_DAILY_BUDGET_USD`, `ORCHESTRIX_AI_PROVIDER/TIMEOUT_MS/RATE_LIMIT_PER_MIN`, `ORCHESTRIX_ANTHROPIC_*` (model, max output tokens,
 effort, fallbacks, prices; the key itself is `ANTHROPIC_API_KEY` in the shell only),
 `ORCHESTRIX_KAFKA_ENABLED`, `ORCHESTRIX_KAFKA_BOOTSTRAP`, `ORCHESTRIX_KAFKA_TOPIC`, `ORCHESTRIX_OUTBOX_PUBLISH_MS`.
 
@@ -52,8 +52,7 @@ Email step: `ORCHESTRIX_EMAIL_ENABLED`, `ORCHESTRIX_EMAIL_FROM`, `ORCHESTRIX_EMA
 Hosted demo: `SPRING_PROFILES_ACTIVE=demo` and `PORT` (docs/deployment.md).
 
 ## 7. Not done yet
-Per-workflow time limits; member
-management API; token revocation; real-model evaluation scores;
+Per-workflow time limits; email verification and password reset; token revocation; real-model evaluation scores;
 span export tested against a real collector. Full list: known-limitations.md.
 
 ## 8. Code walkthrough (read in this order)
@@ -72,7 +71,7 @@ span export tested against a real collector. Full list: known-limitations.md.
 One UPDATE claims the task: a CTE selects a READY row `FOR UPDATE SKIP LOCKED`, and the UPDATE sets RUNNING with `lease_owner`, `lease_expires_at` and `attempt_count + 1`. Row locks make the selection exclusive; SKIP LOCKED lets other workers take other rows instead of waiting. The extra `WHERE status IN ('READY','RETRY_WAIT')` in the UPDATE is a second guard. The concurrency test runs 6 threads against 20 tasks and asserts 20 distinct claims.
 
 **Q2. A worker crashes after claiming a task. What happens?**
-The task stays RUNNING with a lease that expires (30 s). `LeaseRecoveryJob` finds it, locks the execution, and moves it to RETRY_WAIT (or TIMED_OUT if attempts are used up). If the "crashed" worker was only slow and reports later, `completeTask` sees the lease owner/attempt no longer match and discards the result (`STALE_RESULT_DISCARDED`). This is at-least-once execution, so tools must be idempotent or receive an idempotency key, which they do (`executionId:taskKey`).
+The task stays RUNNING with a lease that expires (30 s). `LeaseRecoveryJob` finds it, locks the execution, and moves it to RETRY_WAIT (or TIMED_OUT if attempts are used up). If the tool is not safe to repeat, the task fails with `OUTCOME_UNKNOWN` instead and a person decides. If the "crashed" worker was only slow and reports later, `completeTask` sees the lease owner/attempt no longer match and discards the result (`STALE_RESULT_DISCARDED`). This is at-least-once execution for idempotent tools. Every tool also receives an idempotency key (`executionId:taskKey`).
 
 **Q3. Why lock the execution row when completing a task?**
 Two prerequisites of task C can finish at the same time on two workers. Under READ COMMITTED each transaction might not see the other's SUCCEEDED row and neither would unblock C, so the run hangs. Taking `SELECT … FOR UPDATE` on the execution serializes state changes per execution, so the second transaction sees the first one's commit. Different executions still proceed in parallel.
@@ -88,6 +87,8 @@ Each node claims the schedule row with `FOR UPDATE SKIP LOCKED` and re-checks `n
 
 **Q7. A tool runs longer than its lease. Does another worker take the task?**
 No. The worker renews the lease every third of its duration while it waits for the tool. A crashed process stops renewing, so the lease can stay short. If renewal finds that another worker owns the task, the tool is interrupted and its result is discarded by the same fencing check as in Q2.
+
+More questions, on approvals, unsafe steps, limits, events, retention and members: [study-notes.md](study-notes.md).
 
 ## 10. Acceptance smoke test
 **Passed.** `node scripts/smoke-test.mjs` ran against the live app on 2026-12-21: manual workflow → validate → publish → execute (idempotent) → dependency scheduling → retry → approval gate → task results and data flow → timeline order, plus cyclic and unknown-tool rejection, workspace isolation, and the AI proposal boundary: 26/26 PASS.
