@@ -67,7 +67,7 @@ class JwtSigningKeyTest {
 
     private SecretKey keyFor(String secret) {
         OrchestrixProperties properties = mock(OrchestrixProperties.class);
-        when(properties.security()).thenReturn(new OrchestrixProperties.Security(secret, 480));
+        when(properties.security()).thenReturn(new OrchestrixProperties.Security(secret, 480, false));
         return config.jwtSigningKey(properties);
     }
 

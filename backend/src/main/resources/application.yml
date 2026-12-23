@@ -24,9 +24,9 @@ spring:
   task:
     scheduling:
       pool:
-        # One thread per @Scheduled job (poll, lease recovery, deadlines, cron schedules, outbox). Spring's default is a
+        # One thread per @Scheduled job (poll, lease recovery, deadlines, cron schedules, outbox, retention). Spring's default is a
         # single shared thread, so a worker busy with a queue of tasks could not recover expired leases.
-        size: 5
+        size: 6
   mvc:
     problemdetails:
       enabled: true
@@ -54,6 +54,12 @@ management:
   endpoint:
     health:
       show-details: never
+      # /actuator/health/liveness and /readiness. Not ready while the database is unreachable.
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
   metrics:
     tags:
       application: orchestrix
@@ -63,11 +69,18 @@ management:
     sampling:
       probability: ${ORCHESTRIX_TRACING_SAMPLING:1.0}
 
+logging:
+  pattern:
+    # Log lines written while a task runs name its run, task and attempt (set in TaskWorker).
+    level: "%5p [run=%X{executionId:-} task=%X{taskKey:-} attempt=%X{attempt:-}]"
+
 orchestrix:
   security:
     # HS256 signing key, at least 32 bytes. The default is for local development only.
     jwt-secret: ${ORCHESTRIX_JWT_SECRET:local-dev-only-secret-change-me-0123456789}
     token-ttl-minutes: ${ORCHESTRIX_TOKEN_TTL_MINUTES:480}
+    # Lets people register, create workspaces and manage members. Off in the public demo.
+    self-service: ${ORCHESTRIX_SELF_SERVICE:true}
   worker:
     # The in-process PostgreSQL-backed worker. Disable to run API-only nodes.
     enabled: ${ORCHESTRIX_WORKER_ENABLED:true}
@@ -91,12 +104,21 @@ orchestrix:
     # Durations such as 90s, 30m, 24h. The run limit is wall-clock time and includes approval waits.
     execution-timeout: ${ORCHESTRIX_EXECUTION_TIMEOUT:72h}
     approval-timeout: ${ORCHESTRIX_APPROVAL_TIMEOUT:24h}
+    # Per workspace and node. The run limit is above the 2,000-run burst in docs/load-test.md.
+    workflow-changes-per-minute: ${ORCHESTRIX_WORKFLOW_CHANGES_PER_MIN:120}
+    runs-per-minute: ${ORCHESTRIX_RUNS_PER_MIN:3000}
+  retention:
+    # Finished runs and old events are deleted after this long (docs/data-retention.md).
+    runs: ${ORCHESTRIX_RETENTION_RUNS:90d}
+    events: ${ORCHESTRIX_RETENTION_EVENTS:14d}
   ai:
     timeout-ms: ${ORCHESTRIX_AI_TIMEOUT_MS:30000}
     # fake = deterministic local stand-in (default, no network, used by all tests).
     # anthropic = real model via the official SDK; needs ANTHROPIC_API_KEY in the environment.
     provider: ${ORCHESTRIX_AI_PROVIDER:fake}
     rate-limit-per-minute: ${ORCHESTRIX_AI_RATE_LIMIT_PER_MIN:10}
+    # Estimated USD per workspace per UTC day. The fake provider costs nothing.
+    daily-budget-usd: ${ORCHESTRIX_AI_DAILY_BUDGET_USD:2.00}
     anthropic:
       model: ${ORCHESTRIX_ANTHROPIC_MODEL:claude-opus-5-5}
       max-output-tokens: ${ORCHESTRIX_ANTHROPIC_MAX_OUTPUT_TOKENS:4096}

@@ -1,5 +1,6 @@
 package com.orchestrix.workflow.api;
 
+import com.orchestrix.common.limits.WorkspaceRateLimits;
 import com.orchestrix.identity.WorkspaceContext;
 import com.orchestrix.identity.security.CurrentWorkspace;
 import com.orchestrix.workflow.WorkflowDtos.CreateVersionRequest;
@@ -26,14 +27,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class WorkflowController {
 
     private final WorkflowService workflows;
+    private final WorkspaceRateLimits rateLimits;
 
-    public WorkflowController(WorkflowService workflows) {
+    public WorkflowController(WorkflowService workflows, WorkspaceRateLimits rateLimits) {
+        this.rateLimits = rateLimits;
         this.workflows = workflows;
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public WorkflowDetail create(@CurrentWorkspace WorkspaceContext ws, @Valid @RequestBody CreateWorkflowRequest request) {
+        rateLimits.workflowChange(ws.workspaceId());
         return workflows.create(ws, request.name(), request.description(), request.definition());
     }
 
@@ -51,6 +55,7 @@ public class WorkflowController {
     @ResponseStatus(HttpStatus.CREATED)
     public VersionDto addVersion(@CurrentWorkspace WorkspaceContext ws, @PathVariable Long workflowId,
                                  @Valid @RequestBody CreateVersionRequest request) {
+        rateLimits.workflowChange(ws.workspaceId());
         return workflows.addVersion(ws, workflowId, request.definition());
     }
 
