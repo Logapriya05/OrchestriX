@@ -1,6 +1,9 @@
 package com.orchestrix.identity.api;
 
 import com.orchestrix.common.api.ApiException;
+import com.orchestrix.common.config.OrchestrixProperties;
+import com.orchestrix.common.limits.SlidingWindow;
+import com.orchestrix.identity.MembershipService;
 import com.orchestrix.identity.domain.User;
 import com.orchestrix.identity.domain.UserRepository;
 import com.orchestrix.identity.domain.WorkspaceMemberRepository;
@@ -10,8 +13,11 @@ import com.orchestrix.identity.security.TokenService;
 import com.orchestrix.identity.security.WorkspaceContextResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -23,11 +29,14 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1")
 public class AuthController {
+
+    private static final int REGISTRATIONS_PER_MINUTE = 5;
 
     private final UserRepository users;
     private final WorkspaceMemberRepository members;
@@ -35,11 +44,18 @@ public class AuthController {
     private final PasswordEncoder passwordEncoder;
     private final TokenService tokens;
     private final LoginThrottle throttle;
+    private final MembershipService memberships;
+    private final SlidingWindow registrations;
+    private final boolean selfService;
     /** Hash of a random value, checked when the email is unknown so both cases take the same time. */
     private final String dummyHash;
 
     public AuthController(UserRepository users, WorkspaceMemberRepository members, WorkspaceRepository workspaces,
-                          PasswordEncoder passwordEncoder, TokenService tokens, LoginThrottle throttle) {
+                          PasswordEncoder passwordEncoder, TokenService tokens, LoginThrottle throttle,
+                          MembershipService memberships, OrchestrixProperties properties, Clock clock) {
+        this.memberships = memberships;
+        this.registrations = new SlidingWindow(clock);
+        this.selfService = properties.security().selfService();
         this.users = users;
         this.members = members;
         this.workspaces = workspaces;
@@ -50,6 +66,35 @@ public class AuthController {
     }
 
     public record LoginRequest(@NotBlank @Size(max = 254) String email, @NotBlank @Size(max = 200) String password) {
+    }
+
+    /** bcrypt reads at most 72 bytes, so a longer password would be cut off without notice. */
+    public record RegisterRequest(@NotBlank @Email @Size(max = 254) String email,
+                                  @NotBlank @Size(min = 12, max = 72) String password,
+                                  @NotBlank @Size(max = 80) String displayName) {
+    }
+
+    /** Lets the sign-in page hide what this server does not offer. */
+    public record AuthOptions(boolean selfService) {
+    }
+
+    @GetMapping("/auth/options")
+    public AuthOptions options() {
+        return new AuthOptions(selfService);
+    }
+
+    @PostMapping("/auth/register")
+    @ResponseStatus(HttpStatus.CREATED)
+    public void register(@Valid @RequestBody RegisterRequest request, HttpServletRequest http) {
+        if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw ApiException.badRequest("The password is too long");
+        }
+        // Checked before the slow password hash, so repeated calls cannot keep the CPU busy.
+        long waitMs = registrations.tryAcquire(http.getRemoteAddr(), REGISTRATIONS_PER_MINUTE);
+        if (waitMs > 0) {
+            throw ApiException.tooManyRequests("Too many registrations. Try again later.").retryAfter((waitMs + 999) / 1000);
+        }
+        memberships.register(request.email().strip(), request.password(), request.displayName().strip());
     }
 
     public record WorkspaceMembershipDto(Long id, String name, String role) {
