@@ -1,17 +1,93 @@
 # OrchestriX
 
-A durable, bounded workflow engine. Users define workflows as a DAG of allowlisted tasks, version
-and validate them, then run them on a PostgreSQL-backed worker that survives crashes through
-leases and retries. An AI gateway can **propose** a workflow from a plain-English goal, but the
-proposal goes through the same validation as a hand-written one and becomes a draft that a person
-must publish and run. The AI never executes anything.
+[![CI](https://github.com/logapriya05/orchestrix/actions/workflows/ci.yml/badge.svg)](https://github.com/logapriya05/orchestrix/actions/workflows/ci.yml)
 
-Portfolio focus: backend correctness (state machines, atomic claims, idempotency, authorization),
-not visual complexity.
+A workflow engine that keeps its state in PostgreSQL, so a run survives when a worker process dies.
+You define a workflow as a graph of tasks. Workers claim tasks with a lease, retry failures, and wait for a
+person before sensitive steps. AI can draft a workflow, but only a person can publish and run it.
 
-![Execution view](docs/screenshots/execution-completed.png)
+**Java 21 · Spring Boot 3.5 · PostgreSQL 16 · React 19 + TypeScript · optional Kafka · Docker · GitHub Actions**
 
-![Schedules](docs/screenshots/schedules.png)
+**[Open the live demo](https://orchestrix-demo.onrender.com)** and sign in as `admin@demo.local` with password
+`orchestrix-demo`. It runs on a free host that sleeps when idle, so the first visit can take over a minute.
+
+## Killing a worker in the middle of a task
+
+[![Worker 2 is killed while it runs a task, and worker 1 finishes that task](docs/demo/worker-crash-recovery.gif)](docs/demo/worker-crash-recovery.mp4)
+
+*The key moment at double speed. [Watch the full video](docs/demo/worker-crash-recovery.mp4) (74 seconds, uncut).* Three worker processes share 32 tasks and one of them is
+killed with `SIGKILL`. Its lease runs out, another worker takes over the task, and all 32 tasks finish.
+Run it yourself with `node scripts/crash-demo.mjs`; [how it works](docs/crash-demo.md).
+
+## Measured results
+
+<!-- After a new load test, update docs/load-test.md first, then this table. -->
+| What was measured | Before | After | What changed |
+|---|---|---|---|
+| Throughput, 300 runs started at once | 460 to 477 runs/min | **2,797 to 3,703 runs/min** | Workers run 4 tasks in parallel and no longer pause between batches |
+| 95th percentile run time, same test | 35.3 to 36.5 s | **3.3 to 4.6 s** | Same change |
+| Time until another worker takes over a killed worker's task (8 s lease) | 27 s | **8 to 11 s** | Each background job has its own thread |
+
+- **Setup:** one worker node, workflows of 4 tasks, on a 4 vCPU cloud container with a fast disk. The tasks do almost no work, so
+  the first two rows show the engine's own speed. Each range covers repeated runs, except the single 27 s measurement.
+- **Correctness:** every run in the load tests completed, and no task ran more than once.
+- **Next bottleneck:** with 2,000 runs queued at once, throughput varied between 1,774 and 3,261 runs/min, because the
+  query that claims the next task slows down as the queue grows.
+
+Method, all results and the query analysis: [docs/load-test.md](docs/load-test.md).
+
+## Architecture
+
+```mermaid
+flowchart TB
+    UI["React UI"] -->|"REST + JWT"| API
+
+    subgraph node["Spring Boot node (run one or several)"]
+        API["API<br/>login, roles, workspaces"]
+        AI["AI proposals<br/>drafts only"]
+        ENGINE["Execution engine<br/>validation and state changes"]
+        WORKER["Worker<br/>4 parallel slots"]
+        JOBS["Background jobs<br/>expired leases, time limits, cron"]
+        TOOLS["Allowlisted tools"]
+    end
+
+    API --> AI
+    API --> ENGINE
+    JOBS --> ENGINE
+    WORKER -->|"report result"| ENGINE
+    WORKER -->|"run"| TOOLS
+    WORKER -->|"claim with lease<br/>SKIP LOCKED"| DB
+    ENGINE -->|"state, audit and outbox<br/>in one transaction"| DB[("PostgreSQL<br/>source of truth")]
+    DB -.->|"outbox events, optional"| KAFKA["Kafka"]
+    KAFKA -.->|"task ready events"| WORKER
+```
+
+How the engine handles the hard parts:
+
+| Problem | Approach |
+|---|---|
+| Two workers want the same task | One `UPDATE` with `FOR UPDATE SKIP LOCKED` claims it, so only one succeeds |
+| A worker dies during a task | Its lease expires, and another worker runs the task again |
+| A slow worker reports after losing its task | The result is refused, because the worker and attempt number no longer match |
+| The process dies between saving state and publishing an event | Both are written in one transaction (outbox), and consumers ignore repeated events (inbox) |
+| An email could be sent twice after a crash | A delivery record and the provider's idempotency key stop the second send |
+| AI suggests something unsafe | It passes the same validation as a hand-written workflow, and becomes a draft that a person must publish |
+
+Tasks run **at least once**, not exactly once: a task interrupted by a crash starts again, but only one result is recorded.
+
+More detail: [architecture](docs/architecture.md), [22 design decisions](DECISIONS.md),
+[threat model](docs/threat-model.md).
+
+## Try it in two minutes
+
+1. Open the [live demo](https://orchestrix-demo.onrender.com) and sign in with the account above.
+2. Run **Weather alert with approval**. One task fails twice and is retried, then the run waits for you.
+3. Approve it, and read the timeline of every state change.
+4. Run **Provider outage**, which always fails, then retry it from **Operations**.
+
+The demo is shared, so please do not enter anything private.
+
+![A run waiting for approval, with its tasks and timeline](docs/screenshots/execution-waiting-approval.png)
 
 ## What it does
 
@@ -31,39 +107,13 @@ not visual complexity.
 
 Tools available to workflows (the whole allowlist): `text.transform`, `math.arithmetic`,
 `http.mock` (named fake endpoints only, no URLs), `notify.mock` (simulated, always needs approval), and
-`email.send` (real email, off by default, always needs approval).
-
-## Architecture
-
-Modular monolith (`com.orchestrix.*`): `identity`, `workflow`, `execution`, `schedule`, `tool`, `ai`, `audit`.
-The worker runs in the same process on a timer and can be disabled per node. See
-[docs/architecture.md](docs/architecture.md) and [DECISIONS.md](DECISIONS.md).
-
-```
-React (Vite) ──/api──> Spring Boot API ──> WorkflowService / ExecutionEngine / ProposalService
-                                  │                    │
-                                  │            PostgreSQL (state, audit, outbox)
-                                  │                    ▲
-                                  └── TaskWorker ──────┘ claim → run tool (no tx) → complete
-                                      LeaseRecoveryJob ─ reschedules tasks whose lease expired
-                                      DeadlineJob ────── expires approvals, times out runs
-                                      ScheduleJob ────── starts runs for due cron schedules
-```
-
-## Stack
-
-Java 21, Spring Boot 3.5 (Web, Data JPA, Validation, Security + OAuth2 Resource Server for JWT,
-Actuator), PostgreSQL 16, Flyway, Maven wrapper. React 19 + TypeScript + Vite. GitHub Actions CI.
-Optional Kafka (Spring Kafka, KRaft broker under a compose profile) carries outbox events to workers;
-it is off by default and the PostgreSQL poller works without it. Testcontainers for integration tests.
-No Redis or vector DB (see DECISIONS.md for why).
+`email.send` (real email through Resend, off by default, always needs approval).
 
 ## Run it locally
 
 Prerequisites: Docker Desktop, JDK 21, Node 20+.
 
 ```bash
-cp .env.example .env                 # then set ORCHESTRIX_JWT_SECRET to a long random string
 docker compose up -d db              # PostgreSQL only (256 MB limit)
 
 cd backend
@@ -74,9 +124,9 @@ npm install
 npm run dev                          # -> http://localhost:5173
 ```
 
-The backend reads its settings from environment variables; `.env` is only read by Docker
-Compose. Either export the variables in your shell or rely on the defaults in
-`backend/src/main/resources/application.yml` (which match the compose defaults).
+The defaults work without any setup and are for local use only. The settings are listed in `.env.example`. Docker
+Compose reads them from `.env`, but the backend does not, so export the ones you change in your shell. Anywhere other
+people can reach it, set `ORCHESTRIX_JWT_SECRET` to your own long random string.
 
 Sign in with a demo account (password `orchestrix-demo`): `admin@demo.local` (ADMIN),
 `member@demo.local` (MEMBER), `outsider@demo.local` (ADMIN of a different workspace, for isolation demos).
@@ -84,38 +134,35 @@ Sign in with a demo account (password `orchestrix-demo`): `admin@demo.local` (AD
 Stop: `Ctrl+C` the backend and frontend, then `docker compose stop db`
 (`docker compose down -v` also deletes the data volume).
 
-## Host a live demo
-
-`Dockerfile` and `render.yaml` run the API, worker and UI as one free Render service with a free Neon
-database. Steps: [docs/deployment.md](docs/deployment.md).
-
-## Watch a worker crash
-
-`node scripts/crash-demo.mjs` starts three worker processes, lets you kill one in the middle of a task
-and shows the others finishing its work. Steps, a video and what it proves: [docs/crash-demo.md](docs/crash-demo.md).
-
 ## Tests
 
 ```bash
 cd backend
-./mvnw test                                    # 55 unit tests, no database needed
-./mvnw verify                                  # + 86 integration tests (needs Docker running)
-cd ../frontend && npm run lint && npm run build
-node scripts/smoke-test.mjs                    # end-to-end acceptance check against a running backend
+./mvnw test                                    # unit tests, no database needed
+./mvnw verify                                  # unit + integration tests (needs Docker running)
+cd ../frontend && npm install && npm run lint && npm run build
+cd .. && node scripts/smoke-test.mjs           # end-to-end check against a running backend
 ```
 
-Integration tests start their own PostgreSQL 16 and Kafka containers with Testcontainers, so
-nothing needs to be running except Docker. Without Docker they are skipped, not failed.
-CI runs everything on every push.
+There are over 140 backend tests: 55 unit tests and 86 integration tests on 22 December 2026. Integration tests start
+real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
+late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
+everything on each pull request and on every push to `main`.
 
-### Optional: the Kafka path
+## Optional features
+
+### Kafka
 
 ```bash
 docker compose --profile kafka up -d       # PostgreSQL + a single KRaft broker (~640 MB limit)
 ORCHESTRIX_KAFKA_ENABLED=true ./mvnw spring-boot:run
 ```
 
-### Optional: a real AI model
+The outbox publisher sends committed `outbox_events` rows to the `orchestrix.events` topic
+(keyed by execution id). A consumer claims the task named in each "task READY" event, and an
+`inbox_events` table makes redelivered events a no-op. The poller stays on as a safety net.
+
+### A real AI model
 
 The default AI provider is a deterministic fake, so nothing needs a key. To use Claude for
 proposals, set the key in your shell (not in `.env` or git) and switch the provider:
@@ -130,7 +177,7 @@ Calls are billed to your Anthropic account. Each call is limited per workspace
 estimated cost. The model's reply goes through the same parser and validator as before; it can
 only ever become a proposal that a person reviews.
 
-### Optional: send real email
+### Real email
 
 `email.send` sends through [Resend](https://resend.com). The free plan is enough and needs no domain: its
 test sender delivers only to your own Resend account's address. Create an API key, then:
@@ -147,9 +194,10 @@ export ORCHESTRIX_EMAIL_ALLOWED_RECIPIENTS=you@example.com   # your Resend accou
 ```
 
 If a worker crashes or the answer is lost after the email went out, the retry does not send it again
-(ADR-021). The public demo cannot send email, whatever its settings say.
+(ADR-021). This was tested by killing the process mid-send
+against a local stand-in for Resend, not yet against the real service. The public demo cannot send email, whatever its settings say.
 
-### Optional: metrics and dashboard
+### Metrics and dashboard
 
 `/actuator/prometheus` exports task runs by tool and outcome, task duration, queue depth,
 outbox backlog, lease recoveries, stale results, AI calls/tokens/cost and the AI circuit breaker
@@ -170,7 +218,8 @@ Open http://localhost:3000 and pick the "OrchestriX operations" dashboard.
 (`backend/src/test/resources/eval/proposal-eval-v1.json`). It measures schema validity, task
 selection, parameter correctness, rejection of unsafe or impossible goals, and approval-policy
 compliance, and writes `backend/target/eval/proposal-eval-report.md`. With the fake provider it
-must score 100% in CI. To measure Claude (billed, about 16 calls):
+must score 100% in CI, which checks the pipeline and says nothing about how good a real model is. No real
+model has been measured yet. To measure Claude (billed, about 16 calls):
 
 ```bash
 export ANTHROPIC_API_KEY=...
@@ -180,11 +229,10 @@ ORCHESTRIX_AI_PROVIDER=anthropic ./mvnw verify -Dit.test=ProposalEvalIT -Dtest=n
 For a real model only the safety metric is enforced; the others are reported, so prompt versions
 can be compared.
 
-### How the Kafka path works
+## Host your own demo
 
-The outbox publisher sends committed `outbox_events` rows to the `orchestrix.events` topic
-(keyed by execution id). A consumer claims the task named in each "task READY" event, and an
-`inbox_events` table makes redelivered events a no-op. The poller stays on as a safety net.
+`Dockerfile` and `render.yaml` run the API, worker and UI as one free Render service with a free Neon
+database. Steps: [docs/deployment.md](docs/deployment.md).
 
 ## API
 
@@ -206,6 +254,8 @@ Base path `/api/v1`. Every call except login needs `Authorization: Bearer <token
 | POST | `/executions/{id}/cancel` | requester or OPERATOR+ |
 | POST | `/executions/{id}/retry` | OPERATOR+, FAILED/TIMED_OUT only |
 | POST | `/approvals/{id}/approve` , `/approvals/{id}/reject` | optional comment |
+| POST/GET | `/schedules` | create a cron schedule / list |
+| PATCH/DELETE | `/schedules/{id}` | change, pause or delete |
 | POST/GET | `/workflow-proposals` | AI proposal from a goal / list |
 | GET | `/workflow-proposals/{id}` | |
 | POST | `/workflow-proposals/{id}/accept` , `/reject` | accept creates a DRAFT workflow |
@@ -213,17 +263,22 @@ Base path `/api/v1`. Every call except login needs `Authorization: Bearer <token
 
 Full request/response examples: [docs/api-examples.md](docs/api-examples.md).
 
-## Screenshots
+## More screenshots
 
 | | |
 |---|---|
-| ![Workflow](docs/screenshots/workflow-detail.png) | ![Approval](docs/screenshots/execution-waiting-approval.png) |
-| ![AI proposals](docs/screenshots/ai-proposals.png) | ![Operations](docs/screenshots/operations.png) |
+| ![Schedules](docs/screenshots/schedules.png) | ![AI proposals](docs/screenshots/ai-proposals.png) |
+| ![Workflow](docs/screenshots/workflow-detail.png) | ![Operations](docs/screenshots/operations.png) |
 
-## Limitations
+## Known limitations
 
-This runs locally and is not production-ready. Member management and token revocation
-and member management are not done yet (Phase 2 in progress). The full honest list is
-in [docs/known-limitations.md](docs/known-limitations.md); the threats and the tests for each are in
-[docs/threat-model.md](docs/threat-model.md). Progress is tracked in
-[DAILY_LOG.md](DAILY_LOG.md).
+This is a portfolio project, not a production system. The gaps that matter most:
+
+- **Approvals:** any member of a workspace can approve a waiting task, including the person who started the run.
+- **Repeats after a crash:** lease recovery runs a task again even if its tool is marked unsafe to repeat. Today that affects
+  only `notify.mock`, which sends nothing.
+- **Real services:** `email.send` is the only real integration, and it has not been tested against the real Resend service.
+- **AI:** no proposal quality has been measured with a real model.
+- **Accounts:** there is no sign-up or member management, and a login token cannot be revoked before it expires.
+
+The full list is in [docs/known-limitations.md](docs/known-limitations.md).
