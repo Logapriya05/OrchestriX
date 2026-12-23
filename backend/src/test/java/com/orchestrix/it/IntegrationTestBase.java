@@ -50,7 +50,8 @@ public abstract class IntegrationTestBase {
     void cleanDatabase() {
         jdbc.execute("""
                 TRUNCATE audit_events, outbox_events, inbox_events, approval_requests, task_dependencies, task_executions,
-                         workflow_executions, workflow_proposals, ai_requests, workflow_versions, workflow_definitions
+                         workflow_executions, workflow_proposals, ai_requests, workflow_versions, workflow_definitions,
+                         worker_nodes
                 RESTART IDENTITY CASCADE""");
         jdbc.update("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (1, 2, 'MEMBER') ON CONFLICT DO NOTHING");
     }

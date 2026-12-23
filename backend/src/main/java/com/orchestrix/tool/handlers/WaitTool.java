@@ -2,10 +2,13 @@ package com.orchestrix.tool.handlers;
 
 import com.orchestrix.identity.domain.WorkspaceRole;
 import com.orchestrix.tool.ParamRules;
+import com.orchestrix.tool.ToolAudit;
 import com.orchestrix.tool.ToolContext;
 import com.orchestrix.tool.ToolDefinition;
 import com.orchestrix.tool.ToolException;
 import com.orchestrix.tool.ToolHandler;
+import com.orchestrix.tool.ToolOutput;
+import com.orchestrix.tool.ToolOutput.Type;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -27,10 +30,11 @@ public class WaitTool implements ToolHandler {
     private static final ToolDefinition DEFINITION = new ToolDefinition(
             "demo.wait", 1, "Wait a few seconds, then return the given text (crash demo only).",
             WorkspaceRole.MEMBER, false, Duration.ofSeconds(MAX_SECONDS + 1), true, 0,
-            Map.of("result", "The given text"),
+            ToolOutput.result(Type.TEXT_OR_NUMBER, "The given text"),
             TextTransformTool.orderedMap("seconds", "Whole seconds to wait, 1 to " + MAX_SECONDS,
                     "text", "Text to return (max 200 chars); omit when using inputFrom",
-                    "inputFrom", "Optional: id of a dependency whose 'result' is returned"));
+                    "inputFrom", "Optional: id of a dependency whose 'result' is returned"),
+            Map.of(), ToolAudit.ofParams("seconds"));
 
     @Override
     public ToolDefinition definition() {

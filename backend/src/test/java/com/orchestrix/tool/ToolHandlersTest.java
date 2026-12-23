@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 class ToolHandlersTest {
 
     private static ToolContext ctx(Map<String, Object> params, int attempt, Map<String, Map<String, Object>> upstream) {
-        return new ToolContext(1L, "1:t", attempt, params, upstream);
+        return new ToolContext(1L, "1:t", attempt, params, upstream, Map.of());
     }
 
     @Test

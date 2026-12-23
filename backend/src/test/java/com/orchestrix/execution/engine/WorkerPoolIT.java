@@ -11,9 +11,11 @@ import com.orchestrix.execution.ExecutionDtos.TimelineEntry;
 import com.orchestrix.execution.ExecutionService;
 import com.orchestrix.identity.domain.WorkspaceRole;
 import com.orchestrix.it.IntegrationTestBase;
+import com.orchestrix.tool.ToolAudit;
 import com.orchestrix.tool.ToolContext;
 import com.orchestrix.tool.ToolDefinition;
 import com.orchestrix.tool.ToolHandler;
+import com.orchestrix.tool.ToolOutput;
 import com.orchestrix.workflow.WorkflowService;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -54,7 +56,7 @@ class WorkerPoolIT extends IntegrationTestBase {
         @Override
         public ToolDefinition definition() {
             return new ToolDefinition("test.sleep", 1, "Sleeps", WorkspaceRole.MEMBER, false, Duration.ofSeconds(10), true, 0,
-                    Map.of("result", "Done"), Map.of("ms", "how long"));
+                    ToolOutput.result(ToolOutput.Type.TEXT, "Done"), Map.of("ms", "how long"), Map.of(), ToolAudit.NONE);
         }
 
         @Override

@@ -5,9 +5,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orchestrix.common.config.OrchestrixProperties;
 import com.orchestrix.common.limits.WorkspaceRateLimits;
 import com.orchestrix.common.observability.OrchestrixMetrics;
+import com.orchestrix.common.observability.RunTracing;
 import com.orchestrix.identity.WorkspaceAccessService;
 import com.orchestrix.identity.domain.WorkspaceRole;
 import com.orchestrix.tool.ToolContext;
+import com.orchestrix.tool.ToolCredentials;
 import com.orchestrix.tool.ToolDefinition;
 import com.orchestrix.tool.ToolException;
 import com.orchestrix.tool.ToolHandler;
@@ -64,10 +66,15 @@ public class TaskWorker {
     private final AtomicReference<Instant> lastPollAt = new AtomicReference<>();
     private final OrchestrixMetrics metrics;
     private final WorkspaceRateLimits rateLimits;
+    private final ToolCredentials credentials;
+    private final RunTracing tracing;
 
     public TaskWorker(TaskClaimer claimer, ExecutionEngine engine, ToolRegistry tools, WorkspaceAccessService access,
                       ConcurrencyRetry retry, ObjectMapper mapper, Clock clock, OrchestrixProperties properties,
-                      OrchestrixMetrics metrics, WorkspaceRateLimits rateLimits) {
+                      OrchestrixMetrics metrics, WorkspaceRateLimits rateLimits, ToolCredentials credentials,
+                      RunTracing tracing) {
+        this.credentials = credentials;
+        this.tracing = tracing;
         this.rateLimits = rateLimits;
         this.claimer = claimer;
         this.engine = engine;
@@ -114,16 +121,25 @@ public class TaskWorker {
         MDC.put("attempt", String.valueOf(task.attempt()));
         MDC.put("worker", task.workerId());
         try {
-            runAndReport(task, path);
+            // The run's own trace, so a request and the tasks it caused show up together.
+            tracing.inSpan(task.traceParent(), "task " + task.taskType(), span -> {
+                span.tag("orchestrix.execution_id", task.executionId());
+                span.tag("orchestrix.task_key", task.taskKey());
+                span.tag("orchestrix.attempt", task.attempt());
+                span.tag("orchestrix.worker", task.workerId());
+                span.tag("orchestrix.outcome", runAndReport(task, path));
+            });
         } finally {
             List.of("executionId", "taskId", "taskKey", "attempt", "worker").forEach(MDC::remove);
         }
     }
 
-    private void runAndReport(ClaimedTask task, String path) {
+    /** Returns SUCCESS or the failure category. */
+    private String runAndReport(ClaimedTask task, String path) {
         long started = System.nanoTime();
         TaskOutcome outcome = execute(task);
-        metrics.taskExecuted(task.taskType(), outcome instanceof TaskOutcome.Failure f ? f.category() : "SUCCESS", path,
+        String category = outcome instanceof TaskOutcome.Failure f ? f.category() : "SUCCESS";
+        metrics.taskExecuted(task.taskType(), category, path,
                 Duration.ofNanos(System.nanoTime() - started));
         if (outcome instanceof TaskOutcome.Failure failure) {
             log.info("Attempt failed: {} ({})", failure.category(), failure.retryable() ? "can be retried" : "final");
@@ -133,6 +149,7 @@ public class TaskWorker {
             metrics.staleResultDiscarded();
         }
         processed.incrementAndGet();
+        return category;
     }
 
     /** Drains up to maxTasks claimable tasks sequentially. */
@@ -166,8 +183,8 @@ public class TaskWorker {
                     + definition.rateLimitPerMinute() + " times per minute", Duration.ofMillis(waitMs));
         }
         ToolContext context = new ToolContext(task.taskId(), task.executionId() + ":" + task.taskKey(),
-                task.attempt(), task.params(), task.upstreamOutputs());
-        Future<Map<String, Object>> future = handlerExecutor.submit(() -> handler.execute(context));
+                task.attempt(), task.params(), task.upstreamOutputs(), credentials.of(definition.name()));
+        Future<Map<String, Object>> future = handlerExecutor.submit(tracing.wrap(() -> handler.execute(context)));
         try {
             Map<String, Object> output = awaitWithHeartbeat(future, definition.timeout(), task);
             if (output == null) {
@@ -175,14 +192,16 @@ public class TaskWorker {
                 // Another worker owns the task now; completeTask will discard this outcome as stale.
                 return new TaskOutcome.Failure(true, "LEASE_LOST", "Lease was taken over while the tool was running");
             }
-            if (!output.containsKey("result") || !definition.outputs().keySet().containsAll(output.keySet())) {
-                return new TaskOutcome.Failure(false, "INVALID_OUTPUT", "Tool output does not match its declared outputs");
+            List<String> outputErrors = definition.outputErrors(output);
+            if (!outputErrors.isEmpty()) {
+                return new TaskOutcome.Failure(false, "INVALID_OUTPUT", "Tool output: " + String.join("; ", outputErrors));
             }
             byte[] json = mapper.writeValueAsBytes(output);
             if (json.length > MAX_OUTPUT_BYTES) {
                 return new TaskOutcome.Failure(false, "OUTPUT_TOO_LARGE", "Tool output exceeds " + MAX_OUTPUT_BYTES + " bytes");
             }
-            return new TaskOutcome.Success(new String(json, java.nio.charset.StandardCharsets.UTF_8));
+            return new TaskOutcome.Success(new String(json, java.nio.charset.StandardCharsets.UTF_8),
+                    definition.auditOfResult(output));
         } catch (TimeoutException e) {
             future.cancel(true);
             // Ambiguous: the tool may or may not have had its effect. Retrying is only safe for idempotent tools.

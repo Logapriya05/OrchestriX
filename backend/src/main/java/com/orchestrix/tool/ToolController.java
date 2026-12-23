@@ -20,7 +20,7 @@ public class ToolController {
 
     public record ToolDto(String name, int version, String description, String requiredRole,
                           boolean requiresApproval, long timeoutMs, boolean idempotent, int rateLimitPerMinute,
-                          Map<String, String> outputs, Map<String, String> parameters) {
+                          Map<String, ToolOutput> outputs, Map<String, String> parameters) {
     }
 
     @GetMapping

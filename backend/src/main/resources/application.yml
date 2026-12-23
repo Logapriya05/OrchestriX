@@ -24,9 +24,10 @@ spring:
   task:
     scheduling:
       pool:
-        # One thread per @Scheduled job (poll, lease recovery, deadlines, cron schedules, outbox, retention). Spring's default is a
+        # One thread per @Scheduled job (poll, lease recovery, deadlines, cron schedules, outbox, retention,
+        # worker heartbeat, Kafka lag). Spring's default is a
         # single shared thread, so a worker busy with a queue of tasks could not recover expired leases.
-        size: 6
+        size: 8
   mvc:
     problemdetails:
       enabled: true
@@ -63,6 +64,10 @@ management:
   metrics:
     tags:
       application: orchestrix
+  observations:
+    enable:
+      # Otherwise every poll, twice a second, would start its own trace.
+      tasks.scheduled.execution: false
   tracing:
     # Every request gets a trace id (shown in log lines). Spans are exported only when an OTLP
     # endpoint is configured, e.g. MANAGEMENT_OTLP_TRACING_ENDPOINT=http://localhost:4318/v1/traces
@@ -97,6 +102,10 @@ orchestrix:
   tools:
     # demo.wait takes a few seconds on purpose. Only scripts/crash-demo.mjs needs it.
     wait-enabled: ${ORCHESTRIX_WAIT_TOOL_ENABLED:false}
+    # Secrets by tool. A tool receives only its own entry, and only what it declares (ToolCredentials).
+    credentials:
+      "[email.send]":
+        api-key: ${RESEND_API_KEY:}
   retry:
     base-delay-ms: ${ORCHESTRIX_RETRY_BASE_MS:1000}
     max-delay-ms: ${ORCHESTRIX_RETRY_MAX_MS:30000}
@@ -130,7 +139,6 @@ orchestrix:
   email:
     # Off by default: the email.send step does not exist until this is on. Never available in the demo profile.
     enabled: ${ORCHESTRIX_EMAIL_ENABLED:false}
-    api-key: ${RESEND_API_KEY:}
     # Resend's shared test sender. It only delivers to the address of your own Resend account.
     from: ${ORCHESTRIX_EMAIL_FROM:OrchestriX <onboarding@resend.dev>}
     # Comma-separated. Workflows can send to these addresses and to nobody else.
@@ -143,4 +151,5 @@ orchestrix:
     enabled: ${ORCHESTRIX_KAFKA_ENABLED:false}
     topic: ${ORCHESTRIX_KAFKA_TOPIC:orchestrix.events}
     partitions: 3
+    lag-interval-ms: 15000
     publish-interval-ms: ${ORCHESTRIX_OUTBOX_PUBLISH_MS:200}

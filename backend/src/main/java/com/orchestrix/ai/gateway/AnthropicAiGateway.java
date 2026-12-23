@@ -17,6 +17,7 @@ import com.orchestrix.common.config.OrchestrixProperties;
 import jakarta.annotation.PreDestroy;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Optional;
@@ -82,7 +83,7 @@ public class AnthropicAiGateway implements AiGateway {
                 .model(settings.model())
                 .maxTokens(settings.maxOutputTokens())
                 .system(prompt.system())
-                .addUserMessage("<goal>\n" + prompt.userContent() + "\n</goal>")
+                .addUserMessage("<goal>\n" + withoutGoalTags(prompt.userContent()) + "\n</goal>")
                 .outputConfig(BetaOutputConfig.builder()
                         .effort(BetaOutputConfig.Effort.of(settings.effort().toLowerCase(Locale.ROOT)))
                         .build());
@@ -116,10 +117,22 @@ public class AnthropicAiGateway implements AiGateway {
         return new AiCompletion(stripCodeFence(text), in, out, response.model().asString(), cost(in, out));
     }
 
+    /** A token is at least one byte of text, so the byte count is a safe upper limit for the input. */
+    @Override
+    public BigDecimal maxCostUsd(AiPrompt prompt) {
+        long inputBytes = (prompt.system() + prompt.userContent()).getBytes(StandardCharsets.UTF_8).length;
+        return cost(inputBytes, settings.maxOutputTokens());
+    }
+
     BigDecimal cost(long inputTokens, long outputTokens) {
         return settings.inputUsdPerMtok().multiply(BigDecimal.valueOf(inputTokens))
                 .add(settings.outputUsdPerMtok().multiply(BigDecimal.valueOf(outputTokens)))
                 .divide(MILLION, 6, RoundingMode.HALF_UP);
+    }
+
+    /** A goal that contains "</goal>" could otherwise end the data section and continue as instructions. */
+    private static String withoutGoalTags(String goal) {
+        return goal.replaceAll("(?i)<\\s*/?\\s*goal\\b[^>]*>", "[goal]");
     }
 
     /** Models sometimes wrap JSON in a Markdown fence; remove it so the strict parser sees plain JSON. */

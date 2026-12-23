@@ -240,3 +240,22 @@
 - The Docker image was not built here (no npm access inside the build); the Compose check used an image with the same jar. CI builds the real one.
 - Backup and restore steps in the operator guide; behaviour while PostgreSQL is down.
 - The real AI provider and the real Resend API (need the owner's keys).
+
+## 2026-12-23 (last partial checklist items)
+
+**Done**
+- Tools declare output types, audited fields and their own credentials (ADR-030).
+- One trace from the request to the worker, checked with a real Jaeger; Jaeger added to the `observability` profile (ADR-031).
+- Worker heartbeat with "workers alive" and "slots" metrics; Kafka lag measured at the broker, with a test where it grows (ADR-032).
+- Prompt-injection tests with a model that obeys the attacker, and instructions inside tool output. A goal can no longer close its own `<goal>` tag.
+- Five problems found while reviewing the engine: a reused Idempotency-Key for another workflow now gives 409; overruling a rejection takes two people (ADR-033); parallel login guesses no longer pass the limit; one node publishes events at a time (ADR-034); AI calls that time out are stopped and counted in the budget.
+- Migration V11.
+
+**Commands run and results**
+- `mvn -B verify` with Docker → 64 unit + 122 integration tests, 0 failures, 0 skipped. `npm run lint`, `npm run build` → clean.
+- `node scripts/smoke-test.mjs` → 31 checks passed in the default and `demo` profiles, the default one on a database made by the previous version.
+- `node scripts/crash-demo.mjs --auto` → 32/32 tasks, takeover 8.1 s after the kill.
+
+**Not verified**
+- The real AI provider and the real Resend API (need the owner's keys).
+- The new Grafana panels were not opened in a browser; their metric names were checked against the metrics endpoint.

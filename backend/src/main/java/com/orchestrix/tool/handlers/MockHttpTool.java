@@ -2,10 +2,13 @@ package com.orchestrix.tool.handlers;
 
 import com.orchestrix.identity.domain.WorkspaceRole;
 import com.orchestrix.tool.ParamRules;
+import com.orchestrix.tool.ToolAudit;
 import com.orchestrix.tool.ToolContext;
 import com.orchestrix.tool.ToolDefinition;
 import com.orchestrix.tool.ToolException;
 import com.orchestrix.tool.ToolHandler;
+import com.orchestrix.tool.ToolOutput;
+import com.orchestrix.tool.ToolOutput.Type;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -28,11 +31,13 @@ public class MockHttpTool implements ToolHandler {
     private static final ToolDefinition DEFINITION = new ToolDefinition(
             "http.mock", 1, "Call a simulated external API by endpoint name (no real network access).",
             WorkspaceRole.MEMBER, false, Duration.ofSeconds(3), true, 0,
-            TextTransformTool.orderedMap("result", "The endpoint's answer", "temperatureC", "For weather: degrees Celsius"),
+            Map.of("result", ToolOutput.required(Type.TEXT, "The endpoint's answer"),
+                    "temperatureC", ToolOutput.optional(Type.NUMBER, "For weather: degrees Celsius")),
             TextTransformTool.orderedMap("endpoint", "One of weather, exchange-rate, flaky, unavailable",
                     "city", "For weather: city name (letters and spaces, max 50)",
                     "from", "For exchange-rate: currency code (USD, INR, EUR, GBP, JPY)",
-                    "to", "For exchange-rate: currency code (USD, INR, EUR, GBP, JPY)"));
+                    "to", "For exchange-rate: currency code (USD, INR, EUR, GBP, JPY)"),
+            Map.of(), ToolAudit.ofParams("endpoint"));
 
     @Override
     public ToolDefinition definition() {

@@ -16,6 +16,8 @@ import com.orchestrix.execution.engine.LeaseRecoveryJob;
 import com.orchestrix.execution.engine.TaskClaimer;
 import com.orchestrix.execution.engine.TaskOutcome;
 import com.orchestrix.execution.engine.TaskWorker;
+import com.orchestrix.identity.WorkspaceContext;
+import com.orchestrix.identity.domain.WorkspaceRole;
 import com.orchestrix.workflow.WorkflowService;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -278,6 +280,47 @@ class ExecutionEngineIT extends IntegrationTestBase {
     }
 
     @Test
+    void oneOtherPersonCannotOverruleARejectionAlone() throws Exception {
+        WorkspaceContext operator = new WorkspaceContext(1L, 3L, WorkspaceRole.OPERATOR);
+        WorkspaceContext memberAsOperator = new WorkspaceContext(1L, 2L, WorkspaceRole.OPERATOR);
+        long wf = publish("overrule", "[{\"id\":\"send\",\"type\":\"notify.mock\",\"params\":{\"channel\":\"EMAIL\",\"message\":\"hi\"}}]");
+        long ex = run(wf);
+        executions.decide(MEMBER, load(ex).approvals().get(0).id(), false, "not now");
+        executions.retry(operator, ex);
+        long secondApproval = load(ex).approvals().get(1).id();
+
+        assertThatThrownBy(() -> executions.decide(operator, secondApproval, true, null))
+                .isInstanceOf(ApiException.class).hasMessageContaining("after it was rejected");
+        executions.decide(MEMBER, secondApproval, true, "fine now");
+
+        // Whoever rejected a run may change their own mind.
+        long another = run(wf);
+        executions.decide(MEMBER, load(another).approvals().get(0).id(), false, null);
+        executions.retry(memberAsOperator, another);
+        executions.decide(memberAsOperator, load(another).approvals().get(1).id(), true, null);
+        assertThat(worker.drain(5)).isEqualTo(2);
+    }
+
+    @Test
+    void theAuditTrailHoldsWhatEachToolDeclaresAndNothingElse() throws Exception {
+        long ex = run(publish("audit", "[{\"id\":\"send\",\"type\":\"notify.mock\",\"params\":{\"channel\":\"SLACK\",\"message\":\"private text\"}}]"));
+        executions.decide(MEMBER, load(ex).approvals().get(0).id(), true, null);
+        worker.drain(5);
+
+        String select = "SELECT metadata::text FROM audit_events WHERE execution_id = ? AND action = ?";
+        JsonNode started = mapper.readTree(jdbc.queryForObject(select, String.class, ex, "TASK_STARTED"));
+        assertThat(started.path("tool").asText()).isEqualTo("notify.mock");
+        assertThat(started.path("toolVersion").asInt()).isEqualTo(1);
+        assertThat(started.path("param.channel").asText()).isEqualTo("SLACK");
+        assertThat(mapper.readTree(jdbc.queryForObject(select, String.class, ex, "TASK_SUCCEEDED"))
+                .path("output.idempotencyKey").asText()).isEqualTo(ex + ":send");
+        assertThat(jdbc.queryForObject("SELECT string_agg(metadata::text, ' ') FROM audit_events", String.class))
+                .doesNotContain("private text");
+        assertThat(jdbc.queryForObject("SELECT string_agg(payload::text, ' ') FROM outbox_events", String.class))
+                .doesNotContain("param.channel");
+    }
+
+    @Test
     void cancelStopsSchedulingButLetsTheRunningTaskFinish() throws Exception {
         long ex = run(publish("cancel", """
                 [{"id":"first","type":"text.transform","params":{"operation":"TRIM","text":" a "}},
@@ -347,6 +390,10 @@ class ExecutionEngineIT extends IntegrationTestBase {
         assertThat(first.created()).isTrue();
         assertThat(second.created()).isFalse();
         assertThat(second.executionId()).isEqualTo(first.executionId());
+
+        long other = publish("other", "[{\"id\":\"a\",\"type\":\"text.transform\",\"params\":{\"operation\":\"TRIM\",\"text\":\"x\"}}]");
+        assertThatThrownBy(() -> executions.start(ADMIN, other, "order-42"))
+                .isInstanceOf(ApiException.class).hasMessageContaining("another workflow");
     }
 
     @Test

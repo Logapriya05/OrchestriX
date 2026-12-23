@@ -2,10 +2,13 @@ package com.orchestrix.tool.email;
 
 import com.orchestrix.identity.domain.WorkspaceRole;
 import com.orchestrix.tool.ParamRules;
+import com.orchestrix.tool.ToolAudit;
 import com.orchestrix.tool.ToolContext;
 import com.orchestrix.tool.ToolDefinition;
 import com.orchestrix.tool.ToolException;
 import com.orchestrix.tool.ToolHandler;
+import com.orchestrix.tool.ToolOutput;
+import com.orchestrix.tool.ToolOutput.Type;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -25,6 +28,7 @@ import org.springframework.stereotype.Component;
 @EmailEnabled
 public class EmailSendTool implements ToolHandler {
 
+    static final String API_KEY = "api-key";
     static final int MAX_SUBJECT = 150;
     static final int MAX_MESSAGE = 5000;
 
@@ -46,8 +50,11 @@ public class EmailSendTool implements ToolHandler {
                 "Send a real email. Always requires human approval.", WorkspaceRole.MEMBER, true,
                 // Longer than the HTTP timeout, far shorter than the worker's lease.
                 ResendClient.REQUEST_TIMEOUT.plus(Duration.ofSeconds(4)), true, 20,
-                Map.of("result", "Who it was sent to", "alreadySent", "True if an earlier attempt sent it",
-                        "providerMessageId", "The provider's id for the email"), parameters);
+                Map.of("result", ToolOutput.required(Type.TEXT, "Who it was sent to"),
+                        "alreadySent", ToolOutput.required(Type.BOOLEAN, "True if an earlier attempt sent it"),
+                        "providerMessageId", ToolOutput.optional(Type.TEXT, "The provider's id for the email")),
+                parameters, Map.of(API_KEY, "RESEND_API_KEY"),
+                ToolAudit.ofParams("to").andOutputs("providerMessageId", "alreadySent"));
     }
 
     @Override
@@ -84,15 +91,15 @@ public class EmailSendTool implements ToolHandler {
             case EmailDeliveryLedger.Reservation.AlreadySent sent -> output(to, sent.providerMessageId(), true);
             case EmailDeliveryLedger.Reservation.Unknown unknown -> throw deliveryUnknown();
             case EmailDeliveryLedger.Reservation.Send send ->
-                    send(task, send, to, (String) context.params().get("subject"), message);
+                    send(context.credentials().get(API_KEY), task, send, to, (String) context.params().get("subject"), message);
         };
     }
 
-    private Map<String, Object> send(long task, EmailDeliveryLedger.Reservation.Send reservation, String to,
+    private Map<String, Object> send(String apiKey, long task, EmailDeliveryLedger.Reservation.Send reservation, String to,
                                      String subject, String message) throws ToolException {
         ResendClient.Result result;
         try {
-            result = resend.send(reservation.providerKey(), to, subject, message);
+            result = resend.send(apiKey, reservation.providerKey(), to, subject, message);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw ToolException.retryable("INTERRUPTED", "Interrupted while sending");

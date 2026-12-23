@@ -65,7 +65,8 @@ An invalid workflow (cycle + a URL where an endpoint name is required):
 ```bash
 curl -s "${H[@]}" -X POST $API/workflows/6/executions -H 'Idempotency-Key: docs-1'
 ```
-`201` the first time, `200` with the same execution for a repeated key. A moment later,
+`201` the first time, `200` with the same execution for a repeated key, `409` if the key was used for
+another workflow. A moment later,
 `GET /executions/3`:
 ```json
 { "id": 3, "workflowId": 6, "workflowName": "docs example", "versionNumber": 1, "status": "COMPLETED",

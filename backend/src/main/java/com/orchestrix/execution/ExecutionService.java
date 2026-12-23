@@ -81,7 +81,7 @@ public class ExecutionService {
             // Two requests with the same key raced; the unique constraint let exactly one win.
             if (idempotencyKey != null) {
                 return executions.findByWorkspaceIdAndIdempotencyKey(ctx.workspaceId(), idempotencyKey)
-                        .map(existing -> new ExecutionEngine.StartResult(existing.getId(), false))
+                        .map(existing -> ExecutionEngine.repeated(existing, workflowId))
                         .orElseThrow(() -> e);
             }
             throw e;

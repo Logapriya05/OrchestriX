@@ -107,5 +107,16 @@ services:
     mem_limit: 256m
     restart: unless-stopped
 
+  jaeger:
+    profiles: ["observability"]
+    image: jaegertracing/all-in-one:1.76.0   # keeps traces in memory only
+    container_name: orchestrix-jaeger
+    command: ["--memory.max-traces=5000"]
+    ports:
+      - "4318:4318"     # the backend sends spans here (OTLP over HTTP)
+      - "16686:16686"   # web page
+    mem_limit: 256m
+    restart: unless-stopped
+
 volumes:
   orchestrix-db-data:

@@ -6,6 +6,7 @@ import com.orchestrix.audit.Actor;
 import com.orchestrix.audit.EventRecorder;
 import com.orchestrix.common.api.ApiException;
 import com.orchestrix.common.config.OrchestrixProperties;
+import com.orchestrix.common.observability.RunTracing;
 import com.orchestrix.execution.domain.ApprovalRequest;
 import com.orchestrix.execution.domain.ApprovalRequestRepository;
 import com.orchestrix.execution.domain.ExecutionStatus;
@@ -80,12 +81,14 @@ public class ExecutionEngine {
     private final ObjectMapper mapper;
     private final Clock clock;
     private final OrchestrixProperties.Limits limits;
+    private final RunTracing tracing;
 
     public ExecutionEngine(WorkflowExecutionRepository executions, TaskExecutionRepository tasks,
                            ApprovalRequestRepository approvals, WorkflowDefinitionRepository workflows,
                            WorkflowVersionRepository versions, WorkflowSpecParser parser, WorkflowValidator validator,
                            ToolRegistry tools, RetryPolicy retryPolicy, EventRecorder events, ObjectMapper mapper, Clock clock,
-                           OrchestrixProperties properties) {
+                           OrchestrixProperties properties, RunTracing tracing) {
+        this.tracing = tracing;
         this.executions = executions;
         this.tasks = tasks;
         this.approvals = approvals;
@@ -113,10 +116,18 @@ public class ExecutionEngine {
         if (idempotencyKey != null) {
             var existing = executions.findByWorkspaceIdAndIdempotencyKey(ctx.workspaceId(), idempotencyKey);
             if (existing.isPresent()) {
-                return new StartResult(existing.get().getId(), false);
+                return repeated(existing.get(), workflowId);
             }
         }
         return new StartResult(create(ctx, workflowId, idempotencyKey, null, null), true);
+    }
+
+    /** The run a repeated request gets back. A key reused for another workflow is a client bug, so say so. */
+    public static StartResult repeated(WorkflowExecution existing, Long workflowId) {
+        if (!existing.getWorkflowId().equals(workflowId)) {
+            throw ApiException.conflict("This Idempotency-Key was already used to run another workflow");
+        }
+        return new StartResult(existing.getId(), false);
     }
 
     /**
@@ -144,7 +155,7 @@ public class ExecutionEngine {
         Instant now = clock.instant();
         WorkflowExecution execution = executions.save(new WorkflowExecution(
                 ctx.workspaceId(), workflow.getId(), version.getId(), ctx.userId(), idempotencyKey, now,
-                now.plus(limits.executionTimeout()), scheduleId, scheduledFor));
+                now.plus(limits.executionTimeout()), scheduleId, scheduledFor, tracing.currentTraceParent()));
         Map<String, TaskExecution> byKey = new LinkedHashMap<>();
         for (TaskSpec taskSpec : spec.tasksOrEmpty()) {
             TaskExecution task = new TaskExecution(execution.getId(), taskSpec.id(), taskSpec.type(),
@@ -201,7 +212,7 @@ public class ExecutionEngine {
         switch (outcome) {
             case TaskOutcome.Success success -> {
                 task.succeed(success.outputJson(), now);
-                recordTask(execution, task, actor, "TASK_SUCCEEDED", Map.of("attempt", claim.attempt()));
+                recordTask(execution, task, actor, "TASK_SUCCEEDED", Map.of("attempt", claim.attempt()), success.audit());
                 if (schedulable) {
                     advance(execution, loadTasks(execution), actor);
                 }
@@ -315,7 +326,8 @@ public class ExecutionEngine {
     /**
      * Any member of the workspace may decide, except that nobody may approve a run they started
      * themselves: the gate exists to get a second person's agreement. Rejecting your own request is
-     * allowed, because it only stops work that you could also cancel.
+     * allowed, because it only stops work that you could also cancel. For the same reason, whoever
+     * retried a run that somebody else had rejected needs another person to approve it.
      */
     @Transactional
     public void decideApproval(WorkspaceContext ctx, Long approvalId, boolean approved, String comment) {
@@ -333,6 +345,9 @@ public class ExecutionEngine {
         }
         if (approved && approval.getRequestedBy().equals(ctx.userId())) {
             throw ApiException.forbidden("You started this run, so another member has to approve it");
+        }
+        if (approved && ctx.userId().equals(execution.getRejectionOverruledBy())) {
+            throw ApiException.forbidden("You retried this run after it was rejected, so another member has to approve it");
         }
         TaskExecution task = tasks.findById(approval.getTaskExecutionId()).orElseThrow();
         Actor actor = Actor.user(ctx.userId());
@@ -410,6 +425,9 @@ public class ExecutionEngine {
                 reset++;
             }
         }
+        boolean overrules = approvals.findByExecutionIdAndStatus(executionId, ApprovalRequest.Status.REJECTED).stream()
+                .anyMatch(rejection -> !ctx.userId().equals(rejection.getDecidedBy()));
+        execution.setRejectionOverruledBy(overrules ? ctx.userId() : null);
         execution.extendDeadline(now.plus(limits.executionTimeout()));
         execution.transitionTo(ExecutionStatus.RUNNING, now);
         events.record(execution.getWorkspaceId(), actor, "EXECUTION_RETRIED", "EXECUTION", execution.getId(),
@@ -518,11 +536,17 @@ public class ExecutionEngine {
 
     private void recordTask(WorkflowExecution execution, TaskExecution task, Actor actor, String action,
                             Map<String, ?> extra) {
+        recordTask(execution, task, actor, action, extra, Map.of());
+    }
+
+    private void recordTask(WorkflowExecution execution, TaskExecution task, Actor actor, String action,
+                            Map<String, ?> extra, Map<String, ?> auditOnly) {
         Map<String, Object> meta = new LinkedHashMap<>();
         meta.put("taskKey", task.getTaskKey());
         meta.put("status", task.getStatus().name());
         meta.putAll(extra);
-        events.record(execution.getWorkspaceId(), actor, action, "TASK", task.getId(), execution.getId(), meta);
+        events.record(execution.getWorkspaceId(), actor, action, "TASK", task.getId(), execution.getId(), meta,
+                auditOnly);
     }
 
     private String toJson(Object value) {

@@ -2,8 +2,10 @@ package com.orchestrix.events;
 
 import com.orchestrix.common.config.OrchestrixProperties;
 import com.orchestrix.common.observability.OrchestrixMetrics;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.InvalidRecordException;
 import org.apache.kafka.common.errors.RecordTooLargeException;
 import org.apache.kafka.common.errors.SerializationException;
@@ -23,8 +25,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * Guarantees: at-least-once. If the app dies after Kafka acknowledged a message but before
  * published_at commits, the row is sent again on restart. Consumers deduplicate by eventId
- * (inbox_events). FOR UPDATE SKIP LOCKED lets several app instances run this job without
- * sending the same row concurrently. On a send failure the batch stops, so later events of the
+ * (inbox_events). Only one app instance publishes at a time: two of them would work on
+ * neighbouring batches and could send a later event of a run first. On a send failure the batch stops, so later events of the
  * same execution are not published ahead of an earlier one. The exception is an event Kafka can never
  * accept: it is marked failed and skipped, because waiting for it would block every other event.
  */
@@ -34,6 +36,8 @@ public class OutboxPublisher {
 
     private static final Logger log = LoggerFactory.getLogger(OutboxPublisher.class);
     private static final int BATCH = 100;
+    /** Any number that no other advisory lock in this database uses. */
+    private static final long PUBLISHER_LOCK = 7_061_001L;
     /** Raise this when a field that consumers read changes its name or meaning. */
     static final int EVENT_SCHEMA_VERSION = 1;
 
@@ -52,7 +56,7 @@ public class OutboxPublisher {
         this.transactions = new TransactionTemplate(transactionManager);
     }
 
-    record Row(long id, String key, String message) {
+    record Row(long id, String key, String message, String traceParent) {
     }
 
     @Scheduled(fixedDelayString = "${orchestrix.kafka.publish-interval-ms}")
@@ -71,21 +75,27 @@ public class OutboxPublisher {
     }
 
     private int publishLocked() {
+        // Held until this transaction ends, also when the process dies.
+        if (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT pg_try_advisory_xact_lock(?)", Boolean.class, PUBLISHER_LOCK))) {
+            return 0;
+        }
         List<Row> rows = jdbc.query("""
                 SELECT id,
                        COALESCE(payload->>'executionId', aggregate_id::text) AS msg_key,
                        (payload || jsonb_build_object('eventId', id, 'schemaVersion', %d, 'eventType', event_type,
-                                                      'aggregateType', aggregate_type))::text AS message
+                                                      'aggregateType', aggregate_type))::text AS message,
+                       trace_parent
                 FROM outbox_events
                 WHERE published_at IS NULL AND failed_at IS NULL
                 ORDER BY id
                 LIMIT ?
-                FOR UPDATE SKIP LOCKED""".formatted(EVENT_SCHEMA_VERSION),
-                (rs, i) -> new Row(rs.getLong("id"), rs.getString("msg_key"), rs.getString("message")), BATCH);
+                FOR UPDATE""".formatted(EVENT_SCHEMA_VERSION),
+                (rs, i) -> new Row(rs.getLong("id"), rs.getString("msg_key"), rs.getString("message"),
+                        rs.getString("trace_parent")), BATCH);
         int sent = 0;
         for (Row row : rows) {
             try {
-                kafka.send(topic, row.key(), row.message()).get(5, TimeUnit.SECONDS); // wait for the broker ack
+                kafka.send(toRecord(row)).get(5, TimeUnit.SECONDS); // wait for the broker ack
             } catch (Exception e) {
                 if (e instanceof InterruptedException) {
                     Thread.currentThread().interrupt();
@@ -106,6 +116,14 @@ public class OutboxPublisher {
             sent++;
         }
         return sent;
+    }
+
+    private ProducerRecord<String, String> toRecord(Row row) {
+        ProducerRecord<String, String> record = new ProducerRecord<>(topic, row.key(), row.message());
+        if (row.traceParent() != null) {
+            record.headers().add("traceparent", row.traceParent().getBytes(StandardCharsets.US_ASCII));
+        }
+        return record;
     }
 
     /**

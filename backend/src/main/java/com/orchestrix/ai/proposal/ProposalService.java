@@ -117,10 +117,11 @@ public class ProposalService {
             // Provider has been failing: fail fast instead of making every user wait for the timeout.
             errorCategory = "CIRCUIT_OPEN";
         } else {
+            Future<AiCompletion> future = executor.submit(() -> gateway.complete(prompt));
             try {
-                Future<AiCompletion> future = executor.submit(() -> gateway.complete(prompt));
                 completion = future.get(timeoutMs, TimeUnit.MILLISECONDS);
             } catch (TimeoutException e) {
+                future.cancel(true); // nobody will read the answer
                 errorCategory = "TIMEOUT";
             } catch (ExecutionException e) {
                 errorCategory = e.getCause() instanceof AiProviderException ape ? ape.getCategory().name() : "PROVIDER_ERROR";
@@ -138,25 +139,28 @@ public class ProposalService {
             }
         }
         long latencyMs = (System.nanoTime() - started) / 1_000_000;
+        // A call that timed out may still be billed, so it counts against the budget at its highest price.
+        BigDecimal cost = completion != null ? completion.estimatedCostUsd()
+                : "TIMEOUT".equals(errorCategory) ? gateway.maxCostUsd(prompt) : BigDecimal.ZERO;
         metrics.aiCall(gateway.providerName(), completion == null ? errorCategory : "SUCCESS",
                 java.time.Duration.ofMillis(latencyMs),
                 completion == null ? null : completion.inputTokens(), completion == null ? null : completion.outputTokens(),
-                completion == null ? null : completion.estimatedCostUsd());
+                cost);
         Outcome outcome = completion == null ? Outcome.failed(errorCategory) : interpret(ctx, completion.text());
         AiCompletion done = completion;
         String providerError = errorCategory;
         // Short transaction for the writes only (a self-call to a @Transactional method would bypass the proxy).
-        return transactions.execute(status -> save(ctx, goal.strip(), prompt, done, latencyMs, providerError, outcome));
+        return transactions.execute(status -> save(ctx, goal.strip(), prompt, done, cost, latencyMs, providerError, outcome));
     }
 
     private ProposalDto save(WorkspaceContext ctx, String goal, AiPrompt prompt, AiCompletion completion,
-                               long latencyMs, String providerError, Outcome outcome) {
+                             BigDecimal cost, long latencyMs, String providerError, Outcome outcome) {
         AiRequestLog log = aiRequests.save(new AiRequestLog(ctx.workspaceId(), ctx.userId(), gateway.providerName(),
                 completion == null || completion.servedModel() == null ? gateway.modelName() : completion.servedModel(),
                 prompt.promptVersion(),
                 completion == null ? null : completion.inputTokens(),
                 completion == null ? null : completion.outputTokens(),
-                latencyMs, completion == null ? BigDecimal.ZERO : completion.estimatedCostUsd(), providerError, clock.instant()));
+                latencyMs, cost, providerError, clock.instant()));
         WorkflowProposal proposal = proposals.save(new WorkflowProposal(ctx.workspaceId(), ctx.userId(), goal,
                 outcome.name(), outcome.workflowJson(), outcome.status(),
                 outcome.errors().isEmpty() ? null : toJson(outcome.errors()), outcome.errorCategory(),

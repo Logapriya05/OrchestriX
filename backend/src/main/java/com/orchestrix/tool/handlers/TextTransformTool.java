@@ -2,10 +2,13 @@ package com.orchestrix.tool.handlers;
 
 import com.orchestrix.identity.domain.WorkspaceRole;
 import com.orchestrix.tool.ParamRules;
+import com.orchestrix.tool.ToolAudit;
 import com.orchestrix.tool.ToolContext;
 import com.orchestrix.tool.ToolDefinition;
 import com.orchestrix.tool.ToolException;
 import com.orchestrix.tool.ToolHandler;
+import com.orchestrix.tool.ToolOutput;
+import com.orchestrix.tool.ToolOutput.Type;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,10 +27,11 @@ public class TextTransformTool implements ToolHandler {
     private static final ToolDefinition DEFINITION = new ToolDefinition(
             "text.transform", 1, "Transform text: uppercase, lowercase, reverse, trim or count words.",
             WorkspaceRole.MEMBER, false, Duration.ofSeconds(2), true, 0,
-            Map.of("result", "The new text, or the word count"),
+            ToolOutput.result(Type.TEXT_OR_NUMBER, "The new text, or the word count"),
             orderedMap("operation", "One of UPPERCASE, LOWERCASE, REVERSE, TRIM, WORD_COUNT",
                     "text", "Input text (max 5000 chars); omit when using inputFrom",
-                    "inputFrom", "Optional: id of a dependency whose 'result' is used as the text"));
+                    "inputFrom", "Optional: id of a dependency whose 'result' is used as the text"),
+            Map.of(), ToolAudit.ofParams("operation"));
 
     @Override
     public ToolDefinition definition() {

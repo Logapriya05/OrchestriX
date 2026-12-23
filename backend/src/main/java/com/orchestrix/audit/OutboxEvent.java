@@ -37,13 +37,19 @@ public class OutboxEvent {
     @Column(name = "published_at")
     private Instant publishedAt;
 
+    /** W3C trace context of the change, sent to Kafka as the "traceparent" header. Null for changes made outside a trace. */
+    @Column(name = "trace_parent")
+    private String traceParent;
+
     @Column(nullable = false)
     private int attempts;
 
     protected OutboxEvent() {
     }
 
-    public OutboxEvent(String aggregateType, Long aggregateId, String eventType, String payload, Instant createdAt) {
+    public OutboxEvent(String aggregateType, Long aggregateId, String eventType, String payload, Instant createdAt,
+                       String traceParent) {
+        this.traceParent = traceParent;
         this.aggregateType = aggregateType;
         this.aggregateId = aggregateId;
         this.eventType = eventType;

@@ -8,22 +8,26 @@ import com.orchestrix.execution.ExecutionDtos.TaskDto;
 import com.orchestrix.execution.ExecutionService;
 import com.orchestrix.identity.domain.WorkspaceRole;
 import com.orchestrix.it.IntegrationTestBase;
+import com.orchestrix.tool.ToolAudit;
 import com.orchestrix.tool.ToolContext;
 import com.orchestrix.tool.ToolDefinition;
 import com.orchestrix.tool.ToolException;
 import com.orchestrix.tool.ToolHandler;
+import com.orchestrix.tool.ToolOutput;
 import com.orchestrix.workflow.WorkflowService;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.test.context.TestPropertySource;
 
 /** What the worker does with a tool that is slow, crashes, returns bad output or is used too often. */
+@TestPropertySource(properties = "orchestrix.tools.credentials.[test.with-key].token=secret-token")
 class ToolLimitsIT extends IntegrationTestBase {
 
     @TestConfiguration
@@ -37,31 +41,43 @@ class ToolLimitsIT extends IntegrationTestBase {
         }
 
         @Bean ToolHandler crash() {
-            return tool("test.crash", true, 0, () -> {
+            return tool("test.crash", true, 0, context -> {
                 throw new IllegalStateException("password=hunter2");
             });
         }
 
         @Bean ToolHandler crashUnsafe() {
-            return tool("test.crash-unsafe", false, 0, () -> {
+            return tool("test.crash-unsafe", false, 0, context -> {
                 throw new IllegalStateException("bug");
             });
         }
 
         @Bean ToolHandler huge() {
-            return tool("test.huge", true, 0, () -> Map.of("result", "x".repeat(20_000)));
+            return tool("test.huge", true, 0, context -> Map.of("result", "x".repeat(20_000)));
         }
 
         @Bean ToolHandler undeclared() {
-            return tool("test.undeclared", true, 0, () -> Map.of("result", "ok", "internalToken", "abc"));
+            return tool("test.undeclared", true, 0, context -> Map.of("result", "ok", "internalToken", "abc"));
         }
 
         @Bean ToolHandler limited() {
-            return tool("test.limited", true, 2, () -> Map.of("result", "ok"));
+            return tool("test.limited", true, 2, context -> Map.of("result", "ok"));
+        }
+
+        @Bean ToolHandler wrongType() {
+            return tool("test.wrong-type", true, 0, context -> Map.of("result", List.of("private value")));
+        }
+
+        @Bean ToolHandler withKey() {
+            return tool("test.with-key", true, 0, context -> Map.of("result", "sees " + context.credentials().keySet()));
+        }
+
+        @Bean ToolHandler withoutKey() {
+            return tool("test.without-key", true, 0, context -> Map.of("result", "sees " + context.credentials().keySet()));
         }
     }
 
-    private static Map<String, Object> sleepTooLong() {
+    private static Map<String, Object> sleepTooLong(ToolContext context) {
         try {
             Thread.sleep(5_000);
         } catch (InterruptedException stopped) {
@@ -70,12 +86,14 @@ class ToolLimitsIT extends IntegrationTestBase {
         return Map.of("result", "late");
     }
 
-    private static ToolHandler tool(String name, boolean idempotent, int perMinute, Supplier<Map<String, Object>> body) {
+    private static ToolHandler tool(String name, boolean idempotent, int perMinute,
+                                    Function<ToolContext, Map<String, Object>> body) {
         return new ToolHandler() {
             @Override
             public ToolDefinition definition() {
                 return new ToolDefinition(name, 1, "Test tool", WorkspaceRole.MEMBER, false, Duration.ofMillis(300), idempotent,
-                        perMinute, Map.of("result", "The result"), Map.of());
+                        perMinute, ToolOutput.result(ToolOutput.Type.TEXT, "The result"), Map.of(),
+                        name.equals("test.with-key") ? Map.of("token", "TEST_TOKEN") : Map.of(), ToolAudit.NONE);
             }
 
             @Override
@@ -85,7 +103,7 @@ class ToolLimitsIT extends IntegrationTestBase {
 
             @Override
             public Map<String, Object> execute(ToolContext context) throws ToolException {
-                return body.get();
+                return body.apply(context);
             }
         };
     }
@@ -142,6 +160,15 @@ class ToolLimitsIT extends IntegrationTestBase {
     void outputThatIsTooLargeOrNotDeclaredIsRejected() throws Exception {
         assertFailed(runToTheEnd("test.huge"), "OUTPUT_TOO_LARGE", 1);
         assertFailed(runToTheEnd("test.undeclared"), "INVALID_OUTPUT", 1);
+        TaskDto wrongType = runToTheEnd("test.wrong-type");
+        assertFailed(wrongType, "INVALID_OUTPUT", 1);
+        assertThat(wrongType.errorMessage()).contains("'result' must be text").doesNotContain("private value");
+    }
+
+    @Test
+    void aToolGetsOnlyTheCredentialsItDeclares() throws Exception {
+        assertThat(runToTheEnd("test.with-key").output().path("result").asText()).isEqualTo("sees [token]");
+        assertThat(runToTheEnd("test.without-key").output().path("result").asText()).isEqualTo("sees []");
     }
 
     @Test
