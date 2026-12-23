@@ -152,7 +152,7 @@ cd ../frontend && npm install && npm run lint && npm run build
 cd .. && node scripts/smoke-test.mjs           # end-to-end check against a running backend
 ```
 
-There are 186 backend tests: 64 unit tests and 122 integration tests on 23 December 2026. Integration tests start
+There are 187 backend tests: 65 unit tests and 122 integration tests on 23 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
 everything on each pull request and on every push to `main`.

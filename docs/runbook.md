@@ -84,7 +84,9 @@ UPDATE outbox_events SET published_at = NULL WHERE id = <eventId from the messag
 ## Database
 
 - **Backup:** `pg_dump -Fc -d orchestrix -f orchestrix.dump`. **Restore** into an empty database with
-  `pg_restore -d orchestrix orchestrix.dump`. All state is in PostgreSQL. This has not been rehearsed.
+  `pg_restore -d orchestrix orchestrix.dump`. All state is in PostgreSQL. Rehearsed on
+  23 December 2026: every table was identical after the restore, and the app started on the copy.
+- **It was down:** nothing to do after it is back. Running tasks finish or are recovered.
 - **Migrations** run at startup. A failed one stops the app and leaves the old schema.
 - **Old data** is deleted automatically: [data-retention.md](data-retention.md).
 

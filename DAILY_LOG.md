@@ -252,10 +252,14 @@
 - Migration V11.
 
 **Commands run and results**
-- `mvn -B verify` with Docker → 64 unit + 122 integration tests, 0 failures, 0 skipped. `npm run lint`, `npm run build` → clean.
+- `mvn -B verify` with Docker → 65 unit + 122 integration tests, 0 failures, 0 skipped. `npm run lint`, `npm run build` → clean.
 - `node scripts/smoke-test.mjs` → 31 checks passed in the default and `demo` profiles, the default one on a database made by the previous version.
 - `node scripts/crash-demo.mjs --auto` → 32/32 tasks, takeover 8.1 s after the kill.
 
 **Not verified**
 - The real AI provider and the real Resend API (need the owner's keys).
-- The new Grafana panels were not opened in a browser; their metric names were checked against the metrics endpoint.
+
+**Tried afterwards**
+- PostgreSQL killed for 20 s and for 45 s with 8 runs in progress: all runs completed. Requests now get 503 with `Retry-After` instead of 500 when the database cannot be reached.
+- Backup and restore: every table identical, and the smoke test passed on the restored database.
+- Grafana dashboard opened with real data, including the three new panels.
