@@ -5,6 +5,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -45,6 +51,20 @@ class LoginThrottleIT extends IntegrationTestBase {
         assertThat(body).contains("Too many failed sign-in attempts").doesNotContain("member@demo.local");
 
         mvc.perform(login("admin@demo.local", "orchestrix-demo", "10.0.0.99")).andExpect(status().isOk());
+    }
+
+    @Test
+    void guessesSentAtTheSameMomentDoNotPassTheLimit() throws Exception {
+        List<Callable<Integer>> guesses = IntStream.range(0, 40).<Callable<Integer>>mapToObj(i -> () ->
+                mvc.perform(login("operator@demo.local", "guess-" + i, "10.1.0." + i)).andReturn().getResponse().getStatus()).toList();
+        List<Integer> answers = new ArrayList<>();
+        try (var threads = Executors.newFixedThreadPool(40)) {
+            for (Future<Integer> answer : threads.invokeAll(guesses)) {
+                answers.add(answer.get());
+            }
+        }
+        assertThat(answers).filteredOn(status -> status == 401).as("passwords that were checked").hasSize(3);
+        assertThat(answers).filteredOn(status -> status == 429).hasSize(37);
     }
 
     @Test

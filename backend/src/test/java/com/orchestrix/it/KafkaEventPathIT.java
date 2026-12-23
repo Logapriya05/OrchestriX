@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orchestrix.common.config.OrchestrixProperties;
+import com.orchestrix.events.ConsumerLag;
 import com.orchestrix.events.InboxService;
 import com.orchestrix.execution.ExecutionDtos.ExecutionDto;
 import com.orchestrix.execution.ExecutionService;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
@@ -54,6 +56,8 @@ class KafkaEventPathIT extends IntegrationTestBase {
     @Autowired WorkflowService workflows;
     @Autowired ExecutionService executions;
     @Autowired InboxService inbox;
+    @Autowired ConsumerLag consumerLag;
+    @Autowired KafkaListenerEndpointRegistry listeners;
     @Autowired MeterRegistry meters;
     @Autowired KafkaTemplate<String, String> kafka;
     @Autowired ObjectMapper mapper;
@@ -73,7 +77,7 @@ class KafkaEventPathIT extends IntegrationTestBase {
     }
 
     private long startChain() throws Exception {
-        long wf = workflows.create(ADMIN, "kafka chain", null, mapper.readTree("""
+        long wf = workflows.create(ADMIN, "kafka chain " + System.nanoTime(), null, mapper.readTree("""
                 {"schemaVersion":1,"tasks":[
                   {"id":"one","type":"text.transform","params":{"operation":"UPPERCASE","text":"via kafka"}},
                   {"id":"two","type":"text.transform","params":{"operation":"REVERSE","inputFrom":"one"},"dependsOn":["one"]}]}""")).id();
@@ -149,6 +153,29 @@ class KafkaEventPathIT extends IntegrationTestBase {
         }
         // The dashboard and the runbook rely on this one, which comes from the Kafka client itself.
         assertThat(meters.find("kafka.consumer.fetch.manager.records.lag.max").gauges()).isNotEmpty();
+    }
+
+    @Test
+    void consumerLagGrowsWhileTheConsumerIsDownAndDropsToZeroWhenItCatchesUp() throws Exception {
+        await("earlier events handled", () -> lag() == 0);
+        listeners.stop();
+        long first = startChain();
+        await("events published", () -> lag() > 0);
+        double before = lag();
+        long second = startChain();
+        await("more events published", () -> lag() > before);
+        assertThat(executions.get(ADMIN, first).status()).isEqualTo("RUNNING");
+
+        listeners.start();
+        for (long run : List.of(first, second)) {
+            await("execution completes", () -> executions.get(ADMIN, run).status().equals("COMPLETED"));
+        }
+        await("consumer caught up", () -> lag() == 0);
+    }
+
+    private double lag() {
+        consumerLag.refresh();
+        return meters.get("orchestrix.events.consumer_lag").gauge().value();
     }
 
     @Test

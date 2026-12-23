@@ -23,6 +23,7 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "orchestrix.kafka.enabled", havingValue = "true")
 public class TaskEventConsumer {
 
+    static final String GROUP = "orchestrix-workers";
     static final String CONSUMER = "task-ready-runner";
 
     private final TaskWorker worker;
@@ -33,7 +34,7 @@ public class TaskEventConsumer {
         this.mapper = mapper;
     }
 
-    @KafkaListener(topics = "${orchestrix.kafka.topic}", groupId = "orchestrix-workers")
+    @KafkaListener(topics = "${orchestrix.kafka.topic}", groupId = GROUP)
     public void onEvent(String message) {
         JsonNode event = parse(message);
         boolean taskBecameReady = "TASK".equals(event.path("aggregateType").asText())

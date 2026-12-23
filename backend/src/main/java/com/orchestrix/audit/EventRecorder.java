@@ -2,6 +2,7 @@ package com.orchestrix.audit;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.orchestrix.common.observability.RunTracing;
 import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -21,8 +22,11 @@ public class EventRecorder {
     private final OutboxEventRepository outbox;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final RunTracing tracing;
 
-    public EventRecorder(AuditEventRepository audit, OutboxEventRepository outbox, ObjectMapper mapper, Clock clock) {
+    public EventRecorder(AuditEventRepository audit, OutboxEventRepository outbox, ObjectMapper mapper, Clock clock,
+                         RunTracing tracing) {
+        this.tracing = tracing;
         this.audit = audit;
         this.outbox = outbox;
         this.mapper = mapper;
@@ -41,16 +45,24 @@ public class EventRecorder {
     @Transactional(propagation = Propagation.MANDATORY)
     public void record(Long workspaceId, Actor actor, String action, String resourceType, Long resourceId,
                        Long executionId, Map<String, ?> metadata) {
-        audit(workspaceId, actor, action, resourceType, resourceId, executionId, metadata);
+        record(workspaceId, actor, action, resourceType, resourceId, executionId, metadata, Map.of());
+    }
+
+    /** @param auditOnly details for the audit row that must not leave the database in an event */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void record(Long workspaceId, Actor actor, String action, String resourceType, Long resourceId,
+                       Long executionId, Map<String, ?> metadata, Map<String, ?> auditOnly) {
+        Map<String, Object> audited = new LinkedHashMap<>(metadata);
+        audited.putAll(auditOnly);
+        audit(workspaceId, actor, action, resourceType, resourceId, executionId, audited);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("workspaceId", workspaceId);
         payload.put("executionId", executionId);
         payload.put("resourceId", resourceId);
         payload.put("action", action);
-        if (metadata != null) {
-            payload.put("data", metadata);
-        }
-        outbox.save(new OutboxEvent(resourceType, resourceId, action, toJson(payload), clock.instant()));
+        payload.put("data", metadata);
+        outbox.save(new OutboxEvent(resourceType, resourceId, action, toJson(payload), clock.instant(),
+                tracing.currentTraceParent()));
     }
 
     private String toJson(Object value) {

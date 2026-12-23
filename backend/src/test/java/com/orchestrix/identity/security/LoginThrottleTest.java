@@ -34,47 +34,49 @@ class LoginThrottleTest {
 
     @Test
     void accountIsBlockedAfterTheLimitWhateverTheIpAndCaseOfTheEmail() {
-        throttle.recordFailure("Alice@Example.com", "1.1.1.1");
-        throttle.recordFailure("alice@example.com", "2.2.2.2");
-        assertThat(throttle.blockedFor("alice@example.com", "3.3.3.3")).isEmpty();
-        throttle.recordFailure(" alice@example.com ", "3.3.3.3");
+        throttle.tryStart("Alice@Example.com", "1.1.1.1");
+        throttle.tryStart("alice@example.com", "2.2.2.2");
+        assertThat(throttle.tryStart("alice@example.com", "3.3.3.3")).isEmpty();
+        throttle.tryStart(" alice@example.com ", "3.3.3.3");
 
-        assertThat(throttle.blockedFor("ALICE@example.com", "9.9.9.9")).hasValue(60);
-        assertThat(throttle.blockedFor("bob@example.com", "9.9.9.9")).isEmpty();
+        assertThat(throttle.tryStart("ALICE@example.com", "9.9.9.9")).hasValue(60);
+        assertThat(throttle.tryStart("bob@example.com", "9.9.9.9")).isEmpty();
     }
 
     @Test
     void ipIsBlockedWhenSprayingManyAccounts() {
         for (int i = 0; i < 5; i++) {
-            throttle.recordFailure("user" + i + "@example.com", "6.6.6.6");
+            throttle.tryStart("user" + i + "@example.com", "6.6.6.6");
         }
-        assertThat(throttle.blockedFor("new@example.com", "6.6.6.6")).isPresent();
-        assertThat(throttle.blockedFor("new@example.com", "7.7.7.7")).isEmpty();
+        assertThat(throttle.tryStart("new@example.com", "6.6.6.6")).isPresent();
+        assertThat(throttle.tryStart("new@example.com", "7.7.7.7")).isEmpty();
     }
 
     @Test
     void successClearsTheAccountButNotTheIp() {
         for (int i = 0; i < 2; i++) {
-            throttle.recordFailure("alice@example.com", "6.6.6.6");
+            throttle.tryStart("alice@example.com", "6.6.6.6");
         }
-        for (int i = 0; i < 3; i++) {
-            throttle.recordFailure("other" + i + "@example.com", "6.6.6.6");
+        for (int i = 0; i < 2; i++) {
+            throttle.tryStart("other" + i + "@example.com", "6.6.6.6");
         }
-        throttle.recordSuccess("alice@example.com");
+        throttle.tryStart("alice@example.com", "6.6.6.6");
+        throttle.recordSuccess("alice@example.com", "6.6.6.6");
 
-        assertThat(throttle.blockedFor("alice@example.com", "1.1.1.1")).isEmpty();
-        assertThat(throttle.blockedFor("anyone@example.com", "6.6.6.6")).as("5 failures from this IP").isPresent();
+        assertThat(throttle.tryStart("alice@example.com", "1.1.1.1")).isEmpty();
+        assertThat(throttle.tryStart("anyone@example.com", "6.6.6.6")).as("4 failures from this IP").isEmpty();
+        assertThat(throttle.tryStart("anyone@example.com", "6.6.6.6")).as("5 failures from this IP").isPresent();
     }
 
     @Test
     void blockLiftsWhenTheOldestFailureLeavesTheWindow() {
         for (int i = 0; i < 3; i++) {
-            throttle.recordFailure("alice@example.com", "1.1.1.1");
+            throttle.tryStart("alice@example.com", "1.1.1.1");
             now.addAndGet(10_000);
         }
         // failures at t, t+10s, t+20s; now t+30s -> wait until t+60s
-        assertThat(throttle.blockedFor("alice@example.com", "1.1.1.1")).hasValue(30);
+        assertThat(throttle.tryStart("alice@example.com", "1.1.1.1")).hasValue(30);
         now.addAndGet(30_000);
-        assertThat(throttle.blockedFor("alice@example.com", "1.1.1.1")).isEmpty();
+        assertThat(throttle.tryStart("alice@example.com", "1.1.1.1")).isEmpty();
     }
 }

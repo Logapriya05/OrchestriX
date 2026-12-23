@@ -24,9 +24,11 @@ public class WorkerScheduler {
     private final DeadlineJob deadlines;
     private final ScheduleJob schedules;
     private final RetentionJob retention;
+    private final WorkerHeartbeat heartbeat;
 
     public WorkerScheduler(WorkerPool pool, LeaseRecoveryJob recovery, DeadlineJob deadlines, ScheduleJob schedules,
-                           RetentionJob retention) {
+                           RetentionJob retention, WorkerHeartbeat heartbeat) {
+        this.heartbeat = heartbeat;
         this.retention = retention;
         this.pool = pool;
         this.recovery = recovery;
@@ -40,6 +42,15 @@ public class WorkerScheduler {
             pool.fill();
         } catch (RuntimeException e) {
             log.error("Worker poll failed", e);
+        }
+    }
+
+    @Scheduled(fixedDelay = WorkerHeartbeat.INTERVAL_MS)
+    void beat() {
+        try {
+            heartbeat.beat();
+        } catch (RuntimeException e) {
+            log.error("Worker heartbeat failed", e);
         }
     }
 

@@ -62,6 +62,14 @@ public class WorkflowExecution {
     @Column(name = "scheduled_for", updatable = false)
     private Instant scheduledFor;
 
+    /** W3C trace context of the request that started the run, so its tasks continue the same trace. */
+    @Column(name = "trace_parent", updatable = false)
+    private String traceParent;
+
+    /** Who last retried this run although somebody else had rejected one of its approvals. */
+    @Column(name = "rejection_overruled_by")
+    private Long rejectionOverruledBy;
+
     @Version
     @Column(name = "lock_version", nullable = false)
     private long lockVersion;
@@ -71,7 +79,8 @@ public class WorkflowExecution {
 
     public WorkflowExecution(Long workspaceId, Long workflowId, Long workflowVersionId, Long requestedBy,
                              String idempotencyKey, Instant now, Instant deadlineAt, Long scheduleId,
-                             Instant scheduledFor) {
+                             Instant scheduledFor, String traceParent) {
+        this.traceParent = traceParent;
         this.workspaceId = workspaceId;
         this.workflowId = workflowId;
         this.workflowVersionId = workflowVersionId;
@@ -161,6 +170,18 @@ public class WorkflowExecution {
 
     public Instant getCompletedAt() {
         return completedAt;
+    }
+
+    public String getTraceParent() {
+        return traceParent;
+    }
+
+    public Long getRejectionOverruledBy() {
+        return rejectionOverruledBy;
+    }
+
+    public void setRejectionOverruledBy(Long userId) {
+        this.rejectionOverruledBy = userId;
     }
 
     public Long getScheduleId() {

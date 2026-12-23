@@ -163,3 +163,33 @@ Each entry: context, decision, alternatives, consequences.
 - **Decision:** People can register (their own workspace is created with it), create workspaces, and admins can add existing accounts, change roles and remove members. Member changes lock the workspace row and check the caller's role again, so two admins cannot remove each other at the same moment. Every change is audited. `ORCHESTRIX_SELF_SERVICE=false` turns all of it off, as in the demo.
 - **Alternatives:** Invitation links by email (needs a verified sending domain); an external identity provider (more to run and explain than this project needs).
 - **Consequences:** Email addresses are not verified, and registering or adding a member reveals whether an address has an account. An installation open to the internet should switch self-service off or put an identity provider in front.
+
+## ADR-030 Tools declare their output types, audited fields and credentials
+- **Context:** Output was checked by name only, every task was audited the same way, and any tool could read the email key from the server's settings.
+- **Decision:** `ToolDefinition` declares a type for each output, the inputs and outputs to audit, and the credentials the tool needs. The worker refuses a result of the wrong type, and puts only the tool's own credentials into its `ToolContext`. `ToolCredentials` stops the server at startup if a credential is missing or was not declared. Audited fields are written to the audit row, not to the Kafka event.
+- **Alternatives:** Auditing all inputs (copies private texts into a second place); a secrets manager (another service, and it does not decide which tool may read what); one process per tool (real isolation, but far more to run).
+- **Consequences:** A new tool has to state what it needs. Tools run in the same process, so this limits mistakes, not malicious code.
+
+## ADR-031 The trace continues from the request to the worker
+- **Context:** A request and the worker that later runs its tasks had different traces, because only database rows connect them.
+- **Decision:** The run stores the W3C `traceparent` of the request that started it, and the worker runs each attempt in a span with that parent. Outbox events store the trace of the change that wrote them and carry it as a Kafka header. `TracingIT` sends the spans to a real Jaeger and reads them back.
+- **Alternatives:** Span links instead of one trace (more exact for waits of hours, but harder to read, and most viewers show links poorly); the OpenTelemetry Java agent (cannot follow a value stored in PostgreSQL).
+- **Consequences:** A run that waits a day for approval has a trace that lasts a day. The approval request keeps its own trace.
+
+## ADR-032 Worker heartbeats in a table, and lag measured at the broker
+- **Context:** No metric said how many workers were alive, and the Kafka client's own lag metric disappears when the consumer dies, which is when it is needed.
+- **Decision:** Each worker writes `last_seen_at` every 5 s; one that is silent for 15 s is not counted. `ConsumerLag` asks the broker for the end of each partition and the group's committed position every 15 s.
+- **Alternatives:** Prometheus' `up` (knows processes, not whether they run tasks); a Kafka lag exporter (one more service).
+- **Consequences:** One small write per worker every 5 s. The table is for people only: leases still decide when a task is taken over.
+
+## ADR-033 Overruling a rejection takes two people
+- **Context:** ADR-024 stops the person who started a run from approving it. But an operator could retry a run that somebody else had rejected and then approve it alone.
+- **Decision:** `ExecutionEngine.retry` remembers who retried a run that another person had rejected, and that person cannot approve it. The one who rejected it may change their mind.
+- **Alternatives:** Nobody who retried may approve (blocks a two-person team after an ordinary failure); a rejected run can never be retried (a new run would be needed for a small correction).
+- **Consequences:** Overruling needs an operator and another member who is not the starter. Otherwise, start a new run.
+
+## ADR-034 One node publishes outbox events at a time
+- **Context:** ADR-013 promises order within a run, but `SKIP LOCKED` let a second node take the next batch and send a later event of the same run first.
+- **Decision:** The publisher takes a transaction-level advisory lock; a node that does not get it tries again at the next interval.
+- **Alternatives:** Locking per run (more parallel, but much more complicated); accepting the wrong order (events are only hints today, but future consumers would have to handle it).
+- **Consequences:** More nodes do not publish faster. PostgreSQL releases the lock when a node dies.

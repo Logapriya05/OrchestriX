@@ -113,7 +113,7 @@ public class AuthController {
         // Remote address, not X-Forwarded-For: a client could forge that header. Behind a trusted proxy,
         // configure server.forward-headers-strategy so this becomes the real client address.
         String ip = http.getRemoteAddr();
-        OptionalLong blocked = throttle.blockedFor(email, ip);
+        OptionalLong blocked = throttle.tryStart(email, ip);
         if (blocked.isPresent()) {
             throw ApiException.tooManyRequests("Too many failed sign-in attempts. Try again later.")
                     .retryAfter(blocked.getAsLong());
@@ -124,10 +124,9 @@ public class AuthController {
         // Same message for unknown email, wrong password and disabled account: no account enumeration.
         User user = found.filter(u -> passwordOk).filter(User::isActive).orElse(null);
         if (user == null) {
-            throttle.recordFailure(email, ip);
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Unauthorized", "Invalid email or password");
         }
-        throttle.recordSuccess(email);
+        throttle.recordSuccess(email, ip);
         TokenService.IssuedToken token = tokens.issue(user);
         return new LoginResponse(token.value(), token.expiresAt(), toDto(user));
     }

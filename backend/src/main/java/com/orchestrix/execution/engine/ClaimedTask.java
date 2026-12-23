@@ -16,5 +16,6 @@ public record ClaimedTask(
         Map<String, Object> params,
         Map<String, Map<String, Object>> upstreamOutputs,
         int attempt,
-        String workerId) {
+        String workerId,
+        String traceParent) {
 }

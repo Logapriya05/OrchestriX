@@ -2,10 +2,13 @@ package com.orchestrix.tool.handlers;
 
 import com.orchestrix.identity.domain.WorkspaceRole;
 import com.orchestrix.tool.ParamRules;
+import com.orchestrix.tool.ToolAudit;
 import com.orchestrix.tool.ToolContext;
 import com.orchestrix.tool.ToolDefinition;
 import com.orchestrix.tool.ToolException;
 import com.orchestrix.tool.ToolHandler;
+import com.orchestrix.tool.ToolOutput;
+import com.orchestrix.tool.ToolOutput.Type;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.time.Duration;
@@ -24,10 +27,11 @@ public class ArithmeticTool implements ToolHandler {
     private static final ToolDefinition DEFINITION = new ToolDefinition(
             "math.arithmetic", 1, "Add, subtract, multiply or divide a list of numbers.",
             WorkspaceRole.MEMBER, false, Duration.ofSeconds(2), true, 0,
-            Map.of("result", "The number, as text"),
+            ToolOutput.result(Type.TEXT, "The number, as text"),
             TextTransformTool.orderedMap("operation", "One of ADD, SUBTRACT, MULTIPLY, DIVIDE",
                     "operands", "List of 1-10 numbers",
-                    "inputFrom", "Optional: id of a dependency whose numeric 'result' becomes the first operand"));
+                    "inputFrom", "Optional: id of a dependency whose numeric 'result' becomes the first operand"),
+            Map.of(), ToolAudit.ofParams("operation"));
 
     @Override
     public ToolDefinition definition() {

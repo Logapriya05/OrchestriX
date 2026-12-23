@@ -54,13 +54,13 @@ public class ResendClient {
         }
     }
 
-    public Result send(UUID idempotencyKey, String to, String subject, String text) throws InterruptedException {
+    public Result send(String apiKey, UUID idempotencyKey, String to, String subject, String text) throws InterruptedException {
         try {
             byte[] body = mapper.writeValueAsBytes(
                     Map.of("from", settings.from(), "to", List.of(to), "subject", subject, "text", text));
             HttpRequest request = HttpRequest.newBuilder(endpoint)
                     .timeout(REQUEST_TIMEOUT)
-                    .header("Authorization", "Bearer " + settings.apiKey())
+                    .header("Authorization", "Bearer " + apiKey)
                     .header("Content-Type", "application/json")
                     .header("User-Agent", "orchestrix")
                     .header("Idempotency-Key", idempotencyKey.toString())

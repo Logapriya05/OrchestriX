@@ -34,7 +34,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
         "ORCHESTRIX_JWT_SECRET=test-only-secret-test-only-secret-1234",
         // The worst case: someone switches real email on for the demo host.
         "orchestrix.email.enabled=true",
-        "orchestrix.email.api-key=test-key-not-real",
+        "RESEND_API_KEY=test-key-not-real",
         "orchestrix.email.allowed-recipients=owner@example.com"
 })
 @ActiveProfiles("demo")

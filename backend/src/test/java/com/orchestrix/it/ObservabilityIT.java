@@ -9,6 +9,8 @@ import com.orchestrix.ai.proposal.ProposalService;
 import com.orchestrix.ai.proposal.ProposalDtos.ProposalDto;
 import com.orchestrix.execution.ExecutionService;
 import com.orchestrix.execution.engine.TaskWorker;
+import com.orchestrix.execution.engine.WorkerHeartbeat;
+import com.orchestrix.execution.engine.WorkerPool;
 import com.orchestrix.workflow.WorkflowService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,10 +31,14 @@ import org.springframework.test.web.servlet.MockMvc;
 })
 class ObservabilityIT extends IntegrationTestBase {
 
+    private static final String WORKERS_ALIVE = "orchestrix_workers_alive{application=\"orchestrix\"} ";
+
     @Autowired MockMvc mvc;
     @Autowired WorkflowService workflows;
     @Autowired ExecutionService executions;
     @Autowired TaskWorker worker;
+    @Autowired WorkerPool pool;
+    @Autowired WorkerHeartbeat heartbeat;
     @Autowired ProposalService proposals;
     @Autowired ObjectMapper mapper;
 
@@ -53,6 +59,25 @@ class ObservabilityIT extends IntegrationTestBase {
                 .contains("orchestrix_tasks_ready ")
                 .contains("orchestrix_outbox_backlog ")
                 .contains("resilience4j_circuitbreaker_state");
+    }
+
+    @Test
+    void livingWorkersAreCountedAndSilentOnesAreNot() throws Exception {
+        jdbc.update("INSERT INTO worker_nodes VALUES ('crashed', 8, now() - INTERVAL '1 minute')");
+        jdbc.update("INSERT INTO worker_nodes VALUES ('long-gone', 8, now() - INTERVAL '2 hours')");
+        assertThat(metrics()).contains(WORKERS_ALIVE + "0.0");
+
+        heartbeat.beat();
+        heartbeat.beat(); // the same worker again
+
+        assertThat(metrics()).contains(WORKERS_ALIVE + "1.0")
+                .contains("orchestrix_workers_capacity{application=\"orchestrix\"} " + (double) pool.concurrency());
+        assertThat(jdbc.queryForList("SELECT worker_id FROM worker_nodes", String.class))
+                .contains("crashed").doesNotContain("long-gone");
+    }
+
+    private String metrics() throws Exception {
+        return mvc.perform(get("/actuator/prometheus")).andReturn().getResponse().getContentAsString();
     }
 
     @Test

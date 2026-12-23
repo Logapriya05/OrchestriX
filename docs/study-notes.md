@@ -103,6 +103,47 @@ caller's role again, finds that they are no longer admin, and refuses.
 - *Why no new table?* The events already hold every start and end, written in the same transaction as the change. A second copy could disagree with the first.
 - *When would you add one?* When you need to search attempts across many runs.
 
+## 9. A trace from the click to the worker
+
+**Problem.** A request saves a run and ends. A worker picks the task up later, maybe on another machine. The
+two had different trace ids, so you could not see them together.
+
+**Change.** The run stores the `traceparent` of the request. `RunTracing.inSpan` starts the worker's span with
+that value as its parent.
+
+**Test.** `TracingIT` starts a real Jaeger, sends one request, and reads the trace back.
+
+- *What is in a `traceparent`?* Version, trace id, id of the parent span, and flags: `00-<trace>-<span>-01`.
+- *Why not a thread-local?* The worker runs in another transaction, often in another process. Only the database is shared.
+
+## 10. Each tool gets only its own key
+
+**Problem.** Every tool could read the email key. That breaks **least privilege**.
+
+**Change.** A tool declares its credentials. `ToolCredentials` checks them at startup, and the worker passes
+only those to the tool.
+
+- *Does this stop a malicious tool?* No, it runs in the same process. It stops mistakes and leaks. Real isolation needs a separate process.
+
+## 11. A model that obeys the attacker
+
+**Problem.** No prompt can guarantee that a model ignores instructions hidden in a text.
+
+**Change.** `PromptInjectionIT` uses a model that does what the text says. The checks after the model still hold:
+unknown tools are refused, a proposal is only a draft, and sending needs a second person.
+
+- *So what protects you?* The model has no rights. It only suggests, and normal code and people decide.
+
+## 12. Two races and a wrong answer
+
+| Race | Fix |
+|---|---|
+| 40 login guesses at once all passed the check before the first failure was counted | Count the attempt first, take it back on success (`LoginThrottle.tryStart`) |
+| Two publishers sent events of one run in the wrong order | An advisory lock, so one publishes at a time |
+| A key reused for another workflow silently returned the wrong run (not a race, but the same API) | 409 |
+
+- *What do the first two share?* "Check, then act" with a gap in between. Close the gap: act first, or hold a lock.
+
 ## Be ready to say this honestly
 
 - These fixes were written with an AI assistant. Say so if asked, then show that you can explain and change them.

@@ -172,4 +172,9 @@ public class FakeAiGateway implements AiGateway {
             throw new IllegalStateException(e);
         }
     }
+
+    @Override
+    public BigDecimal maxCostUsd(AiPrompt prompt) {
+        return BigDecimal.ZERO;
+    }
 }

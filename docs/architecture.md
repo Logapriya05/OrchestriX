@@ -120,7 +120,7 @@ sequenceDiagram
 `POST /workflows/{id}/publish` → lock the definition row → re-parse the version JSON → `WorkflowValidator.validateForRole` → if errors: 422 Problem Details with the list → else archive the old PUBLISHED version (flush first because of the partial unique index) → mark this one PUBLISHED → audit.
 
 ### Start an execution (one transaction)
-1. Idempotency-Key already used in this workspace? Return that execution (200).
+1. Idempotency-Key already used in this workspace? Return that execution (200), or 409 if the key was used for another workflow.
 2. Load the PUBLISHED version, validate again for the caller's role.
 3. Insert `workflow_executions` (PENDING → RUNNING), one `task_executions` row per task (BLOCKED, `requires_approval` = task flag OR tool policy), then the `task_dependencies` rows.
 4. `advance()`: every BLOCKED task whose prerequisites all SUCCEEDED becomes READY (or WAITING_FOR_APPROVAL + an `approval_requests` row). Recompute the execution status.
@@ -128,8 +128,8 @@ sequenceDiagram
 
 ### Worker loop (`WorkerPool` + `TaskWorker`)
 `WorkerPool.fill()` takes a free slot, claims a task for it and runs it on a virtual thread, until no slot is free or nothing is claimable. It runs on every poll (500 ms) and again whenever a task finishes, so dependents start without waiting for the poll. Each slot is its own lease owner (`worker-ab12cd34#2`). For each task:
-1. **Claim** (short tx): the SKIP LOCKED UPDATE in `TaskClaimer`; load the task's params and its prerequisites' outputs; record `TASK_STARTED`.
-2. **Run** (no tx, no locks): re-check the requester still has the tool's role; validate params; run the handler on a virtual thread with the tool's timeout, renewing the lease every third of its duration; if the lease was lost, interrupt the handler; cap output at 16 KB.
+1. **Claim** (short tx): the SKIP LOCKED UPDATE in `TaskClaimer`; load the task's params and its prerequisites' outputs; record `TASK_STARTED` with the fields the tool declares for the audit trail.
+2. **Run** (no tx, no locks, in a span of the run's own trace): re-check the requester still has the tool's role; validate params; run the handler on a virtual thread with only its own credentials and the tool's timeout, renewing the lease every third of its duration; if the lease was lost, interrupt the handler; check the output's names and types and cap it at 16 KB.
 3. **Complete** (short tx): lock the execution row; accept the result only if the task is still RUNNING under this worker and attempt; then SUCCEEDED → `advance()`, or retryable failure with attempts left → RETRY_WAIT with backoff, or FAILED → fail the execution and cancel tasks that have not started.
 
 ### Lease recovery
@@ -146,13 +146,13 @@ Every 5 s, on each worker node: find PENDING approvals with `expires_at` in the 
 Between two runs of the job the limits still hold: the claim query skips runs past their deadline, and a late decision gets a 409. An operator retry gives the run a new deadline and the task a new approval.
 
 ### Approval
-Approve: lock execution → the approver must not be the person who started the run (403) → approval must be PENDING → task WAITING_FOR_APPROVAL → READY → `advance()` (execution back to RUNNING). Reject: task FAILED (`APPROVAL_REJECTED`) → execution FAILED.
+Approve: lock execution → the approver must not be the person who started the run or who retried it over someone else's rejection (403) → approval must be PENDING → task WAITING_FOR_APPROVAL → READY → `advance()` (execution back to RUNNING). Reject: task FAILED (`APPROVAL_REJECTED`) → execution FAILED.
 
 ### AI proposal
 `POST /workflow-proposals` (no tx while the model runs) → `PromptTemplates.workflowProposal` (versioned; goal passed as data) → `AiGateway.complete` with a timeout → strict parse `{name, workflow}` → `WorkflowValidator.validateForRole` → short tx: save `ai_requests` + `workflow_proposals` (PENDING_REVIEW / INVALID / FAILED). Accept re-validates with the reviewer's role and creates a DRAFT workflow.
 
 ### Kafka events
-`OutboxPublisher` sends `{schemaVersion: 1, eventId, eventType, aggregateType, executionId, resourceId, data}` in id order. If Kafka is unreachable it stops and tries again. An event Kafka can never accept gets `failed_at` and is skipped. `TaskEventConsumer` checks the envelope; an unreadable event goes to `<topic>.dlt` at once, any other failure after three more tries.
+`OutboxPublisher` sends `{schemaVersion: 1, eventId, eventType, aggregateType, executionId, resourceId, data}` in id order, with the trace in a `traceparent` header. An advisory lock lets one node publish at a time. If Kafka is unreachable it stops and tries again. An event Kafka can never accept gets `failed_at` and is skipped. `TaskEventConsumer` checks the envelope; an unreadable event goes to `<topic>.dlt` at once, any other failure after three more tries.
 
 ### Retention (`RetentionJob`)
 Every hour, in small transactions: delete finished runs older than 90 days with everything that belongs to them, and old outbox and inbox rows. See [data-retention.md](data-retention.md).
@@ -182,4 +182,5 @@ Every hour, in small transactions: delete finished runs older than 90 days with 
 - V8 `email_deliveries` (one row per email task: provider key, IN_FLIGHT / NOT_SENT / SENT)
 - V9 claim order index: waiting tasks in id order (ADR-023)
 - V10 `outbox_events.failed_at`, `last_error`; indexes for retention, the AI budget and lookups by run
+- V11 `trace_parent` on runs and events, `worker_nodes`, `workflow_executions.rejection_overruled_by`
 - Seed (`db/seed/V100`): three demo users in two workspaces

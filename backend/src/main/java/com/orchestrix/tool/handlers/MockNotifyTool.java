@@ -2,10 +2,13 @@ package com.orchestrix.tool.handlers;
 
 import com.orchestrix.identity.domain.WorkspaceRole;
 import com.orchestrix.tool.ParamRules;
+import com.orchestrix.tool.ToolAudit;
 import com.orchestrix.tool.ToolContext;
 import com.orchestrix.tool.ToolDefinition;
 import com.orchestrix.tool.ToolException;
 import com.orchestrix.tool.ToolHandler;
+import com.orchestrix.tool.ToolOutput;
+import com.orchestrix.tool.ToolOutput.Type;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -23,11 +26,14 @@ public class MockNotifyTool implements ToolHandler {
     private static final ToolDefinition DEFINITION = new ToolDefinition(
             "notify.mock", 1, "Send a notification (simulated). Always requires human approval.",
             WorkspaceRole.MEMBER, true, Duration.ofSeconds(2), false, 60,
-            TextTransformTool.orderedMap("result", "What was recorded", "simulated", "Always true",
-                    "preview", "The message text", "idempotencyKey", "Key a real provider would receive"),
+            Map.of("result", ToolOutput.required(Type.TEXT, "What was recorded"),
+                    "simulated", ToolOutput.required(Type.BOOLEAN, "Always true"),
+                    "preview", ToolOutput.required(Type.TEXT, "The message text"),
+                    "idempotencyKey", ToolOutput.required(Type.TEXT, "Key a real provider would receive")),
             TextTransformTool.orderedMap("channel", "One of EMAIL, SLACK",
                     "message", "Message text (max 500 chars); omit when using inputFrom",
-                    "inputFrom", "Optional: id of a dependency whose 'result' is used as the message"));
+                    "inputFrom", "Optional: id of a dependency whose 'result' is used as the message"),
+            Map.of(), ToolAudit.ofParams("channel").andOutputs("idempotencyKey"));
 
     @Override
     public ToolDefinition definition() {

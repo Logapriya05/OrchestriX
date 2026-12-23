@@ -10,6 +10,7 @@ import com.orchestrix.execution.domain.TaskExecution;
 import com.orchestrix.execution.domain.TaskExecutionRepository;
 import com.orchestrix.execution.domain.WorkflowExecution;
 import com.orchestrix.execution.domain.WorkflowExecutionRepository;
+import com.orchestrix.tool.ToolRegistry;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,9 +66,11 @@ public class TaskClaimer {
     private final EventRecorder events;
     private final ObjectMapper mapper;
     private final InboxService inbox;
+    private final ToolRegistry tools;
 
     public TaskClaimer(JdbcTemplate jdbc, TaskExecutionRepository tasks, WorkflowExecutionRepository executions,
-                       EventRecorder events, ObjectMapper mapper, InboxService inbox) {
+                       EventRecorder events, ObjectMapper mapper, InboxService inbox, ToolRegistry tools) {
+        this.tools = tools;
         this.inbox = inbox;
         this.jdbc = jdbc;
         this.tasks = tasks;
@@ -136,6 +139,7 @@ public class TaskClaimer {
         // Loaded after the UPDATE in the same transaction, so these entities reflect the claim.
         TaskExecution task = tasks.findById(claimed.get(0)).orElseThrow();
         WorkflowExecution execution = executions.findById(task.getExecutionId()).orElseThrow();
+        Map<String, Object> params = readMap(task.getInputJson());
         Map<String, Map<String, Object>> upstream = new HashMap<>();
         for (TaskExecution dep : tasks.findAllById(task.getDependsOn())) {
             if (dep.getOutputJson() != null) {
@@ -144,10 +148,11 @@ public class TaskClaimer {
         }
         events.record(execution.getWorkspaceId(), Actor.worker(workerId), "TASK_STARTED", "TASK", task.getId(),
                 execution.getId(), Map.of("taskKey", task.getTaskKey(), "status", "RUNNING",
-                        "attempt", task.getAttemptCount(), "leaseExpiresAt", task.getLeaseExpiresAt().toString()));
+                        "attempt", task.getAttemptCount(), "leaseExpiresAt", task.getLeaseExpiresAt().toString()),
+                tools.find(task.getTaskType()).map(tool -> tool.definition().auditOfCall(params)).orElse(Map.of()));
         return Optional.of(new ClaimedTask(task.getId(), execution.getId(), execution.getWorkspaceId(),
-                execution.getRequestedBy(), task.getTaskKey(), task.getTaskType(), readMap(task.getInputJson()),
-                upstream, task.getAttemptCount(), workerId));
+                execution.getRequestedBy(), task.getTaskKey(), task.getTaskType(), params,
+                upstream, task.getAttemptCount(), workerId, execution.getTraceParent()));
     }
 
     private Map<String, Object> readMap(String json) {

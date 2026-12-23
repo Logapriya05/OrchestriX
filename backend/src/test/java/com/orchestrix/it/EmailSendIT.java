@@ -46,12 +46,13 @@ class EmailSendIT extends IntegrationTestBase {
     static final Map<String, String> bodiesByKey = new HashMap<>();
     static final List<JsonNode> delivered = new ArrayList<>();
     static final List<String> keysSeen = new ArrayList<>();
+    static final List<String> authorizations = new ArrayList<>();
     static final HttpServer PROVIDER = startProvider();
 
     @DynamicPropertySource
     static void emailSettings(DynamicPropertyRegistry registry) {
         registry.add("orchestrix.email.enabled", () -> true);
-        registry.add("orchestrix.email.api-key", () -> "test-key-not-real");
+        registry.add("RESEND_API_KEY", () -> "test-key-not-real");
         registry.add("orchestrix.email.allowed-recipients", () -> "Owner@example.com, second@example.com");
         registry.add("orchestrix.email.base-url", () -> "http://127.0.0.1:" + PROVIDER.getAddress().getPort());
     }
@@ -71,6 +72,7 @@ class EmailSendIT extends IntegrationTestBase {
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         String key = exchange.getRequestHeaders().getFirst("Idempotency-Key");
         keysSeen.add(key);
+        authorizations.add(exchange.getRequestHeaders().getFirst("Authorization"));
         Behaviour behaviour = behaviours.isEmpty() ? Behaviour.NORMAL : behaviours.poll();
         if (behaviour == Behaviour.RATE_LIMIT) {
             answer(exchange, 429, "{\"name\":\"rate_limit_exceeded\"}");
@@ -124,6 +126,7 @@ class EmailSendIT extends IntegrationTestBase {
         bodiesByKey.clear();
         delivered.clear();
         keysSeen.clear();
+        authorizations.clear();
     }
 
     private static final String SEND = """
@@ -168,6 +171,12 @@ class EmailSendIT extends IntegrationTestBase {
             assertThat(email.path("subject").asText()).isEqualTo("Status");
             assertThat(email.path("text").asText()).isEqualTo("DEPLOY DONE");
         });
+        assertThat(authorizations).containsExactly("Bearer test-key-not-real");
+        // Who it went to and the provider's id are on record; the message and the key are not.
+        String audit = jdbc.queryForObject("SELECT string_agg(metadata::text, ' ') FROM audit_events", String.class);
+        assertThat(audit).contains("owner@example.com", "email-1").doesNotContain("DEPLOY DONE", "test-key-not-real");
+        assertThat(jdbc.queryForObject("SELECT string_agg(payload::text, ' ') FROM outbox_events", String.class))
+                .doesNotContain("owner@example.com", "test-key-not-real");
     }
 
     @Test
@@ -188,7 +197,7 @@ class EmailSendIT extends IntegrationTestBase {
     private void sendThenCrash() throws Exception {
         var claim = claimer.claimNext("worker-that-crashed", 60_000).orElseThrow();
         tool.execute(new ToolContext(claim.taskId(), claim.executionId() + ":send", claim.attempt(), claim.params(),
-                claim.upstreamOutputs()));
+                claim.upstreamOutputs(), Map.of("api-key", "test-key-not-real")));
         jdbc.update("UPDATE task_executions SET lease_expires_at = now() - interval '1 second' WHERE id = ?", claim.taskId());
         assertThat(recovery.recoverExpired()).isEqualTo(1);
     }

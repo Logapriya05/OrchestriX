@@ -17,6 +17,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class OrchestrixMetrics {
 
+    /** WorkerHeartbeat.ALIVE_SECONDS */
+    private static final String ALIVE = " WHERE last_seen_at > now() - INTERVAL '15 seconds'";
+
     private final MeterRegistry registry;
 
     public OrchestrixMetrics(MeterRegistry registry, JdbcTemplate jdbc) {
@@ -30,6 +33,11 @@ public class OrchestrixMetrics {
         Gauge.builder("orchestrix.tasks.running", jdbc,
                         db -> count(db, "SELECT count(*) FROM task_executions WHERE status = 'RUNNING'"))
                 .description("Tasks currently leased by a worker").register(registry);
+        Gauge.builder("orchestrix.workers.alive", jdbc, db -> count(db, "SELECT count(*) FROM worker_nodes" + ALIVE))
+                .description("Worker processes seen in the last seconds, over all nodes").register(registry);
+        Gauge.builder("orchestrix.workers.capacity", jdbc,
+                        db -> count(db, "SELECT COALESCE(sum(slots), 0) FROM worker_nodes" + ALIVE))
+                .description("Tasks all living workers can run at once").register(registry);
     }
 
     private static double count(JdbcTemplate jdbc, String sql) {
@@ -73,6 +81,11 @@ public class OrchestrixMetrics {
     /** An outbox event that can never be sent. Someone has to look at it. */
     public void outboxEventSetAside() {
         Counter.builder("orchestrix.outbox.set_aside").register(registry).increment();
+    }
+
+    /** Events published to Kafka that the task consumer has not handled yet; NaN while unknown. */
+    public void consumerLag(Supplier<Number> lag) {
+        Gauge.builder("orchestrix.events.consumer_lag", lag).register(registry);
     }
 
     /** A consumed event that went to the dead-letter topic. */

@@ -31,7 +31,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 public abstract class IntegrationTestBase {
 
     @ServiceConnection
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
+            // Spring keeps the context of every test class setup open, each with its own connection pool,
+            // and together they pass PostgreSQL's default limit of 100.
+            .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=300");
 
     static {
         if (org.testcontainers.DockerClientFactory.instance().isDockerAvailable()) {
@@ -50,7 +53,8 @@ public abstract class IntegrationTestBase {
     void cleanDatabase() {
         jdbc.execute("""
                 TRUNCATE audit_events, outbox_events, inbox_events, approval_requests, task_dependencies, task_executions,
-                         workflow_executions, workflow_proposals, ai_requests, workflow_versions, workflow_definitions
+                         workflow_executions, workflow_proposals, ai_requests, workflow_versions, workflow_definitions,
+                         worker_nodes
                 RESTART IDENTITY CASCADE""");
         jdbc.update("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (1, 2, 'MEMBER') ON CONFLICT DO NOTHING");
     }

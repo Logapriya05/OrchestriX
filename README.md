@@ -152,7 +152,7 @@ cd ../frontend && npm install && npm run lint && npm run build
 cd .. && node scripts/smoke-test.mjs           # end-to-end check against a running backend
 ```
 
-There are 170 backend tests: 60 unit tests and 110 integration tests on 23 December 2026. Integration tests start
+There are 187 backend tests: 65 unit tests and 122 integration tests on 23 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
 everything on each pull request and on every push to `main`.
@@ -209,11 +209,12 @@ against a local stand-in for Resend, not yet against the real service. The publi
 
 `/actuator/prometheus` exports task runs by tool and outcome, task duration, queue depth,
 outbox backlog, lease recoveries, stale results, AI calls/tokens/cost and the AI circuit breaker
-state. Every request also gets a trace id in its log lines; spans are exported only if you set
-`MANAGEMENT_OTLP_TRACING_ENDPOINT` (for example to a local Jaeger or Grafana Tempo).
+state. Every request also gets a trace id in its log lines. Set
+`MANAGEMENT_OTLP_TRACING_ENDPOINT=http://localhost:4318/v1/traces` to see a request and the tasks it started as
+one trace in Jaeger.
 
 ```bash
-docker compose --profile observability up -d   # Prometheus :9090 + Grafana :3000 (~512 MB together)
+docker compose --profile observability up -d   # Prometheus :9090, Grafana :3000, Jaeger :16686 (~770 MB)
 ```
 
 Open http://localhost:3000 and pick the "OrchestriX operations" dashboard.
