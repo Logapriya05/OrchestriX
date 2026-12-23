@@ -1,10 +1,15 @@
 package com.orchestrix.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.orchestrix.common.api.ApiException;
+import com.orchestrix.identity.MembershipService;
+import com.orchestrix.identity.WorkspaceContext;
 import com.orchestrix.identity.domain.WorkspaceRole;
 import com.orchestrix.tool.ToolRegistry;
 import com.orchestrix.workflow.spec.WorkflowSpecParser;
@@ -46,6 +51,7 @@ class DemoProfileIT {
     @Autowired WorkflowSpecParser parser;
     @Autowired WorkflowValidator validator;
     @Autowired ToolRegistry tools;
+    @Autowired MembershipService memberships;
 
     @Test
     void everySampleWorkflowIsPublishedAndPassesNormalValidation() {
@@ -54,6 +60,16 @@ class DemoProfileIT {
 
         assertThat(definitions).hasSize(3).allSatisfy(json ->
                 assertThat(validator.validateForRole(parser.parse(json), WorkspaceRole.MEMBER)).isEmpty());
+    }
+
+    @Test
+    void visitorsCannotRegisterOrChangeMembers() throws Exception {
+        mvc.perform(get("/api/v1/auth/options")).andExpect(status().isOk()).andExpect(jsonPath("$.selfService").value(false));
+        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content("""
+                {"email":"visitor@example.com","password":"a long enough password","displayName":"Visitor"}"""))
+                .andExpect(status().isForbidden());
+        assertThatThrownBy(() -> memberships.remove(new WorkspaceContext(1L, 1L, WorkspaceRole.ADMIN), 2L))
+                .isInstanceOf(ApiException.class);
     }
 
     @Test

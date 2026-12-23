@@ -6,6 +6,7 @@ import logoWordmark from './assets/logo-wordmark.png'
 import { navigate } from './hooks.ts'
 import { ExecutionPage } from './ExecutionPage.tsx'
 import { LoginPage } from './LoginPage.tsx'
+import { CreateWorkspace, MembersPage } from './MembersPage.tsx'
 import { ProposalsPage } from './ProposalsPage.tsx'
 import { SchedulesPage } from './SchedulesPage.tsx'
 import { WorkflowDetailPage } from './WorkflowDetailPage.tsx'
@@ -37,10 +38,31 @@ export default function App() {
     }
   }, [])
 
-  if (checking) return <p className="muted app">Loading…</p>
-  if (!user) return <LoginPage onLogin={(u) => { setUser(u); setWorkspaceId(session.workspace()) }} />
+  function signedIn(next: User) {
+    setUser(next)
+    setWorkspaceId(session.workspace())
+  }
 
+  async function refreshUser() {
+    signedIn(await api.me())
+  }
+
+  if (checking) return <p className="muted app">Loading…</p>
+  if (!user) return <LoginPage onLogin={signedIn} />
+
+  const signOut = () => { session.clear(); setUser(null) }
+  if (user.workspaces.length === 0) {
+    return (
+      <div className="login stack">
+        <p>You are not a member of any workspace. Ask an admin to add {user.email}, or create your own.</p>
+        <CreateWorkspace onCreated={refreshUser} />
+        <button className="secondary" onClick={signOut}>Sign out</button>
+      </div>
+    )
+  }
   const membership = user.workspaces.find((w) => w.id === workspaceId) ?? user.workspaces[0]
+  // Every call sends the stored workspace; after losing access to it, fall back to one that works.
+  if (session.workspace() !== membership.id) session.setWorkspace(membership.id)
   const isOperator = membership.role === 'OPERATOR' || membership.role === 'ADMIN'
 
   function switchWorkspace(id: number) {
@@ -52,9 +74,10 @@ export default function App() {
   let page
   let match
   if ((match = hash.match(/^#\/workflows\/(\d+)$/))) page = <WorkflowDetailPage key={`${membership.id}-${match[1]}`} id={Number(match[1])} />
-  else if ((match = hash.match(/^#\/executions\/(\d+)$/))) page = <ExecutionPage key={`${membership.id}-${match[1]}`} id={Number(match[1])} role={membership.role} />
+  else if ((match = hash.match(/^#\/executions\/(\d+)$/))) page = <ExecutionPage key={`${membership.id}-${match[1]}`} id={Number(match[1])} role={membership.role} user={user} onSwitchUser={signedIn} />
   else if (hash === '#/schedules') page = <SchedulesPage key={membership.id} userId={user.id} isOperator={isOperator} />
   else if (hash === '#/proposals') page = <ProposalsPage key={membership.id} />
+  else if (hash === '#/members') page = <MembersPage key={membership.id} user={user} role={membership.role} onChange={refreshUser} />
   else if (hash === '#/admin' && isOperator) page = <AdminPage key={membership.id} />
   else page = <WorkflowsPage key={membership.id} />
 
@@ -75,6 +98,7 @@ export default function App() {
           {tab('#/workflows', 'Workflows')}
           {tab('#/schedules', 'Schedules')}
           {tab('#/proposals', 'AI proposals')}
+          {tab('#/members', 'Members')}
           {isOperator && tab('#/admin', 'Operations')}
         </nav>
         <div className="row user">
@@ -82,7 +106,7 @@ export default function App() {
             {user.workspaces.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.role.toLowerCase()})</option>)}
           </select>
           <span className="muted">{user.email}</span>
-          <button className="secondary" onClick={() => { session.clear(); setUser(null) }}>Sign out</button>
+          <button className="secondary" onClick={signOut}>Sign out</button>
         </div>
       </header>
       <main>{page}</main>

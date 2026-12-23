@@ -18,8 +18,16 @@ management:
       exposure:
         include: health,info
 
+logging:
+  structured:
+    format:
+      # One JSON object per line, with trace, run and task ids as fields.
+      console: ecs
+
 orchestrix:
   security:
+    # The logins are public, so a visitor must not be able to add accounts or change roles.
+    self-service: false
     # No fallback: the default signing key is in the repository, so anyone could forge tokens with it.
     jwt-secret: ${ORCHESTRIX_JWT_SECRET}
     login:
@@ -30,6 +38,9 @@ orchestrix:
   worker:
     # Two of the four database connections stay free for web requests.
     concurrency: ${ORCHESTRIX_WORKER_CONCURRENCY:2}
+  limits:
+    workflow-changes-per-minute: 30
+    runs-per-minute: 60
   schedules:
     # Anyone can add schedules to the shared demo.
     max-per-workspace: 5

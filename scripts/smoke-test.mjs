@@ -90,7 +90,8 @@ check('flaky task retried and succeeded on attempt 3', waiting.tasks.find((t) =>
 
 const approval = waiting.approvals.find((a) => a.status === 'PENDING')
 check('outsider cannot approve', (await call('POST', `/api/v1/approvals/${approval.id}/approve`, { token: outsider, workspace: 2 })).status === 404)
-check('member approves', (await call('POST', `/api/v1/approvals/${approval.id}/approve`, { token: member, body: { comment: 'smoke' } })).status === 204)
+check('the member who started the run cannot approve it', (await call('POST', `/api/v1/approvals/${approval.id}/approve`, { token: member })).status === 403)
+check('another member approves', (await call('POST', `/api/v1/approvals/${approval.id}/approve`, { token: admin, body: { comment: 'smoke' } })).status === 204)
 
 const done = await waitFor(member, ex, (e) => e.status === 'COMPLETED' || e.status === 'FAILED')
 check('execution COMPLETED', done.status === 'COMPLETED', done.status)

@@ -10,8 +10,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.orchestrix.common.config.OrchestrixProperties;
+import com.orchestrix.common.observability.OrchestrixMetrics;
 import com.orchestrix.events.OutboxPublisher;
 import java.util.concurrent.CompletableFuture;
+import org.apache.kafka.common.errors.RecordTooLargeException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -23,6 +25,7 @@ class OutboxPublisherIT extends IntegrationTestBase {
 
     @Autowired OrchestrixProperties properties;
     @Autowired PlatformTransactionManager transactionManager;
+    @Autowired OrchestrixMetrics metrics;
 
     @SuppressWarnings("unchecked")
     private final KafkaTemplate<String, String> broker = mock(KafkaTemplate.class);
@@ -35,7 +38,7 @@ class OutboxPublisherIT extends IntegrationTestBase {
     }
 
     private OutboxPublisher publisher() {
-        return new OutboxPublisher(jdbc, broker, properties, transactionManager);
+        return new OutboxPublisher(jdbc, broker, properties, transactionManager, metrics);
     }
 
     @Test
@@ -51,6 +54,23 @@ class OutboxPublisherIT extends IntegrationTestBase {
         // The second event was never attempted, so it cannot overtake the first one.
         verify(broker, never()).send(anyString(), anyString(), org.mockito.ArgumentMatchers.contains("SECOND"));
         assertThat(second).isGreaterThan(first);
+    }
+
+    @Test
+    void anEventKafkaCanNeverAcceptIsSetAsideAndDoesNotBlockTheRest() {
+        long tooLarge = insertEvent("TOO_LARGE", 7);
+        long next = insertEvent("NEXT", 8);
+        when(broker.send(anyString(), anyString(), org.mockito.ArgumentMatchers.contains("TOO_LARGE")))
+                .thenReturn(CompletableFuture.failedFuture(new RecordTooLargeException("too large")));
+        when(broker.send(anyString(), anyString(), org.mockito.ArgumentMatchers.contains("NEXT")))
+                .thenReturn(CompletableFuture.completedFuture(new SendResult<>(null, null)));
+
+        assertThat(publisher().publishBatch()).isEqualTo(1);
+
+        assertThat(jdbc.queryForObject("SELECT failed_at IS NOT NULL AND last_error LIKE '%too large%' FROM outbox_events WHERE id = ?",
+                Boolean.class, tooLarge)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT published_at IS NOT NULL FROM outbox_events WHERE id = ?", Boolean.class, next)).isTrue();
+        assertThat(publisher().publishBatch()).isZero(); // the failed event is not tried again by itself
     }
 
     @Test

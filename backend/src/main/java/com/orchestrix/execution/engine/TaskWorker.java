@@ -3,6 +3,7 @@ package com.orchestrix.execution.engine;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orchestrix.common.config.OrchestrixProperties;
+import com.orchestrix.common.limits.WorkspaceRateLimits;
 import com.orchestrix.common.observability.OrchestrixMetrics;
 import com.orchestrix.identity.WorkspaceAccessService;
 import com.orchestrix.identity.domain.WorkspaceRole;
@@ -15,6 +16,7 @@ import jakarta.annotation.PreDestroy;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -28,6 +30,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 
 /**
@@ -60,10 +63,12 @@ public class TaskWorker {
     private final AtomicLong processed = new AtomicLong();
     private final AtomicReference<Instant> lastPollAt = new AtomicReference<>();
     private final OrchestrixMetrics metrics;
+    private final WorkspaceRateLimits rateLimits;
 
     public TaskWorker(TaskClaimer claimer, ExecutionEngine engine, ToolRegistry tools, WorkspaceAccessService access,
                       ConcurrencyRetry retry, ObjectMapper mapper, Clock clock, OrchestrixProperties properties,
-                      OrchestrixMetrics metrics) {
+                      OrchestrixMetrics metrics, WorkspaceRateLimits rateLimits) {
+        this.rateLimits = rateLimits;
         this.claimer = claimer;
         this.engine = engine;
         this.tools = tools;
@@ -102,10 +107,27 @@ public class TaskWorker {
     }
 
     private void process(ClaimedTask task, String path) {
+        // Every log line below, and in the engine calls, names the run and task it belongs to.
+        MDC.put("executionId", String.valueOf(task.executionId()));
+        MDC.put("taskId", String.valueOf(task.taskId()));
+        MDC.put("taskKey", task.taskKey());
+        MDC.put("attempt", String.valueOf(task.attempt()));
+        MDC.put("worker", task.workerId());
+        try {
+            runAndReport(task, path);
+        } finally {
+            List.of("executionId", "taskId", "taskKey", "attempt", "worker").forEach(MDC::remove);
+        }
+    }
+
+    private void runAndReport(ClaimedTask task, String path) {
         long started = System.nanoTime();
         TaskOutcome outcome = execute(task);
         metrics.taskExecuted(task.taskType(), outcome instanceof TaskOutcome.Failure f ? f.category() : "SUCCESS", path,
                 Duration.ofNanos(System.nanoTime() - started));
+        if (outcome instanceof TaskOutcome.Failure failure) {
+            log.info("Attempt failed: {} ({})", failure.category(), failure.retryable() ? "can be retried" : "final");
+        }
         boolean applied = retry.run("complete", () -> engine.completeTask(task, outcome));
         if (!applied) {
             metrics.staleResultDiscarded();
@@ -138,6 +160,11 @@ public class TaskWorker {
         if (!paramErrors.isEmpty()) {
             return new TaskOutcome.Failure(false, "INVALID_INPUT", String.join("; ", paramErrors));
         }
+        long waitMs = rateLimits.toolCall(task.workspaceId(), definition.name(), definition.rateLimitPerMinute());
+        if (waitMs > 0) {
+            return new TaskOutcome.Failure(true, "RATE_LIMITED", "This workspace may use '" + definition.name() + "' "
+                    + definition.rateLimitPerMinute() + " times per minute", Duration.ofMillis(waitMs));
+        }
         ToolContext context = new ToolContext(task.taskId(), task.executionId() + ":" + task.taskKey(),
                 task.attempt(), task.params(), task.upstreamOutputs());
         Future<Map<String, Object>> future = handlerExecutor.submit(() -> handler.execute(context));
@@ -147,6 +174,9 @@ public class TaskWorker {
                 future.cancel(true);
                 // Another worker owns the task now; completeTask will discard this outcome as stale.
                 return new TaskOutcome.Failure(true, "LEASE_LOST", "Lease was taken over while the tool was running");
+            }
+            if (!output.containsKey("result") || !definition.outputs().keySet().containsAll(output.keySet())) {
+                return new TaskOutcome.Failure(false, "INVALID_OUTPUT", "Tool output does not match its declared outputs");
             }
             byte[] json = mapper.writeValueAsBytes(output);
             if (json.length > MAX_OUTPUT_BYTES) {
@@ -163,10 +193,11 @@ public class TaskWorker {
                 return new TaskOutcome.Failure(toolError.isRetryable(), toolError.getCategory(), toolError.getMessage());
             }
             log.error("Tool {} crashed on task {}", definition.name(), task.taskId(), e.getCause());
-            return new TaskOutcome.Failure(true, "HANDLER_ERROR", "Unexpected tool error");
+            // Ambiguous like a timeout: the tool may have crashed after its effect.
+            return new TaskOutcome.Failure(definition.idempotent(), "HANDLER_ERROR", "Unexpected tool error");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return new TaskOutcome.Failure(true, "INTERRUPTED", "Worker was interrupted");
+            return new TaskOutcome.Failure(definition.idempotent(), "INTERRUPTED", "Worker was interrupted");
         } catch (JsonProcessingException e) {
             return new TaskOutcome.Failure(false, "INVALID_OUTPUT", "Tool output is not serializable");
         }

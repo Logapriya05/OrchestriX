@@ -30,6 +30,16 @@ public class WorkspaceMember {
     protected WorkspaceMember() {
     }
 
+    public WorkspaceMember(Long workspaceId, Long userId, WorkspaceRole role) {
+        this.workspaceId = workspaceId;
+        this.userId = userId;
+        this.role = role;
+    }
+
+    public void changeRole(WorkspaceRole newRole) {
+        this.role = newRole;
+    }
+
     public Long getWorkspaceId() {
         return workspaceId;
     }

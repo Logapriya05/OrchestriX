@@ -13,7 +13,15 @@ public final class ExecutionDtos {
     public record TaskDto(Long id, String taskKey, String taskType, String status, boolean requiresApproval,
                           int attemptCount, int maxAttempts, List<String> dependsOn, JsonNode input, JsonNode output,
                           String errorCategory, String errorMessage, String leaseOwner, Instant leaseExpiresAt,
-                          Instant nextAttemptAt, Instant startedAt, Instant completedAt) {
+                          Instant nextAttemptAt, Instant startedAt, Instant completedAt, List<AttemptDto> attempts) {
+    }
+
+    /**
+     * One try at a task, read from the audit trail. The number starts again at 1 after an operator retry.
+     * outcome is RUNNING, SUCCEEDED, RETRY_SCHEDULED, FAILED, LEASE_EXPIRED, TIMED_OUT or OUTCOME_UNKNOWN.
+     */
+    public record AttemptDto(int number, String worker, Instant startedAt, Instant finishedAt, String outcome,
+                             String errorCategory, String error) {
     }
 
     public record ApprovalDto(Long id, Long taskExecutionId, String taskKey, String status, Long requestedBy,

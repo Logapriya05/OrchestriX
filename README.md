@@ -70,22 +70,24 @@ How the engine handles the hard parts:
 | Problem | Approach |
 |---|---|
 | Two workers want the same task | One `UPDATE` with `FOR UPDATE SKIP LOCKED` claims it, so only one succeeds |
-| A worker dies during a task | Its lease expires, and another worker runs the task again |
+| A worker dies during a task | Its lease expires, and another worker runs the task again, unless the task is unsafe to repeat; then a person decides |
+| Someone approves their own request | Refused: the approver must be a different member from the one who started the run |
 | A slow worker reports after losing its task | The result is refused, because the worker and attempt number no longer match |
 | The process dies between saving state and publishing an event | Both are written in one transaction (outbox), and consumers ignore repeated events (inbox) |
 | An email could be sent twice after a crash | A delivery record and the provider's idempotency key stop the second send |
 | AI suggests something unsafe | It passes the same validation as a hand-written workflow, and becomes a draft that a person must publish |
 
-Tasks run **at least once**, not exactly once: a task interrupted by a crash starts again, but only one result is recorded.
+Tasks that are safe to repeat run **at least once**, not exactly once: one interrupted by a crash starts again, but only one result is recorded.
 
-More detail: [architecture](docs/architecture.md), [23 design decisions](DECISIONS.md),
-[threat model](docs/threat-model.md).
+More detail: [architecture](docs/architecture.md), [design decisions](DECISIONS.md),
+[threat model](docs/threat-model.md), [what happens when something fails](docs/failure-modes.md),
+[operator guide](docs/runbook.md).
 
 ## Try it in two minutes
 
 1. Open the [live demo](https://orchestrix-demo.onrender.com) and sign in with the account above.
 2. Run **Weather alert with approval**. One task fails twice and is retried, then the run waits for you.
-3. Approve it, and read the timeline of every state change.
+3. You cannot approve your own run, so press **Continue as member@demo.local**, then **Approve**. Read the timeline of every state change.
 4. Run **Provider outage**, which always fails, then retry it from **Operations**.
 
 The demo is shared, so please do not enter anything private.
@@ -96,14 +98,15 @@ The demo is shared, so please do not enter anything private.
 
 | Area | Implemented |
 |---|---|
-| Identity | JWT login (BCrypt passwords), workspace membership with MEMBER / OPERATOR / ADMIN roles, checked from the DB on every request |
+| Identity | JWT login (BCrypt passwords), workspace membership with MEMBER / OPERATOR / ADMIN roles, checked from the DB on every request; sign-up and member management (off in the demo) |
+| Limits | Per workspace: workflow changes, runs, calls per tool, AI calls and a daily AI budget. Finished runs are deleted after 90 days ([data retention](docs/data-retention.md)) |
 | Workflows | Create, list, get; immutable versions (DRAFT → VALIDATED → PUBLISHED → ARCHIVED); one published version per workflow (DB-enforced) |
 | Validation | Strict JSON schema, unique ids, allowlisted task types, per-tool parameter schemas, dependency references, cycle detection (Kahn), max 25 tasks / depth 10, role check per tool |
 | Execution | Deterministic scheduler, `SELECT … FOR UPDATE SKIP LOCKED` task claims with leases, data passing between tasks (`inputFrom`), output size limit |
 | Parallelism | Each node runs up to 4 tasks at once (configurable) and claims a task only when a slot is free; add nodes to scale out |
 | Schedules | Five-field cron with a time zone; one run per fire time even with several nodes; after downtime, one catch-up run |
 | Failure handling | Retryable vs permanent errors, bounded exponential backoff with jitter, lease renewal while a tool runs, lease-expiry recovery, stale-result fencing, cooperative cancel, operator retry, overall run timeout |
-| Approvals | Tool-level (`notify.mock`) or task-level approval gates; approve/reject API and UI; unanswered approvals expire |
+| Approvals | Tool-level (`notify.mock`) or task-level approval gates; approve/reject API and UI; nobody can approve a run they started; unanswered approvals expire |
 | Audit | Every transition writes an audit row and an outbox row in the same transaction; per-execution timeline API |
 | AI | Provider-neutral `AiGateway`, deterministic fake provider, versioned prompt, call log (model, tokens, latency, outcome), proposal review (accept as draft / reject) |
 | UI | React + TypeScript: workflows, versions, live run view with tasks / approvals / timeline, AI proposals, operations page |
@@ -134,6 +137,8 @@ people can reach it, set `ORCHESTRIX_JWT_SECRET` to your own long random string.
 Sign in with a demo account (password `orchestrix-demo`): `admin@demo.local` (ADMIN),
 `member@demo.local` (MEMBER), `outsider@demo.local` (ADMIN of a different workspace, for isolation demos).
 
+To run everything in containers instead: `docker compose --profile app up --build`, then open http://localhost:8080.
+
 Stop: `Ctrl+C` the backend and frontend, then `docker compose stop db`
 (`docker compose down -v` also deletes the data volume).
 
@@ -147,7 +152,7 @@ cd ../frontend && npm install && npm run lint && npm run build
 cd .. && node scripts/smoke-test.mjs           # end-to-end check against a running backend
 ```
 
-There are over 140 backend tests: 60 unit tests and 88 integration tests on 23 December 2026. Integration tests start
+There are over 160 backend tests: 60 unit tests and 108 integration tests on 23 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
 everything on each pull request and on every push to `main`.
@@ -163,7 +168,7 @@ ORCHESTRIX_KAFKA_ENABLED=true ./mvnw spring-boot:run
 
 The outbox publisher sends committed `outbox_events` rows to the `orchestrix.events` topic
 (keyed by execution id). A consumer claims the task named in each "task READY" event, and an
-`inbox_events` table makes redelivered events a no-op. The poller stays on as a safety net.
+`inbox_events` table makes redelivered events a no-op. Events the consumer cannot read go to a dead-letter topic. The poller stays on as a safety net.
 
 ### A real AI model
 
@@ -239,12 +244,16 @@ database. Steps: [docs/deployment.md](docs/deployment.md).
 
 ## API
 
-Base path `/api/v1`. Every call except login needs `Authorization: Bearer <token>` and
+Base path `/api/v1`. Every call except sign-in and sign-up needs `Authorization: Bearer <token>` and
 `X-Workspace-Id: <id>`. Errors are RFC 7807 Problem Details.
 
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/auth/login` | email + password → token |
+| POST | `/auth/register` | creates an account and its first workspace |
+| POST | `/workspaces` | the caller becomes its ADMIN |
+| GET/POST | `/members` | list / add an existing account (ADMIN) |
+| PATCH/DELETE | `/members/{userId}` | change role / remove (ADMIN) |
 | GET | `/me` | current user and memberships |
 | GET | `/tools` | the tool allowlist with parameter docs |
 | POST/GET | `/workflows` | create (DRAFT v1) / list |
@@ -256,7 +265,7 @@ Base path `/api/v1`. Every call except login needs `Authorization: Bearer <token
 | GET | `/executions/{id}` , `/executions/{id}/timeline` | status, tasks, approvals / audit timeline |
 | POST | `/executions/{id}/cancel` | requester or OPERATOR+ |
 | POST | `/executions/{id}/retry` | OPERATOR+, FAILED/TIMED_OUT only |
-| POST | `/approvals/{id}/approve` , `/approvals/{id}/reject` | optional comment |
+| POST | `/approvals/{id}/approve` , `/approvals/{id}/reject` | optional comment; 403 if you approve your own run |
 | POST/GET | `/schedules` | create a cron schedule / list |
 | PATCH/DELETE | `/schedules/{id}` | change, pause or delete |
 | POST/GET | `/workflow-proposals` | AI proposal from a goal / list |
@@ -277,11 +286,9 @@ Full request/response examples: [docs/api-examples.md](docs/api-examples.md).
 
 This is a portfolio project, not a production system. The gaps that matter most:
 
-- **Approvals:** any member of a workspace can approve a waiting task, including the person who started the run.
-- **Repeats after a crash:** lease recovery runs a task again even if its tool is marked unsafe to repeat. Today that affects
-  only `notify.mock`, which sends nothing.
+- **Approvals:** the second person is checked per account, so someone with two accounts can approve their own run.
 - **Real services:** `email.send` is the only real integration, and it has not been tested against the real Resend service.
 - **AI:** no proposal quality has been measured with a real model.
-- **Accounts:** there is no sign-up or member management, and a login token cannot be revoked before it expires.
+- **Accounts:** email addresses are not verified, there is no password reset, and a login token cannot be revoked before it expires.
 
 The full list is in [docs/known-limitations.md](docs/known-limitations.md).

@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orchestrix.audit.AuditEventRepository;
 import com.orchestrix.common.api.ApiException;
 import com.orchestrix.execution.ExecutionDtos.ApprovalDto;
+import com.orchestrix.execution.ExecutionDtos.AttemptDto;
 import com.orchestrix.execution.ExecutionDtos.ExecutionDto;
 import com.orchestrix.execution.ExecutionDtos.ExecutionSummary;
 import com.orchestrix.execution.ExecutionDtos.TaskDto;
@@ -114,11 +115,13 @@ public class ExecutionService {
                 .orElseThrow(() -> ApiException.notFound("Execution " + executionId));
         List<TaskExecution> taskList = tasks.findByExecutionIdOrderByIdAsc(executionId);
         Map<Long, String> keys = taskList.stream().collect(Collectors.toMap(TaskExecution::getId, TaskExecution::getTaskKey));
+        Map<Long, List<AttemptDto>> attempts = AttemptHistory.from(audit.findByExecutionIdOrderByIdAsc(executionId), mapper);
         List<TaskDto> taskDtos = taskList.stream().map(t -> new TaskDto(t.getId(), t.getTaskKey(), t.getTaskType(),
                 t.getStatus().name(), t.isRequiresApproval(), t.getAttemptCount(), t.getMaxAttempts(),
                 t.getDependsOn().stream().map(keys::get).sorted().toList(), read(t.getInputJson()),
                 read(t.getOutputJson()), t.getErrorCategory(), t.getErrorMessage(), t.getLeaseOwner(),
-                t.getLeaseExpiresAt(), t.getNextAttemptAt(), t.getStartedAt(), t.getCompletedAt())).toList();
+                t.getLeaseExpiresAt(), t.getNextAttemptAt(), t.getStartedAt(), t.getCompletedAt(),
+                attempts.getOrDefault(t.getId(), List.of()))).toList();
         List<ApprovalDto> approvalDtos = approvals.findByExecutionIdOrderByIdAsc(executionId).stream()
                 .map(a -> new ApprovalDto(a.getId(), a.getTaskExecutionId(), keys.get(a.getTaskExecutionId()),
                         a.getStatus().name(), a.getRequestedBy(), a.getDecidedBy(), a.getDecidedAt(),

@@ -45,7 +45,9 @@ public class EmailSendTool implements ToolHandler {
         this.definition = new ToolDefinition("email.send", 1,
                 "Send a real email. Always requires human approval.", WorkspaceRole.MEMBER, true,
                 // Longer than the HTTP timeout, far shorter than the worker's lease.
-                ResendClient.REQUEST_TIMEOUT.plus(Duration.ofSeconds(4)), true, parameters);
+                ResendClient.REQUEST_TIMEOUT.plus(Duration.ofSeconds(4)), true, 20,
+                Map.of("result", "Who it was sent to", "alreadySent", "True if an earlier attempt sent it",
+                        "providerMessageId", "The provider's id for the email"), parameters);
     }
 
     @Override
