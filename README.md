@@ -26,13 +26,13 @@ Run it yourself with `node scripts/crash-demo.mjs`; [how it works](docs/crash-de
 |---|---|---|---|
 | Throughput, 300 runs started at once | 460 to 477 runs/min | **2,797 to 3,703 runs/min** | Workers run 4 tasks in parallel and no longer pause between batches |
 | 95th percentile run time, same test | 35.3 to 36.5 s | **3.3 to 4.6 s** | Same change |
-| Throughput, 2,000 runs started at once (median of 5) | 4,171 runs/min | **5,888 runs/min** | A faster query for claiming the next task |
-| Slowest of those five bursts | 1,551 runs/min | **4,093 runs/min** | Same change |
+| Throughput, 2,000 runs started at once (median of 5) | 3,580 runs/min | **4,762 runs/min** | A faster query for claiming the next task |
+| Slowest of those five bursts | 1,542 runs/min | **4,518 runs/min** | Same change |
 | Time until another worker takes over a killed worker's task (8 s lease) | 27 s | **8 to 11 s** | Each background job has its own thread |
 
 - **Setup:** one worker node, workflows of 4 tasks, on a 4 vCPU cloud container with a fast disk. The tasks do almost no work, so
   the throughput and run time rows show the engine's own speed. Bursts of 300 and of 2,000 are different tests, so compare
-  each row only with itself. The 27 s is a single measurement.
+  each row only with itself. The limit on starting runs was raised for the 2,000 bursts. The 27 s is a single measurement.
 - **Correctness:** every run in the load tests completed, and no task ran more than once.
 - **What changed in the query:** with a long queue, it could compare every waiting task with every running workflow to pick one.
   [How it was found and fixed](docs/claim-query.md).
@@ -152,7 +152,7 @@ cd ../frontend && npm install && npm run lint && npm run build
 cd .. && node scripts/smoke-test.mjs           # end-to-end check against a running backend
 ```
 
-There are over 160 backend tests: 60 unit tests and 108 integration tests on 23 December 2026. Integration tests start
+There are 170 backend tests: 60 unit tests and 110 integration tests on 23 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
 everything on each pull request and on every push to `main`.
