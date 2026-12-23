@@ -22,7 +22,9 @@ public class MockNotifyTool implements ToolHandler {
 
     private static final ToolDefinition DEFINITION = new ToolDefinition(
             "notify.mock", 1, "Send a notification (simulated). Always requires human approval.",
-            WorkspaceRole.MEMBER, true, Duration.ofSeconds(2), false,
+            WorkspaceRole.MEMBER, true, Duration.ofSeconds(2), false, 60,
+            TextTransformTool.orderedMap("result", "What was recorded", "simulated", "Always true",
+                    "preview", "The message text", "idempotencyKey", "Key a real provider would receive"),
             TextTransformTool.orderedMap("channel", "One of EMAIL, SLACK",
                     "message", "Message text (max 500 chars); omit when using inputFrom",
                     "inputFrom", "Optional: id of a dependency whose 'result' is used as the message"));

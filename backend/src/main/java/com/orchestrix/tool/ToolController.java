@@ -19,14 +19,16 @@ public class ToolController {
     }
 
     public record ToolDto(String name, int version, String description, String requiredRole,
-                          boolean requiresApproval, long timeoutMs, boolean idempotent, Map<String, String> parameters) {
+                          boolean requiresApproval, long timeoutMs, boolean idempotent, int rateLimitPerMinute,
+                          Map<String, String> outputs, Map<String, String> parameters) {
     }
 
     @GetMapping
     public List<ToolDto> list(@CurrentWorkspace WorkspaceContext workspace) {
         return registry.all().stream().map(ToolHandler::definition)
                 .map(d -> new ToolDto(d.name(), d.version(), d.description(), d.requiredRole().name(),
-                        d.requiresApproval(), d.timeout().toMillis(), d.idempotent(), d.parameters()))
+                        d.requiresApproval(), d.timeout().toMillis(), d.idempotent(), d.rateLimitPerMinute(),
+                        d.outputs(), d.parameters()))
                 .toList();
     }
 }

@@ -29,6 +29,29 @@ services:
     mem_limit: 256m
     restart: unless-stopped
 
+  # The whole app (API, worker, UI) in one container: docker compose --profile app up --build
+  app:
+    profiles: ["app"]
+    build: .
+    container_name: orchestrix-app
+    environment:
+      ORCHESTRIX_DB_URL: jdbc:postgresql://db:5432/${ORCHESTRIX_DB_NAME:-orchestrix}
+      ORCHESTRIX_DB_USER: ${ORCHESTRIX_DB_USER:-orchestrix}
+      ORCHESTRIX_DB_PASSWORD: ${ORCHESTRIX_DB_PASSWORD:-orchestrix}
+    ports:
+      - "${ORCHESTRIX_SERVER_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+    mem_limit: 512m
+    restart: unless-stopped
+
   kafka:
     profiles: ["kafka"]
     image: apache/kafka:3.9.2   # single-node KRaft, no ZooKeeper

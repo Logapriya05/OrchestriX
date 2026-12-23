@@ -103,7 +103,29 @@ curl -s "${H[@]}" -X POST $API/approvals/1/reject  -d '{"comment":"no"}'   # 204
 curl -s "${H[@]}" -X POST $API/executions/3/cancel                          # 200, execution CANCELLED
 curl -s "${H[@]}" -X POST $API/executions/3/retry                           # 200 (OPERATOR+), 409 unless FAILED/TIMED_OUT
 ```
-Deciding an approval twice → `409 "Approval is already APPROVED"`. Deciding after its `expiresAt` → `409 "Approval has expired"`. A MEMBER calling retry → `403 "This action requires the OPERATOR role"`.
+Approving a run you started → `403 "You started this run, so another member has to approve it"`. Deciding an approval twice → `409 "Approval is already APPROVED"`. Deciding after its `expiresAt` → `409 "Approval has expired"`. A MEMBER calling retry → `403 "This action requires the OPERATOR role"`.
+
+Each task also has `attempts`, one entry per try, oldest first:
+```json
+{ "number": 1, "worker": "worker-12b515d5#1", "startedAt": "2026-12-23T02:58:50.096Z", "finishedAt": "2026-12-23T02:58:50.140Z",
+  "outcome": "RETRY_SCHEDULED", "errorCategory": "PROVIDER_UNAVAILABLE", "error": "Simulated transient failure on attempt 1" }
+```
+
+## Accounts and members
+```bash
+curl -s -X POST $API/auth/register -H 'Content-Type: application/json' \
+  -d '{"email":"asha@example.com","password":"at least 12 characters","displayName":"Asha"}'      # 201, with a workspace
+curl -s "${H[@]}" -X POST $API/workspaces -d '{"name":"Second team"}'                             # 201 {"id":4}
+curl -s "${H[@]}" $API/members                                                                     # 200, list
+curl -s "${H[@]}" -X POST $API/members -d '{"email":"asha@example.com","role":"MEMBER"}'          # 204 (ADMIN)
+curl -s "${H[@]}" -X PATCH $API/members/4 -d '{"role":"OPERATOR"}'                                # 204 (ADMIN)
+curl -s "${H[@]}" -X DELETE $API/members/4                                                         # 204 (ADMIN)
+```
+Removing or demoting the last admin → `409 "A workspace needs at least one admin"`. With
+`ORCHESTRIX_SELF_SERVICE=false` every change → `403`; `GET /auth/options` tells the UI.
+
+## Limits
+Too many workflow changes, runs or AI calls in a minute, or a used-up daily AI budget → `429` with `Retry-After` in seconds.
 
 ## Schedules
 ```bash

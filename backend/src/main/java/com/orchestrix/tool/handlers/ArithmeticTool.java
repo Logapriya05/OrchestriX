@@ -23,7 +23,8 @@ public class ArithmeticTool implements ToolHandler {
 
     private static final ToolDefinition DEFINITION = new ToolDefinition(
             "math.arithmetic", 1, "Add, subtract, multiply or divide a list of numbers.",
-            WorkspaceRole.MEMBER, false, Duration.ofSeconds(2), true,
+            WorkspaceRole.MEMBER, false, Duration.ofSeconds(2), true, 0,
+            Map.of("result", "The number, as text"),
             TextTransformTool.orderedMap("operation", "One of ADD, SUBTRACT, MULTIPLY, DIVIDE",
                     "operands", "List of 1-10 numbers",
                     "inputFrom", "Optional: id of a dependency whose numeric 'result' becomes the first operand"));

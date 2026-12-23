@@ -27,6 +27,9 @@ import com.orchestrix.workflow.spec.WorkflowValidator;
 import jakarta.annotation.PreDestroy;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -63,6 +66,7 @@ public class ProposalService {
     private final ObjectMapper mapper;
     private final Clock clock;
     private final long timeoutMs;
+    private final BigDecimal dailyBudget;
     private final TransactionTemplate transactions;
     private final AiRateLimiter rateLimiter;
     private final CircuitBreaker breaker;
@@ -85,6 +89,7 @@ public class ProposalService {
         this.mapper = mapper;
         this.clock = clock;
         this.timeoutMs = properties.ai().timeoutMs();
+        this.dailyBudget = properties.ai().dailyBudgetUsd();
         this.transactions = new TransactionTemplate(transactionManager);
         this.rateLimiter = rateLimiter;
         this.breaker = aiCircuitBreaker.get();
@@ -98,6 +103,11 @@ public class ProposalService {
     public ProposalDto create(WorkspaceContext ctx, String goal) {
         if (!rateLimiter.tryAcquire(ctx.workspaceId())) {
             throw ApiException.tooManyRequests("AI proposal limit for this workspace reached; try again in a minute").retryAfter(60);
+        }
+        Instant today = clock.instant().truncatedTo(ChronoUnit.DAYS);
+        if (dailyBudget.signum() > 0 && aiRequests.costSince(ctx.workspaceId(), today).compareTo(dailyBudget) >= 0) {
+            throw ApiException.tooManyRequests("This workspace has used its AI budget for today; it resets at 00:00 UTC")
+                    .retryAfter(Duration.between(clock.instant(), today.plus(1, ChronoUnit.DAYS)).toSeconds() + 1);
         }
         AiPrompt prompt = prompts.workflowProposal(goal.strip());
         long started = System.nanoTime();

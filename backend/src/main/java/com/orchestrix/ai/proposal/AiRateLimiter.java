@@ -1,11 +1,8 @@
 package com.orchestrix.ai.proposal;
 
 import com.orchestrix.common.config.OrchestrixProperties;
+import com.orchestrix.common.limits.SlidingWindow;
 import java.time.Clock;
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Component;
 
 /**
@@ -16,30 +13,16 @@ import org.springframework.stereotype.Component;
 @Component
 public class AiRateLimiter {
 
-    private static final long WINDOW_MS = 60_000;
-
     private final int limit;
-    private final Clock clock;
-    private final Map<Long, Deque<Long>> calls = new ConcurrentHashMap<>();
+    private final SlidingWindow window;
 
     public AiRateLimiter(OrchestrixProperties properties, Clock clock) {
         this.limit = properties.ai().rateLimitPerMinute();
-        this.clock = clock;
+        this.window = new SlidingWindow(clock);
     }
 
     /** Records a call and returns true if the workspace is still under its limit. */
     public boolean tryAcquire(long workspaceId) {
-        long now = clock.millis();
-        Deque<Long> window = calls.computeIfAbsent(workspaceId, id -> new ArrayDeque<>());
-        synchronized (window) {
-            while (!window.isEmpty() && window.peekFirst() <= now - WINDOW_MS) {
-                window.pollFirst();
-            }
-            if (window.size() >= limit) {
-                return false;
-            }
-            window.addLast(now);
-            return true;
-        }
+        return window.tryAcquire(String.valueOf(workspaceId), limit) == 0;
     }
 }

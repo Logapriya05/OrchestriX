@@ -25,7 +25,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
         "orchestrix.worker.enabled=false",
         "orchestrix.retry.base-delay-ms=0",
         "orchestrix.retry.max-delay-ms=0",
-        "orchestrix.ai.rate-limit-per-minute=1000"
+        "orchestrix.ai.rate-limit-per-minute=1000",
+        "orchestrix.limits.workflow-changes-per-minute=1000"
 })
 public abstract class IntegrationTestBase {
 

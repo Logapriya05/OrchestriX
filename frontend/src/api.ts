@@ -34,7 +34,15 @@ export interface Task {
   attemptCount: number; maxAttempts: number; dependsOn: string[]; input: unknown; output: unknown
   errorCategory: string | null; errorMessage: string | null; leaseOwner: string | null
   leaseExpiresAt: string | null; nextAttemptAt: string | null; startedAt: string | null; completedAt: string | null
+  attempts: Attempt[]
 }
+
+export interface Attempt {
+  number: number; worker: string | null; startedAt: string; finishedAt: string | null; outcome: string
+  errorCategory: string | null; error: string | null
+}
+
+export interface Member { userId: number; email: string; displayName: string; role: Role }
 
 export interface Approval {
   id: number; taskExecutionId: number; taskKey: string; status: string; requestedBy: number
@@ -156,11 +164,20 @@ async function request<T>(method: string, path: string, body?: unknown, extraHea
     throw new ApiError(response.status, message, errors)
   }
   if (response.status === 204) return undefined as T
-  return response.json() as Promise<T>
+  const text = await response.text()
+  return (text ? JSON.parse(text) : undefined) as T
 }
 
 export const api = {
   login: (email: string, password: string) => request<LoginResponse>('POST', '/api/v1/auth/login', { email, password }),
+  authOptions: () => request<{ selfService: boolean }>('GET', '/api/v1/auth/options'),
+  register: (email: string, password: string, displayName: string) =>
+    request<void>('POST', '/api/v1/auth/register', { email, password, displayName }),
+  createWorkspace: (name: string) => request<{ id: number }>('POST', '/api/v1/workspaces', { name }),
+  members: () => request<Member[]>('GET', '/api/v1/members'),
+  addMember: (email: string, role: Role) => request<void>('POST', '/api/v1/members', { email, role }),
+  changeRole: (userId: number, role: Role) => request<void>('PATCH', `/api/v1/members/${userId}`, { role }),
+  removeMember: (userId: number) => request<void>('DELETE', `/api/v1/members/${userId}`),
   me: () => request<User>('GET', '/api/v1/me'),
   tools: () => request<Tool[]>('GET', '/api/v1/tools'),
 

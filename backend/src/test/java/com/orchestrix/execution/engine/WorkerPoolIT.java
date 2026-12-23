@@ -53,8 +53,8 @@ class WorkerPoolIT extends IntegrationTestBase {
 
         @Override
         public ToolDefinition definition() {
-            return new ToolDefinition("test.sleep", 1, "Sleeps", WorkspaceRole.MEMBER, false, Duration.ofSeconds(10), true,
-                    Map.of("ms", "how long"));
+            return new ToolDefinition("test.sleep", 1, "Sleeps", WorkspaceRole.MEMBER, false, Duration.ofSeconds(10), true, 0,
+                    Map.of("result", "Done"), Map.of("ms", "how long"));
         }
 
         @Override

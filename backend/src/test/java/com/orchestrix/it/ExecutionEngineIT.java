@@ -227,6 +227,47 @@ class ExecutionEngineIT extends IntegrationTestBase {
     }
 
     @Test
+    void nobodyCanApproveARunTheyStartedNotEvenAnAdmin() throws Exception {
+        long wf = publish("self-approval", "[{\"id\":\"send\",\"type\":\"notify.mock\",\"params\":{\"channel\":\"EMAIL\",\"message\":\"x\"}}]");
+        long ex = run(wf); // started by ADMIN
+        long approvalId = load(ex).approvals().get(0).id();
+
+        assertThatThrownBy(() -> executions.decide(ADMIN, approvalId, true, "fine by me"))
+                .isInstanceOf(ApiException.class).hasMessageContaining("another member");
+        assertThat(load(ex).approvals().get(0).status()).isEqualTo("PENDING");
+        assertThat(worker.drain(5)).isZero();
+
+        executions.decide(MEMBER, approvalId, true, null);
+        assertThat(worker.drain(5)).isEqualTo(1);
+
+        // Saying no to your own request only stops work, so it is allowed.
+        long second = run(wf);
+        executions.decide(ADMIN, load(second).approvals().get(0).id(), false, "changed my mind");
+        assertThat(load(second).status()).isEqualTo("FAILED");
+    }
+
+    @Test
+    void aToolThatIsUnsafeToRepeatIsNotRunAgainAfterItsWorkerDied() throws Exception {
+        long ex = run(publish("unsafe", "[{\"id\":\"send\",\"type\":\"notify.mock\",\"params\":{\"channel\":\"EMAIL\",\"message\":\"x\"}}]"));
+        executions.decide(MEMBER, load(ex).approvals().get(0).id(), true, null);
+        ClaimedTask crashed = claimer.claimNext("worker-that-crashed", 60_000).orElseThrow();
+        jdbc.update("UPDATE task_executions SET lease_expires_at = now() - interval '1 second' WHERE id = ?", crashed.taskId());
+
+        recovery.recoverExpired();
+
+        assertThat(worker.drain(5)).isZero();
+        TaskDto send = task(load(ex), "send");
+        assertThat(send.status()).isEqualTo("FAILED");
+        assertThat(send.errorCategory()).isEqualTo("OUTCOME_UNKNOWN");
+        assertThat(send.attemptCount()).isEqualTo(1);
+        assertThat(load(ex).status()).isEqualTo("FAILED");
+
+        // An operator who has checked can still repeat it, and that needs a fresh approval.
+        executions.retry(ADMIN, ex);
+        assertThat(load(ex).status()).isEqualTo("WAITING_FOR_APPROVAL");
+    }
+
+    @Test
     void rejectedApprovalFailsTheExecution() throws Exception {
         long ex = run(publish("reject", "[{\"id\":\"send\",\"type\":\"notify.mock\",\"params\":{\"channel\":\"EMAIL\",\"message\":\"hi\"}}]"));
         executions.decide(MEMBER, load(ex).approvals().get(0).id(), false, "not now");
