@@ -23,7 +23,8 @@ public class TextTransformTool implements ToolHandler {
 
     private static final ToolDefinition DEFINITION = new ToolDefinition(
             "text.transform", 1, "Transform text: uppercase, lowercase, reverse, trim or count words.",
-            WorkspaceRole.MEMBER, false, Duration.ofSeconds(2), true,
+            WorkspaceRole.MEMBER, false, Duration.ofSeconds(2), true, 0,
+            Map.of("result", "The new text, or the word count"),
             orderedMap("operation", "One of UPPERCASE, LOWERCASE, REVERSE, TRIM, WORD_COUNT",
                     "text", "Input text (max 5000 chars); omit when using inputFrom",
                     "inputFrom", "Optional: id of a dependency whose 'result' is used as the text"));

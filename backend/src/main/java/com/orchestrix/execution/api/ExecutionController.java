@@ -1,5 +1,6 @@
 package com.orchestrix.execution.api;
 
+import com.orchestrix.common.limits.WorkspaceRateLimits;
 import com.orchestrix.execution.ExecutionDtos.ExecutionDto;
 import com.orchestrix.execution.ExecutionDtos.ExecutionSummary;
 import com.orchestrix.execution.ExecutionDtos.TimelineEntry;
@@ -23,8 +24,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class ExecutionController {
 
     private final ExecutionService service;
+    private final WorkspaceRateLimits rateLimits;
 
-    public ExecutionController(ExecutionService service) {
+    public ExecutionController(ExecutionService service, WorkspaceRateLimits rateLimits) {
+        this.rateLimits = rateLimits;
         this.service = service;
     }
 
@@ -32,6 +35,7 @@ public class ExecutionController {
     @PostMapping("/workflows/{workflowId}/executions")
     public ResponseEntity<ExecutionDto> start(@CurrentWorkspace WorkspaceContext ws, @PathVariable Long workflowId,
                                               @RequestHeader(value = "Idempotency-Key", required = false) String key) {
+        rateLimits.runStart(ws.workspaceId());
         ExecutionEngine.StartResult result = service.start(ws, workflowId, key);
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
                 .body(service.get(ws, result.executionId()));

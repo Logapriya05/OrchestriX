@@ -16,6 +16,7 @@ import com.orchestrix.execution.domain.WorkflowExecution;
 import com.orchestrix.execution.domain.WorkflowExecutionRepository;
 import com.orchestrix.identity.WorkspaceContext;
 import com.orchestrix.identity.domain.WorkspaceRole;
+import com.orchestrix.tool.ToolRegistry;
 import com.orchestrix.workflow.domain.VersionStatus;
 import com.orchestrix.workflow.domain.WorkflowDefinition;
 import com.orchestrix.workflow.domain.WorkflowDefinitionRepository;
@@ -73,6 +74,7 @@ public class ExecutionEngine {
     private final WorkflowVersionRepository versions;
     private final WorkflowSpecParser parser;
     private final WorkflowValidator validator;
+    private final ToolRegistry tools;
     private final RetryPolicy retryPolicy;
     private final EventRecorder events;
     private final ObjectMapper mapper;
@@ -82,7 +84,7 @@ public class ExecutionEngine {
     public ExecutionEngine(WorkflowExecutionRepository executions, TaskExecutionRepository tasks,
                            ApprovalRequestRepository approvals, WorkflowDefinitionRepository workflows,
                            WorkflowVersionRepository versions, WorkflowSpecParser parser, WorkflowValidator validator,
-                           RetryPolicy retryPolicy, EventRecorder events, ObjectMapper mapper, Clock clock,
+                           ToolRegistry tools, RetryPolicy retryPolicy, EventRecorder events, ObjectMapper mapper, Clock clock,
                            OrchestrixProperties properties) {
         this.executions = executions;
         this.tasks = tasks;
@@ -91,6 +93,7 @@ public class ExecutionEngine {
         this.versions = versions;
         this.parser = parser;
         this.validator = validator;
+        this.tools = tools;
         this.retryPolicy = retryPolicy;
         this.events = events;
         this.mapper = mapper;
@@ -205,7 +208,8 @@ public class ExecutionEngine {
             }
             case TaskOutcome.Failure failure -> {
                 if (failure.retryable() && task.hasAttemptsLeft() && schedulable) {
-                    Duration delay = retryPolicy.delayAfter(claim.attempt());
+                    Duration backoff = retryPolicy.delayAfter(claim.attempt());
+                    Duration delay = backoff.compareTo(failure.retryNoSoonerThan()) > 0 ? backoff : failure.retryNoSoonerThan();
                     task.scheduleRetry(failure.category(), failure.message(), now.plus(delay));
                     recordTask(execution, task, actor, "TASK_RETRY_SCHEDULED", Map.of("attempt", claim.attempt(),
                             "delayMs", delay.toMillis(), "errorCategory", failure.category(),
@@ -222,7 +226,11 @@ public class ExecutionEngine {
         return true;
     }
 
-    /** Lease recovery: the worker holding this task stopped renewing/finishing in time. */
+    /**
+     * Lease recovery: the worker holding this task stopped renewing/finishing in time. It may have
+     * died before, during or after the tool's effect, and nobody can tell which. An idempotent tool
+     * is simply run again. Any other tool fails the run, so a person decides whether to repeat it.
+     */
     @Transactional
     public void recoverExpiredLease(Long taskId) {
         Long executionId = tasks.findExecutionIdById(taskId).orElse(null);
@@ -238,7 +246,15 @@ public class ExecutionEngine {
         }
         Actor actor = Actor.system("lease-recovery");
         String previousOwner = task.getLeaseOwner();
-        if (task.hasAttemptsLeft() && execution.getStatus().isSchedulable()) {
+        // An unregistered tool cannot have an effect: the next attempt fails with UNKNOWN_TOOL.
+        boolean safeToRepeat = tools.find(task.getTaskType()).map(t -> t.definition().idempotent()).orElse(true);
+        if (!safeToRepeat) {
+            task.fail("OUTCOME_UNKNOWN", "Worker " + previousOwner + " stopped while running this task, so it may already "
+                    + "have taken effect. It was not run again. Check before retrying", now);
+            recordTask(execution, task, actor, "TASK_OUTCOME_UNKNOWN", Map.of("previousOwner", previousOwner,
+                    "attempt", task.getAttemptCount(), "errorCategory", "OUTCOME_UNKNOWN"));
+            failExecution(execution, "Task '" + task.getTaskKey() + "' may or may not have taken effect", actor);
+        } else if (task.hasAttemptsLeft() && execution.getStatus().isSchedulable()) {
             Duration delay = retryPolicy.delayAfter(task.getAttemptCount());
             task.scheduleRetry("LEASE_EXPIRED", "Lease held by " + previousOwner + " expired", now.plus(delay));
             recordTask(execution, task, actor, "TASK_LEASE_EXPIRED", Map.of("previousOwner", previousOwner,
@@ -296,6 +312,11 @@ public class ExecutionEngine {
 
     // --- human actions -------------------------------------------------------------------------
 
+    /**
+     * Any member of the workspace may decide, except that nobody may approve a run they started
+     * themselves: the gate exists to get a second person's agreement. Rejecting your own request is
+     * allowed, because it only stops work that you could also cancel.
+     */
     @Transactional
     public void decideApproval(WorkspaceContext ctx, Long approvalId, boolean approved, String comment) {
         Long executionId = approvals.findExecutionId(approvalId, ctx.workspaceId())
@@ -309,6 +330,9 @@ public class ExecutionEngine {
         if (approval.isPastExpiry(now)) {
             // The deadline job has not processed it yet; a late decision must not slip through.
             throw ApiException.conflict("Approval has expired");
+        }
+        if (approved && approval.getRequestedBy().equals(ctx.userId())) {
+            throw ApiException.forbidden("You started this run, so another member has to approve it");
         }
         TaskExecution task = tasks.findById(approval.getTaskExecutionId()).orElseThrow();
         Actor actor = Actor.user(ctx.userId());

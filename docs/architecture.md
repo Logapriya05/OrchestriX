@@ -10,8 +10,8 @@
 ┌───────────────▼──────────────────────────────────────────────────────────┐
 │ Spring Boot (one JVM)                                                     │
 │                                                                           │
-│  identity   SecurityConfig (JWT), AuthController, WorkspaceAccessService, │
-│             @CurrentWorkspace resolver -> WorkspaceContext                │
+│  identity   SecurityConfig (JWT), AuthController, WorkspaceController,    │
+│             MembershipService, WorkspaceAccessService, @CurrentWorkspace  │
 │  workflow   WorkflowController -> WorkflowService                         │
 │             spec/: WorkflowSpecParser (strict JSON), WorkflowValidator    │
 │  execution  ExecutionController, ApprovalController, AdminController      │
@@ -22,14 +22,84 @@
 │                      WorkerPool (N slots per node)                        │
 │                      LeaseRecoveryJob, WorkerScheduler, RetryPolicy       │
 │  schedule   ScheduleController -> ScheduleService; ScheduleJob (cron)     │
-│  tool       ToolRegistry (allowlist) + 4 ToolHandlers                     │
+│  tool       ToolRegistry (allowlist) + 5 ToolHandlers                     │
 │  ai         AiGateway <- FakeAiGateway, PromptTemplates, ProposalService  │
 │  audit      EventRecorder -> audit_events + outbox_events (same tx)       │
 └───────────────┬──────────────────────────────────────────────────────────┘
                 │ JDBC (Hikari, 8 connections)
 ┌───────────────▼────────────┐
-│ PostgreSQL 16 (Flyway V1-8)│
+│ PostgreSQL 16, Flyway V1-10│
 └────────────────────────────┘
+```
+
+## States
+
+A task. Every change goes through `TaskStatus.canTransitionTo`, so any other jump throws.
+
+```mermaid
+stateDiagram-v2
+    [*] --> BLOCKED
+    BLOCKED --> READY: dependencies succeeded
+    BLOCKED --> WAITING_FOR_APPROVAL: dependencies succeeded, approval needed
+    WAITING_FOR_APPROVAL --> READY: approved by someone else
+    WAITING_FOR_APPROVAL --> FAILED: rejected or expired
+    READY --> RUNNING: claimed with a lease
+    RUNNING --> SUCCEEDED
+    RUNNING --> RETRY_WAIT: temporary error, or lease expired and safe to repeat
+    RETRY_WAIT --> RUNNING: claimed again
+    RUNNING --> FAILED: permanent error, or outcome unknown
+    RUNNING --> TIMED_OUT: lease expired, no attempts left
+    FAILED --> BLOCKED: operator retry
+    TIMED_OUT --> BLOCKED: operator retry
+    CANCELLED --> BLOCKED: operator retry
+```
+
+BLOCKED, READY, WAITING_FOR_APPROVAL and RETRY_WAIT tasks become CANCELLED when their run is cancelled, fails or times out.
+
+A run:
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> RUNNING
+    RUNNING --> WAITING_FOR_APPROVAL: only approvals are left to wait for
+    WAITING_FOR_APPROVAL --> RUNNING: approved
+    RUNNING --> COMPLETED: every task succeeded
+    RUNNING --> FAILED: a task failed
+    WAITING_FOR_APPROVAL --> FAILED: rejected or expired
+    RUNNING --> CANCELLED
+    WAITING_FOR_APPROVAL --> CANCELLED
+    RUNNING --> TIMED_OUT: past its deadline
+    WAITING_FOR_APPROVAL --> TIMED_OUT: past its deadline
+    FAILED --> RUNNING: operator retry
+    TIMED_OUT --> RUNNING: operator retry
+```
+
+## A worker dies in the middle of a task
+
+```mermaid
+sequenceDiagram
+    participant A as Worker A
+    participant DB as PostgreSQL
+    participant B as Worker B
+    A->>DB: claim task (attempt 1, lease 30 s)
+    A->>A: run tool
+    Note over A: killed
+    Note over DB: lease expires
+    B->>DB: find expired lease, lock the run
+    alt tool is safe to repeat
+        B->>DB: RETRY_WAIT
+        B->>DB: claim task (attempt 2)
+        B->>B: run tool
+        B->>DB: SUCCEEDED, dependents READY
+    else tool is not safe to repeat
+        B->>DB: FAILED with OUTCOME_UNKNOWN
+        Note over DB: a person checks, then retries or not
+    end
+    opt A was only slow and reports now
+        A->>DB: result of attempt 1
+        DB-->>A: refused, worker and attempt do not match
+    end
 ```
 
 ## Module responsibilities
@@ -63,7 +133,7 @@
 3. **Complete** (short tx): lock the execution row; accept the result only if the task is still RUNNING under this worker and attempt; then SUCCEEDED → `advance()`, or retryable failure with attempts left → RETRY_WAIT with backoff, or FAILED → fail the execution and cancel tasks that have not started.
 
 ### Lease recovery
-Every 5 s: find RUNNING tasks with `lease_expires_at < now()`; for each, lock its execution, re-check, then RETRY_WAIT (attempts left) or TIMED_OUT + fail the execution.
+Every 5 s: find RUNNING tasks with `lease_expires_at < now()`; for each, lock its execution, re-check, then: tool not idempotent → FAILED (`OUTCOME_UNKNOWN`) + fail the execution; attempts left → RETRY_WAIT; otherwise TIMED_OUT + fail the execution.
 
 ### Cron schedules (`ScheduleJob`)
 Every second, on each worker node: find enabled schedules with `next_fire_at` in the past. For each, in one transaction: claim the row (`FOR UPDATE SKIP LOCKED`, conditions re-checked), read the creator's current role, start the run with `scheduled_for = next_fire_at`, and set `next_fire_at` to the first fire time after now. If the run cannot start, that transaction rolls back and a second one stores the reason and moves on.
@@ -76,10 +146,16 @@ Every 5 s, on each worker node: find PENDING approvals with `expires_at` in the 
 Between two runs of the job the limits still hold: the claim query skips runs past their deadline, and a late decision gets a 409. An operator retry gives the run a new deadline and the task a new approval.
 
 ### Approval
-Approve: lock execution → approval must be PENDING → task WAITING_FOR_APPROVAL → READY → `advance()` (execution back to RUNNING). Reject: task FAILED (`APPROVAL_REJECTED`) → execution FAILED.
+Approve: lock execution → the approver must not be the person who started the run (403) → approval must be PENDING → task WAITING_FOR_APPROVAL → READY → `advance()` (execution back to RUNNING). Reject: task FAILED (`APPROVAL_REJECTED`) → execution FAILED.
 
 ### AI proposal
 `POST /workflow-proposals` (no tx while the model runs) → `PromptTemplates.workflowProposal` (versioned; goal passed as data) → `AiGateway.complete` with a timeout → strict parse `{name, workflow}` → `WorkflowValidator.validateForRole` → short tx: save `ai_requests` + `workflow_proposals` (PENDING_REVIEW / INVALID / FAILED). Accept re-validates with the reviewer's role and creates a DRAFT workflow.
+
+### Kafka events
+`OutboxPublisher` sends `{schemaVersion: 1, eventId, eventType, aggregateType, executionId, resourceId, data}` in id order. If Kafka is unreachable it stops and tries again. An event Kafka can never accept gets `failed_at` and is skipped. `TaskEventConsumer` checks the envelope; an unreadable event goes to `<topic>.dlt` at once, any other failure after three more tries.
+
+### Retention (`RetentionJob`)
+Every hour, in small transactions: delete finished runs older than 90 days with everything that belongs to them, and old outbox and inbox rows. See [data-retention.md](data-retention.md).
 
 ## Transaction boundaries
 
@@ -104,4 +180,6 @@ Approve: lock execution → approval must be PENDING → task WAITING_FOR_APPROV
 - V6 `workflow_executions.deadline_at`, `approval_requests.expires_at` (CHECKs: open run ⇒ deadline, PENDING approval ⇒ expiry), approval status EXPIRED
 - V7 `workflow_schedules`; `workflow_executions.schedule_id`, `scheduled_for` (partial unique index: one run per schedule and fire time)
 - V8 `email_deliveries` (one row per email task: provider key, IN_FLIGHT / NOT_SENT / SENT)
+- V9 claim order index: waiting tasks in id order (ADR-023)
+- V10 `outbox_events.failed_at`, `last_error`; indexes for retention, the AI budget and lookups by run
 - Seed (`db/seed/V100`): three demo users in two workspaces

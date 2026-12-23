@@ -27,7 +27,8 @@ public class MockHttpTool implements ToolHandler {
 
     private static final ToolDefinition DEFINITION = new ToolDefinition(
             "http.mock", 1, "Call a simulated external API by endpoint name (no real network access).",
-            WorkspaceRole.MEMBER, false, Duration.ofSeconds(3), true,
+            WorkspaceRole.MEMBER, false, Duration.ofSeconds(3), true, 0,
+            TextTransformTool.orderedMap("result", "The endpoint's answer", "temperatureC", "For weather: degrees Celsius"),
             TextTransformTool.orderedMap("endpoint", "One of weather, exchange-rate, flaky, unavailable",
                     "city", "For weather: city name (letters and spaces, max 50)",
                     "from", "For exchange-rate: currency code (USD, INR, EUR, GBP, JPY)",

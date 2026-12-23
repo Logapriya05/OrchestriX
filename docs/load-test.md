@@ -92,3 +92,5 @@ node scripts/load-test.mjs --burst 100                 # warm up
 node scripts/load-test.mjs --burst 300
 node scripts/load-test.mjs --rate 300 --seconds 45
 ```
+
+Starting runs is limited to 3,000 per minute and workspace. For larger tests, start the backend with `ORCHESTRIX_RUNS_PER_MIN=100000`.

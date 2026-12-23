@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
-import { api, errorText, formatTime, type Execution, type Role, type TimelineEntry } from './api.ts'
+import { api, errorText, formatTime, session, type Attempt, type Execution, type Role, type TimelineEntry, type User } from './api.ts'
 import { Json, StatusBadge } from './common.tsx'
 import { navigate, useLoad } from './hooks.ts'
 
 const TERMINAL = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT'])
 
-export function ExecutionPage({ id, role }: { id: number; role: Role }) {
+// The demo accounts and their password are public and also shown on the sign-in page.
+const DEMO_PARTNER: Record<string, string> = { 'admin@demo.local': 'member@demo.local', 'member@demo.local': 'admin@demo.local' }
+
+export function ExecutionPage({ id, role, user, onSwitchUser }: { id: number; role: Role; user: User; onSwitchUser: (user: User) => void }) {
   const execution = useLoad(() => api.execution(id), [id])
   const timeline = useLoad(() => api.timeline(id), [id])
   const [message, setMessage] = useState<string | null>(null)
@@ -47,6 +50,15 @@ export function ExecutionPage({ id, role }: { id: number; role: Role }) {
     }
   }
 
+  const demoPartner = DEMO_PARTNER[user.email]
+  async function switchTo(email: string) {
+    await act(async () => {
+      const result = await api.login(email, 'orchestrix-demo')
+      session.save(result.token, session.workspace() ?? result.user.workspaces[0].id)
+      onSwitchUser(result.user)
+    }, `You are now ${email}.`)
+  }
+
   return (
     <section className="stack">
       <div className="row between">
@@ -76,10 +88,14 @@ export function ExecutionPage({ id, role }: { id: number; role: Role }) {
             <div key={a.id} className="row between">
               <span>Task <strong>{a.taskKey}</strong> is waiting for a human decision before it can run.
                 {a.expiresAt && <span className="muted"> Expires {formatTime(a.expiresAt)}.</span>}
-                <Json value={approvalInput(e, a.taskKey)} /></span>
+                <Json value={approvalInput(e, a.taskKey)} />
+                {a.requestedBy === user.id && (
+                  <span className="row wrap">You started this run, so another member has to approve it.
+                    {demoPartner && <button className="link" disabled={busy} onClick={() => switchTo(demoPartner)}>Continue as {demoPartner}</button>}</span>
+                )}</span>
               <div className="row">
                 <input placeholder="Comment (optional)" value={comment} onChange={(ev) => setComment(ev.target.value)} maxLength={500} />
-                <button className="confirm" disabled={busy} onClick={() => act(() => api.approve(a.id, comment), 'Approved.')}>Approve</button>
+                <button className="confirm" disabled={busy || a.requestedBy === user.id} onClick={() => act(() => api.approve(a.id, comment), 'Approved.')}>Approve</button>
                 <button className="danger" disabled={busy} onClick={() => act(() => api.reject(a.id, comment), 'Rejected.')}>Reject</button>
               </div>
             </div>
@@ -98,7 +114,7 @@ export function ExecutionPage({ id, role }: { id: number; role: Role }) {
                 <td><StatusBadge status={t.status} />
                   {t.leaseOwner && <div className="muted">lease: {t.leaseOwner}</div>}
                   {t.nextAttemptAt && <div className="muted">next try {formatTime(t.nextAttemptAt)}</div>}</td>
-                <td>{t.attemptCount}/{t.maxAttempts}</td>
+                <td>{t.attemptCount}/{t.maxAttempts}{t.attempts.length > 0 && <AttemptList attempts={t.attempts} />}</td>
                 <td>{t.dependsOn.length ? t.dependsOn.join(', ') : <span className="muted">—</span>}</td>
                 <td>
                   {t.output !== null && <Json value={t.output} />}
@@ -119,6 +135,21 @@ export function ExecutionPage({ id, role }: { id: number; role: Role }) {
         </ol>
       </div>
     </section>
+  )
+}
+
+function AttemptList({ attempts }: { attempts: Attempt[] }) {
+  return (
+    <details>
+      <summary className="muted">History</summary>
+      <ol className="attempts">
+        {attempts.map((a, i) => (
+          <li key={i} className="muted">#{a.number} {a.outcome.replaceAll('_', ' ').toLowerCase()} · {new Date(a.startedAt).toLocaleTimeString()}
+            {a.finishedAt && ` · ${((Date.parse(a.finishedAt) - Date.parse(a.startedAt)) / 1000).toFixed(2)} s`} · {a.worker}
+            {a.errorCategory && <> · <code>{a.errorCategory}</code> {a.error}</>}</li>
+        ))}
+      </ol>
+    </details>
   )
 }
 

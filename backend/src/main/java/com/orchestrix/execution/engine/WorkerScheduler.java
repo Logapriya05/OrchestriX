@@ -1,6 +1,8 @@
 package com.orchestrix.execution.engine;
 
+import com.orchestrix.execution.RetentionJob;
 import com.orchestrix.schedule.ScheduleJob;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -21,8 +23,11 @@ public class WorkerScheduler {
     private final LeaseRecoveryJob recovery;
     private final DeadlineJob deadlines;
     private final ScheduleJob schedules;
+    private final RetentionJob retention;
 
-    public WorkerScheduler(WorkerPool pool, LeaseRecoveryJob recovery, DeadlineJob deadlines, ScheduleJob schedules) {
+    public WorkerScheduler(WorkerPool pool, LeaseRecoveryJob recovery, DeadlineJob deadlines, ScheduleJob schedules,
+                           RetentionJob retention) {
+        this.retention = retention;
         this.pool = pool;
         this.recovery = recovery;
         this.deadlines = deadlines;
@@ -35,6 +40,16 @@ public class WorkerScheduler {
             pool.fill();
         } catch (RuntimeException e) {
             log.error("Worker poll failed", e);
+        }
+    }
+
+    /** A few minutes after startup, then every hour. */
+    @Scheduled(initialDelay = 5, fixedDelay = 60, timeUnit = TimeUnit.MINUTES)
+    void purgeOldData() {
+        try {
+            retention.purge();
+        } catch (RuntimeException e) {
+            log.error("Retention failed", e);
         }
     }
 

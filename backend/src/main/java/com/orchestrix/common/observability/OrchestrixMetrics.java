@@ -22,7 +22,7 @@ public class OrchestrixMetrics {
     public OrchestrixMetrics(MeterRegistry registry, JdbcTemplate jdbc) {
         this.registry = registry;
         Gauge.builder("orchestrix.outbox.backlog", jdbc,
-                        db -> count(db, "SELECT count(*) FROM outbox_events WHERE published_at IS NULL"))
+                        db -> count(db, "SELECT count(*) FROM outbox_events WHERE published_at IS NULL AND failed_at IS NULL"))
                 .description("Outbox events not yet published to Kafka").register(registry);
         Gauge.builder("orchestrix.tasks.ready", jdbc,
                         db -> count(db, "SELECT count(*) FROM task_executions WHERE status IN ('READY', 'RETRY_WAIT')"))
@@ -63,6 +63,21 @@ public class OrchestrixMetrics {
     /** A worker's result was discarded because its lease had been taken over (fencing). */
     public void staleResultDiscarded() {
         Counter.builder("orchestrix.task.stale_results").register(registry).increment();
+    }
+
+    /** Kafka refused or did not answer; the event stays in the outbox and is tried again. */
+    public void outboxSendFailed() {
+        Counter.builder("orchestrix.outbox.send_failures").register(registry).increment();
+    }
+
+    /** An outbox event that can never be sent. Someone has to look at it. */
+    public void outboxEventSetAside() {
+        Counter.builder("orchestrix.outbox.set_aside").register(registry).increment();
+    }
+
+    /** A consumed event that went to the dead-letter topic. */
+    public void eventDeadLettered() {
+        Counter.builder("orchestrix.events.dead_lettered").register(registry).increment();
     }
 
     public void leasesRecovered(int count) {

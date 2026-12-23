@@ -216,3 +216,27 @@
 - `mvn -B verify` with Docker → 60 unit + 88 integration tests, 0 failures (2 new in `ClaimQueryIT`).
 - `node scripts/load-test.mjs --burst 2000`, five times before and five times after → median 4,171 to 5,888 runs/min, worst 1,551 to 4,093.
 - `scripts/claim-plan.sql` → one claim with 2,000 tasks waiting took 370 ms with the old query and 0.06 ms with the new one.
+- After merging `main` (V10): 60 unit + 110 integration tests, 0 failures. V9 applied to a database already at V10, and `node scripts/smoke-test.mjs` passed on it. The load test was not repeated on this combination.
+
+## 2026-12-23 (remaining checklist items)
+
+**Done**
+- The person who started a run can no longer approve it (ADR-024). The demo offers a switch to the second account.
+- A task that is unsafe to repeat fails with `OUTCOME_UNKNOWN` after a crash instead of running again (ADR-025).
+- Limits per workspace and tool, a daily AI budget, declared tool outputs, and the history of every attempt (ADR-026).
+- Event version, dead-letter topic, and events Kafka can never accept are set aside (ADR-027, migration V10).
+- Old runs and events are deleted (ADR-028). Sign-up, workspaces and members, off in the demo (ADR-029).
+- Liveness and readiness checks, run and task ids in log lines, JSON logs in the demo, `app` service in Compose, crash demo in CI.
+- New documents: failure table, operator guide, data retention, state and sequence diagrams, JSON Schema, study notes.
+
+**Commands run and results**
+- `mvn -B verify` with Docker → 60 unit + 108 integration tests, 0 failures, 0 skipped. `npm run lint`, `npm run build` → clean.
+- `node scripts/smoke-test.mjs` → passed in the default and `demo` profiles, and against the Compose `app` service.
+- `node scripts/crash-demo.mjs --auto` → 32/32 tasks, takeover 11.2 s after the kill.
+- `demo` database created by the previous version: V10 applied, its runs kept, smoke test passed.
+- Browser run: sign-up, members, workspace, approval by the second demo account.
+
+**Not verified**
+- The Docker image was not built here (no npm access inside the build); the Compose check used an image with the same jar. CI builds the real one.
+- Backup and restore steps in the operator guide; behaviour while PostgreSQL is down.
+- The real AI provider and the real Resend API (need the owner's keys).

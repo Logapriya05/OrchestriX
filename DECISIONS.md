@@ -127,3 +127,39 @@ Each entry: context, decision, alternatives, consequences.
 - **Decision:** V9 replaces the index with a partial index on `task_executions (id)` for READY and RETRY_WAIT. The run's status and deadline are checked with a scalar subquery, which PostgreSQL does not turn into a join. The locking, order and conditions are unchanged.
 - **Alternatives:** The new index next to the old one, with the join kept (tested, the planner did not use it); `ANALYZE` on a timer (treats the symptom, and a burst can still arrive in between); copying the run's status onto each task (one more thing to keep in step); claiming in batches (leases run down while tasks wait).
 - **Consequences:** The bad join can no longer happen. Until statistics catch up with a burst, PostgreSQL may still sort the waiting tasks, which cost about 1.5 ms per claim in the slowest test. Waiting tasks whose run is past its deadline are skipped one by one, and `DeadlineJob` removes them within seconds.
+
+## ADR-024 The person who started a run cannot approve it
+- **Context:** Any member could approve a waiting task, including the person who started the run, so an approval did not prove that a second person had looked.
+- **Decision:** `ExecutionEngine.decideApproval` compares the approver with the run's requester under the execution lock and answers 403 when they match, whatever their role. Rejecting your own run is allowed, because it only stops work. For a scheduled run the requester is the schedule's creator.
+- **Alternatives:** Let admins approve their own runs (the exception would become the normal path); a separate APPROVER role (still allows one person to do both); hiding the button only (the API would stay open).
+- **Consequences:** A workspace with one member cannot finish a run that needs approval. The live demo offers a switch to the second public account. Someone with two accounts can still approve for themselves; the check is per account.
+
+## ADR-025 A task that is unsafe to repeat is not run again when its outcome is unknown
+- **Context:** Tools declare whether they are idempotent, and a timeout already respected that. Lease recovery and unexpected tool crashes did not, so a non-idempotent tool could act twice after a worker died.
+- **Decision:** When a lease expires, or a tool crashes or is interrupted, a non-idempotent task fails (`OUTCOME_UNKNOWN`, `HANDLER_ERROR`, `INTERRUPTED`) and so does its run. An operator checks and may retry.
+- **Alternatives:** Always repeat (duplicates a real effect); never repeat anything (every crash would need a person); a delivery ledger per tool, as `email.send` has (best, but it needs a provider that can recognise repeats).
+- **Consequences:** The engine is at least once for idempotent tools. Others start at most once per operator decision, and a person settles unclear cases.
+
+## ADR-026 Limits per workspace, tool and AI budget
+- **Context:** Only sign-in and AI calls were limited. One workspace could fill the database or call a real provider without end.
+- **Decision:** Sliding one-minute windows in memory for workflow changes, run starts and calls per tool, and a daily AI budget per workspace, summed from `ai_requests`. API limits answer 429 with `Retry-After`. A task over its tool's limit goes back to RETRY_WAIT until the window has room. A tool result must contain `result` and only outputs the tool declared.
+- **Alternatives:** Redis (another service to run); limits at a gateway (does not see tool calls).
+- **Consequences:** Limits are per node and reset on restart. A rate-limited try uses an attempt, so a very busy tool can use them all up. The AI budget is checked before a call, so concurrent calls can go slightly over.
+
+## ADR-027 Events: a version, a dead-letter topic, and setting aside what can never be sent
+- **Context:** One event that Kafka refused blocked all later ones, a bad message blocked its partition while it was retried, and consumers could not tell event formats apart.
+- **Decision:** Events carry `schemaVersion`. The consumer sends unreadable events to `<topic>.dlt` at once and others after three retries. The publisher sets `failed_at` on events with errors about the message itself (too large, not serialisable) and goes on; every other error still stops the batch.
+- **Alternatives:** A schema registry (one topic with one producer does not need it); setting an event aside after N failures of any kind (a long broker outage would set everything aside).
+- **Consequences:** Order within a run can break around an event that was set aside. Both cases have a metric and a runbook entry.
+
+## ADR-028 Finished runs are deleted after 90 days
+- **Context:** Nothing was ever deleted, so tables and personal data in run inputs would grow forever.
+- **Decision:** `RetentionJob` deletes finished runs after 90 days and events after 14, in small `SKIP LOCKED` batches. Both are settings. Events must be kept at least 7 days, because the inbox has to outlive Kafka's own retention.
+- **Alternatives:** Monthly partitions (faster for much larger tables, but foreign keys and unique indexes get harder); archiving to files (nothing reads them today).
+- **Consequences:** The timeline of a deleted run is gone. An installation that needs a longer audit trail must raise the setting.
+
+## ADR-029 Sign-up and member management
+- **Context:** Accounts and memberships came only from the seed migration.
+- **Decision:** People can register (their own workspace is created with it), create workspaces, and admins can add existing accounts, change roles and remove members. Member changes lock the workspace row and check the caller's role again, so two admins cannot remove each other at the same moment. Every change is audited. `ORCHESTRIX_SELF_SERVICE=false` turns all of it off, as in the demo.
+- **Alternatives:** Invitation links by email (needs a verified sending domain); an external identity provider (more to run and explain than this project needs).
+- **Consequences:** Email addresses are not verified, and registering or adding a member reveals whether an address has an account. An installation open to the internet should switch self-service off or put an identity provider in front.
