@@ -180,6 +180,6 @@ Every hour, in small transactions: delete finished runs older than 90 days with 
 - V6 `workflow_executions.deadline_at`, `approval_requests.expires_at` (CHECKs: open run ⇒ deadline, PENDING approval ⇒ expiry), approval status EXPIRED
 - V7 `workflow_schedules`; `workflow_executions.schedule_id`, `scheduled_for` (partial unique index: one run per schedule and fire time)
 - V8 `email_deliveries` (one row per email task: provider key, IN_FLIGHT / NOT_SENT / SENT)
-- V9 belongs to the claim query work (separate change)
+- V9 claim order index: waiting tasks in id order (ADR-023)
 - V10 `outbox_events.failed_at`, `last_error`; indexes for retention, the AI budget and lookups by run
 - Seed (`db/seed/V100`): three demo users in two workspaces

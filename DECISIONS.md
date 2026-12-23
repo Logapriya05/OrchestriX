@@ -122,7 +122,11 @@ Each entry: context, decision, alternatives, consequences.
 - **Alternatives:** Recover leases inside the poll loop (mixes two jobs, and one slow task still delays it); a separate recovery node (one more process to run).
 - **Consequences:** The takeover took 8 to 11 s in four demo runs. A worker now needs a few database connections at once; the smallest configured pool is 4.
 
-<!-- ADR-023 is the claim query change, made in a separate pull request. -->
+## ADR-023 Claim query: ordered partial index and a scalar subquery
+- **Context:** With a long queue, claiming one task could take up to 178 ms (docs/load-test.md). The query joined tasks to runs, and the only index on waiting tasks was ordered by status, so PostgreSQL could compare every waiting task with every running run and sort the matches to return one row. It did this when its table statistics were out of date, which is normal right after a burst.
+- **Decision:** V9 replaces the index with a partial index on `task_executions (id)` for READY and RETRY_WAIT. The run's status and deadline are checked with a scalar subquery, which PostgreSQL does not turn into a join, and the UPDATE looks its row up by id. The claim transaction also sets `enable_sort` and `enable_bitmapscan` off with `SET LOCAL`, so PostgreSQL reads the queue in order even when its statistics are old. The locking, order and conditions are unchanged.
+- **Alternatives:** Index and subquery without the settings (tested: right after a burst it still read and sorted the whole queue, about 1.8 ms per claim); the new index next to the old one, with the join kept (the planner did not use it); `ANALYZE` on a timer (treats the symptom, and a burst can still arrive in between); copying the run's status onto each task (one more thing to keep in step); claiming in batches (leases run down while tasks wait).
+- **Consequences:** A claim took 0.11 ms in every test with 2,000 runs queued. Each claim makes one more round trip to the database. The settings also apply to the few lookups by id in the same transaction, which use neither sorts nor bitmap scans. Waiting tasks whose run is past its deadline are skipped one by one, and `DeadlineJob` removes them within seconds.
 
 ## ADR-024 The person who started a run cannot approve it
 - **Context:** Any member could approve a waiting task, including the person who started the run, so an approval did not prove that a second person had looked.
