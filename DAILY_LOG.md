@@ -197,3 +197,12 @@
 - `./mvnw -B verify` with Docker → 55 unit + 86 integration tests, 0 failures. `npm run lint`, `npm run build` → clean.
 - `node scripts/crash-demo.mjs --auto` → 32/32 tasks, each with one recorded result; takeover 11.1 s after the kill, with other processes running on the same machine.
 - `demo` profile started on a database created by the previous version: V7 and V8 applied, `node scripts/smoke-test.mjs` → 30/30.
+
+## 2026-12-22 (README)
+
+**Done**
+- README rewritten: live demo, crash recording, measured results and an architecture diagram come first; setup and API details follow.
+- Added the two open defects (self-approval, lease recovery of unsafe tools) to `docs/known-limitations.md`.
+
+**Not verified**
+- The numbers were measured before the four pull requests were combined and have not been repeated on `main`.
