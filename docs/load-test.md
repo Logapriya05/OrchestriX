@@ -63,25 +63,29 @@ planner did not use it.
 ## After the fix
 
 Migration V9 and a rewritten claim query (ADR-023, explained in [claim-query.md](claim-query.md)). Both versions were
-measured on 2026-12-23 on the same kind of machine: 4 vCPUs, 15 GB RAM, one backend with 4 worker slots, PostgreSQL 16
-with default settings. "Before" is `main` at 5bdf4f8. The load was 2,000 runs at once, five times per version. Three of the
-five used a fresh database each, alternating between versions; the other two ran back to back after the smaller loads. Three
-more "after" runs with plan logging switched on (5,018 to 5,327 runs/min) are left out.
+measured on 2026-12-23 on the same machine: 4 vCPUs, 15 GB RAM, one backend with 4 worker slots, PostgreSQL 16 with default
+settings, and the run-start limit raised. "Before" is `main` at 33e9274; "after" is the same code plus the fix. The load was
+2,000 runs at once, five times per version. Three of the five used a fresh database each, alternating between versions; the
+other two ran back to back after the smaller loads.
 
 | 2,000 runs at once | Before: median (range) | After: median (range) |
 |---|---|---|
-| Throughput, runs/min | 4,171 (1,551 to 4,917) | 5,888 (4,093 to 7,336) |
-| Time per claim | 2.07 ms (1.01 to 27.5) | 0.11 ms (0.10 to 1.46) |
-| p95 latency | 20.8 s (16.8 to 61.6) | 14.3 s (12.5 to 19.7) |
+| Throughput, runs/min | 3,580 (1,542 to 4,381) | 4,762 (4,518 to 6,651) |
+| Time per claim | 2.32 ms (1.56 to 26.7) | 0.11 ms (0.11 to 0.11) |
+| p95 latency | 23.7 s (21.3 to 60.8) | 16.2 s (13.0 to 17.2) |
 
-- **The main gain is the worst case.** Before, one burst in five hit the bad plan and took 77 s to drain. After, the slowest
-  took 29 s. The median rose by about 40%.
-- **Small queues are unchanged.** 300 runs at once: 3,534 and 4,202 runs/min before, 3,322 and 4,826 after. Steady 1,800
-  runs/min: p95 376 ms before, 395 ms after, which is within normal variation.
-- **What is left:** for a short time after a sudden burst, until PostgreSQL refreshes its statistics, it can still sort the
-  waiting tasks. That is the likely cause of the slowest "after" run (1.46 ms per claim).
+- **The main gain is the worst case.** Before, one burst in five hit the worst plan and took 78 s to drain. After, the slowest
+  took 27 s. The median rose by a third.
+- **Small queues are unchanged.** 300 runs at once: 3,020 and 4,121 runs/min before, 3,194 and 4,337 after. Steady 1,800
+  runs/min: p95 363 ms before, 375 ms after, which is within normal variation.
+- **The claim now takes the same time in every test.** What limits throughput next has not been measured.
 
 Every run completed and no task ran more than once.
+
+Not in the table: a first version of the fix, with only the new index and the subquery. PostgreSQL could still sort the waiting
+tasks right after a burst, and its median was 3,639 runs/min against 3,230 for `main` in the same session. Three `main` runs from that
+session (3,089 to 3,230) are left out as well. The same first version measured higher on an earlier `main` (5bdf4f8): 4,171 before and
+5,888 after. Absolute numbers move that much between sessions, so compare only figures from the same table.
 
 ## Run it yourself
 

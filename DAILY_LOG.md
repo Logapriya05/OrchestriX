@@ -213,10 +213,10 @@
 - Rewrote the claim query and replaced its index (V9, ADR-023). `scripts/claim-plan.sql` now compares the old and new plans; explanation in `docs/claim-query.md`.
 
 **Commands run and results**
-- `mvn -B verify` with Docker → 60 unit + 88 integration tests, 0 failures (2 new in `ClaimQueryIT`).
-- `node scripts/load-test.mjs --burst 2000`, five times before and five times after → median 4,171 to 5,888 runs/min, worst 1,551 to 4,093.
-- `scripts/claim-plan.sql` → one claim with 2,000 tasks waiting took 370 ms with the old query and 0.06 ms with the new one.
-- After merging `main` (V10): 60 unit + 110 integration tests, 0 failures. V9 applied to a database already at V10, and `node scripts/smoke-test.mjs` passed on it. The load test was not repeated on this combination.
+- `mvn -B verify` with Docker, with V10 merged in → 60 unit + 110 integration tests, 0 failures (2 new in `ClaimQueryIT`).
+- `node scripts/load-test.mjs --burst 2000`, five times before and five times after → median 3,580 to 4,762 runs/min, worst 1,542 to 4,518.
+- The first version (index and subquery only) still sorted the queue right after a burst; a repeat of the load test showed it, and planner settings for the claim transaction fixed it.
+- V9 applied to a database already at V10, and `node scripts/smoke-test.mjs` passed on it (run before the planner settings were added).
 
 ## 2026-12-23 (remaining checklist items)
 

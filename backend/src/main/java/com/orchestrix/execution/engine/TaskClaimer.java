@@ -55,8 +55,7 @@ public class TaskClaimer {
                 started_at = COALESCE(t.started_at, now()),
                 next_attempt_at = NULL,
                 version = t.version + 1
-            FROM candidate
-            WHERE t.id = candidate.id AND t.status IN ('READY', 'RETRY_WAIT')
+            WHERE t.id = (SELECT id FROM candidate) AND t.status IN ('READY', 'RETRY_WAIT')
             RETURNING t.id
             """;
 
@@ -77,12 +76,18 @@ public class TaskClaimer {
         this.mapper = mapper;
     }
 
+    /**
+     * Until statistics catch up with a burst, PostgreSQL thinks only a few tasks are waiting and may
+     * read and sort them all. These settings end with the transaction and rule that plan out.
+     */
+    static final String READ_QUEUE_IN_ORDER = "SET LOCAL enable_sort = off; SET LOCAL enable_bitmapscan = off";
     static final String CLAIM_ANY = CLAIM_SQL.formatted("");
     private static final String CLAIM_ONE = CLAIM_SQL.formatted("AND c.id = ?");
 
     /** Claims the oldest claimable task (poller path). */
     @Transactional
     public Optional<ClaimedTask> claimNext(String workerId, long leaseMs) {
+        jdbc.execute(READ_QUEUE_IN_ORDER);
         return load(jdbc.queryForList(CLAIM_ANY, Long.class, workerId, leaseMs), workerId);
     }
 

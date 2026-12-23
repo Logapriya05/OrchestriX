@@ -64,6 +64,22 @@ WHERE (c.status = 'READY' OR (c.status = 'RETRY_WAIT' AND c.next_attempt_at <= n
 PostgreSQL does not turn a subquery that returns a single value into a join, so the bad plan is no longer possible. For each
 candidate task it looks up one run by primary key.
 
+**3. No sorting in the claim transaction:**
+
+```sql
+SET LOCAL enable_sort = off;
+SET LOCAL enable_bitmapscan = off;
+```
+
+With only the first two changes, a repeated load test still showed about 1.8 ms per claim right after a burst. PostgreSQL still
+believed that two or three tasks were waiting, and for so few it is just as cheap to collect them all and sort them. These
+settings rule that out. `SET LOCAL` ends with the transaction, so no other query is affected.
+
+The `UPDATE` around the query had the same problem: it read every waiting task to find the chosen one. It now looks it up
+with `WHERE t.id = (SELECT id FROM candidate)`. The test in `ClaimQueryIT` found this one.
+
+The new plan:
+
 ```
 Limit (rows=1)
   LockRows
@@ -80,20 +96,21 @@ same one, and `ClaimQueryIT` checks both the choice and the plan.
 
 ## Results
 
-2,000 runs at once, five times per version: median 4,171 to 5,888 runs per minute, and the worst case 1,551 to 4,093. Small queues
-did not change. Setup and all numbers: [load-test.md](load-test.md).
+2,000 runs at once, five times per version: median 3,580 to 4,762 runs per minute, and the worst case 1,542 to 4,518. One claim took
+0.11 ms in every test. Small queues did not change. Setup and all numbers: [load-test.md](load-test.md).
 
 ## Questions to be ready for
 
-**How did you find it?** With a load test. Throughput fell as the queue grew, so `pg_stat_statements` was used to see which
+**How was it found?** With a load test. Throughput fell as the queue grew, so `pg_stat_statements` was used to see which
 statement took the time, and `EXPLAIN (ANALYZE, BUFFERS)` to see why.
 
 **Why not just add the index?** That was tried first, next to the old index and with the join kept. The planner did not use it.
 
 **Why not run `ANALYZE` more often?** It would help until the next burst arrives between two runs. The query should not depend on it.
 
-**Is it perfect now?** No. Until the statistics catch up, PostgreSQL may still sort the waiting tasks. That cost about 1.5 ms per claim in
-the slowest test, compared with 27.5 ms before, and it grows in step with the queue instead of with its square.
+**Isn't turning planner settings off a hack?** It would be for the whole database. Here it covers one short transaction whose best
+plan is known: read an index in order and stop. The cost is one more round trip per claim, and the plan has to be checked again
+if the query changes, which the test does.
 
-**Why is throughput only 40% better when the query is about 18 times faster?** The query was only part of the work. Each task also
-writes its state, an audit row and an outbox row, and those now take most of the database's time.
+**Why is throughput only a third better when the query is about 20 times faster?** The query was only part of the work. Each task
+also writes its state, an audit row and an outbox row.

@@ -51,19 +51,8 @@ CREATE INDEX idx_tasks_claim_order ON task_executions (id) WHERE status IN ('REA
 DROP INDEX idx_tasks_claimable;
 
 \echo '=== 2. NEW query, statistics out of date'
-EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
-SELECT c.id
-FROM task_executions c
-WHERE (c.status = 'READY' OR (c.status = 'RETRY_WAIT' AND c.next_attempt_at <= now()))
-  AND (SELECT e.status = 'RUNNING' AND e.deadline_at > now() FROM workflow_executions e WHERE e.id = c.execution_id)
-ORDER BY c.id
-LIMIT 1
-FOR UPDATE OF c SKIP LOCKED;
-
-ANALYZE workflow_executions;
-ANALYZE task_executions;
-
-\echo '=== 3. NEW query, statistics up to date'
+SET LOCAL enable_sort = off;
+SET LOCAL enable_bitmapscan = off;
 EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
 SELECT c.id
 FROM task_executions c

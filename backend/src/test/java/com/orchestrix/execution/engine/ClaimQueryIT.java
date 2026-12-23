@@ -6,11 +6,13 @@ import com.orchestrix.it.IntegrationTestBase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** What the claim query picks, and that it does not read the whole queue to pick it (ADR-023). */
 class ClaimQueryIT extends IntegrationTestBase {
 
     @Autowired TaskClaimer claimer;
+    @Autowired TransactionTemplate transaction;
 
     @BeforeEach
     void workflow() {
@@ -47,14 +49,20 @@ class ClaimQueryIT extends IntegrationTestBase {
         assertThat(claimer.claimNext("w", 60_000)).isEmpty();
     }
 
+    /** The hard case: statistics from before the burst say that nothing is waiting. */
     @Test
-    void longQueueIsReadInOrderInsteadOfSorted() {
-        queue(2000, "RUNNING", "1 hour", "READY", null);
+    void longQueueIsReadInOrderEvenWithOldStatistics() {
+        queue(400, "COMPLETED", "1 hour", "SUCCEEDED", null);
         jdbc.execute("ANALYZE workflow_executions");
         jdbc.execute("ANALYZE task_executions");
+        queue(2000, "RUNNING", "1 hour", "READY", null);
 
-        String plan = String.join("\n", jdbc.queryForList("EXPLAIN " + TaskClaimer.CLAIM_ANY, String.class, "w", 60_000L));
+        String plan = transaction.execute(tx -> {
+            jdbc.execute(TaskClaimer.READ_QUEUE_IN_ORDER);
+            return String.join("\n", jdbc.queryForList("EXPLAIN (ANALYZE) " + TaskClaimer.CLAIM_ANY, String.class, "w", 60_000L));
+        });
 
-        assertThat(plan).contains("Index Scan using idx_tasks_claim_order").doesNotContain("Sort");
+        assertThat(plan).contains("Index Scan using idx_tasks_claim_order").doesNotContain("Sort", "Bitmap", "Seq Scan")
+                .doesNotContain("rows=2000 loops=1)");
     }
 }
