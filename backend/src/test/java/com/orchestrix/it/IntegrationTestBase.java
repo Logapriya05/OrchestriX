@@ -31,7 +31,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 public abstract class IntegrationTestBase {
 
     @ServiceConnection
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
+            // Spring keeps the context of every test class setup open, each with its own connection pool,
+            // and together they pass PostgreSQL's default limit of 100.
+            .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=300");
 
     static {
         if (org.testcontainers.DockerClientFactory.instance().isDockerAvailable()) {
