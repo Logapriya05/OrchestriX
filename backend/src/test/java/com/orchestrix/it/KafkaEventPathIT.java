@@ -8,10 +8,16 @@ import com.orchestrix.events.InboxService;
 import com.orchestrix.execution.ExecutionDtos.ExecutionDto;
 import com.orchestrix.execution.ExecutionService;
 import com.orchestrix.workflow.WorkflowService;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Map;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,6 +54,7 @@ class KafkaEventPathIT extends IntegrationTestBase {
     @Autowired WorkflowService workflows;
     @Autowired ExecutionService executions;
     @Autowired InboxService inbox;
+    @Autowired MeterRegistry meters;
     @Autowired KafkaTemplate<String, String> kafka;
     @Autowired ObjectMapper mapper;
     @Autowired OrchestrixProperties properties;
@@ -117,6 +124,31 @@ class KafkaEventPathIT extends IntegrationTestBase {
         assertThat(countStarts(ex)).isEqualTo(startsBefore);
         assertThat(executions.get(ADMIN, ex).tasks()).allMatch(t -> t.attemptCount() == 1);
         assertThat(inboxRowsForThisTest()).isEqualTo(2);
+    }
+
+    @Test
+    void anEventTheConsumerCannotReadGoesToTheDeadLetterTopicAndTheNextOneStillRuns() throws Exception {
+        String topic = properties.kafka().topic();
+        kafka.send(topic, 0, "bad", "not json").get();
+        kafka.send(topic, 0, "bad", "{\"eventId\":1,\"schemaVersion\":99,\"eventType\":\"X\",\"aggregateType\":\"TASK\"}").get();
+        long ex = startChain();
+
+        await("execution completes", () -> executions.get(ADMIN, ex).status().equals("COMPLETED"));
+        await("both dead letters counted", () -> meters.counter("orchestrix.events.dead_lettered").count() == 2);
+        try (var consumer = new KafkaConsumer<String, String>(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()),
+                new StringDeserializer(), new StringDeserializer())) {
+            var partition = new TopicPartition(topic + ".dlt", 0);
+            consumer.assign(List.of(partition));
+            consumer.seekToBeginning(List.of(partition));
+            List<String> dead = new ArrayList<>();
+            await("dead letters readable", () -> {
+                consumer.poll(Duration.ofMillis(500)).forEach(r -> dead.add(r.value()));
+                return dead.size() >= 2;
+            });
+            assertThat(dead.get(0)).isEqualTo("not json");
+        }
+        // The dashboard and the runbook rely on this one, which comes from the Kafka client itself.
+        assertThat(meters.find("kafka.consumer.fetch.manager.records.lag.max").gauges()).isNotEmpty();
     }
 
     @Test
