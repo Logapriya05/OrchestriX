@@ -26,6 +26,11 @@ import org.springframework.transaction.annotation.Transactional;
  * The UPDATE then moves it to RUNNING with a lease (owner + expiry), bumps attempt_count and the
  * optimistic-lock version. The extra status condition in the UPDATE is a second guard: a task
  * can never be claimed twice, even if the row changed between selection and update.
+ *
+ * The run is checked with a scalar subquery, not a join. With a join and a long queue, PostgreSQL
+ * could match every waiting task to every running run to return one row (ADR-023). A scalar
+ * subquery is not turned into a join, so PostgreSQL can read idx_tasks_claim_order in id order and
+ * stop at the first task that can be claimed.
  */
 @Component
 public class TaskClaimer {
@@ -34,9 +39,9 @@ public class TaskClaimer {
             WITH candidate AS (
                 SELECT c.id
                 FROM task_executions c
-                JOIN workflow_executions e ON e.id = c.execution_id
-                WHERE e.status = 'RUNNING' AND e.deadline_at > now()
-                  AND (c.status = 'READY' OR (c.status = 'RETRY_WAIT' AND c.next_attempt_at <= now()))
+                WHERE (c.status = 'READY' OR (c.status = 'RETRY_WAIT' AND c.next_attempt_at <= now()))
+                  AND (SELECT e.status = 'RUNNING' AND e.deadline_at > now()
+                       FROM workflow_executions e WHERE e.id = c.execution_id)
                   %s
                 ORDER BY c.id
                 LIMIT 1
@@ -50,8 +55,7 @@ public class TaskClaimer {
                 started_at = COALESCE(t.started_at, now()),
                 next_attempt_at = NULL,
                 version = t.version + 1
-            FROM candidate
-            WHERE t.id = candidate.id AND t.status IN ('READY', 'RETRY_WAIT')
+            WHERE t.id = (SELECT id FROM candidate) AND t.status IN ('READY', 'RETRY_WAIT')
             RETURNING t.id
             """;
 
@@ -72,12 +76,18 @@ public class TaskClaimer {
         this.mapper = mapper;
     }
 
-    private static final String CLAIM_ANY = CLAIM_SQL.formatted("");
+    /**
+     * Until statistics catch up with a burst, PostgreSQL thinks only a few tasks are waiting and may
+     * read and sort them all. These settings end with the transaction and rule that plan out.
+     */
+    static final String READ_QUEUE_IN_ORDER = "SET LOCAL enable_sort = off; SET LOCAL enable_bitmapscan = off";
+    static final String CLAIM_ANY = CLAIM_SQL.formatted("");
     private static final String CLAIM_ONE = CLAIM_SQL.formatted("AND c.id = ?");
 
     /** Claims the oldest claimable task (poller path). */
     @Transactional
     public Optional<ClaimedTask> claimNext(String workerId, long leaseMs) {
+        jdbc.execute(READ_QUEUE_IN_ORDER);
         return load(jdbc.queryForList(CLAIM_ANY, Long.class, workerId, leaseMs), workerId);
     }
 

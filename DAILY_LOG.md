@@ -207,6 +207,17 @@
 **Not verified**
 - The numbers were measured before the four pull requests were combined and have not been repeated on `main`.
 
+## 2026-12-23 (slow claim query)
+
+**Done**
+- Rewrote the claim query and replaced its index (V9, ADR-023). `scripts/claim-plan.sql` now compares the old and new plans; explanation in `docs/claim-query.md`.
+
+**Commands run and results**
+- `mvn -B verify` with Docker, with V10 merged in → 60 unit + 110 integration tests, 0 failures (2 new in `ClaimQueryIT`).
+- `node scripts/load-test.mjs --burst 2000`, five times before and five times after → median 3,580 to 4,762 runs/min, worst 1,542 to 4,518.
+- The first version (index and subquery only) still sorted the queue right after a burst; a repeat of the load test showed it, and planner settings for the claim transaction fixed it.
+- V9 applied to a database already at V10, and `node scripts/smoke-test.mjs` passed on it (run before the planner settings were added).
+
 ## 2026-12-23 (remaining checklist items)
 
 **Done**
