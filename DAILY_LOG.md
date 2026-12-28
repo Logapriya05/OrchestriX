@@ -454,7 +454,7 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 - Fixed on the same page: it stopped refreshing as soon as a run was cancelled or failed, although a running task still finishes. With one 4-second task and a cancelled run, the old page still said "running" 8 s later; the new one says "succeeded".
 
 **Commands run and results**
-- `npm test` (new, Node's own test runner) → 10 passed. One test lays out 200 random workflows of 25 tasks and checks that no boxes overlap, no drawn arrow enters a box and every dependency has exactly one arrow. Arrows can still cross each other in larger workflows; only the two sample shapes are checked to have no crossing.
+- `npm test` (new, Node's own test runner) → 13 passed. One test lays out 200 random workflows of 25 tasks and checks that no boxes overlap, no drawn arrow enters a box and every dependency has exactly one arrow. Arrows can still cross each other in larger workflows; only the two sample shapes are checked to have no crossing.
 - `npm run lint`, `npm run build` → pass. `node scripts/smoke-test.mjs` → passed.
 - Checked in Chromium against a real backend and PostgreSQL: running, queued, retry, approval, last step, complete, failed, cancelled with a task still running, and a 25-task workflow. The timed-out state is covered only by a unit test.
 - On a 390 px phone the page is wider than the screen, as before this change; the flow itself scrolls inside its card.
