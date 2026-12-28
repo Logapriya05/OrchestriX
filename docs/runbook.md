@@ -54,7 +54,7 @@ Look for the message in the Resend dashboard, then decide as above.
 ## Kafka
 
 Kafka is a second way to start a task. PostgreSQL holds the queue, so none of the steps below can lose work. Do not switch it on for
-speed: runs with several steps were not faster with it (ADR-013).
+speed: four-step runs were not faster with it in the local measurements (ADR-013).
 
 ### The broker cannot be reached
 
