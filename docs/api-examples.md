@@ -35,12 +35,22 @@ curl -s "${H[@]}" -X POST $API/workflows -d '{
 ```json
 { "id": 6, "name": "docs example", "status": "ACTIVE", "createdBy": 1,
   "versions": [ { "id": 6, "versionNumber": 1, "status": "DRAFT", "schemaVersion": 1,
-                  "definition": { "schemaVersion": 1, "tasks": [ ... ] }, "validationErrors": null } ] }
+                  "createdAt": "...", "validatedAt": null, "publishedAt": null } ] }
 ```
+`GET /workflows/6` returns the same shape: every version, newest first, without the definitions.
+
+`GET /workflows/6/versions/1` → `200`, one version in full:
+```json
+{ "id": 6, "versionNumber": 1, "status": "DRAFT", "schemaVersion": 1,
+  "definition": { "schemaVersion": 1, "tasks": [ ... ] }, "validationErrors": null, "createdAt": "...", ... }
+```
+A definition of more than 64,000 characters, counted as compact JSON → `400 "Workflow definition exceeds 64000 characters"`,
+both here and for a new version.
+
 A NUL character (`\u0000`) in any text field the API reads from a request body → `400` with `"errors": ["name: must not contain the NUL character (U+0000)"]`.
 
 Unknown top-level field → `400 "Workflow definition does not match the schema: Unrecognized field \"sudo\" ..."`.
-Same name twice in a workspace → `409`.
+Same name twice in a workspace → `409`, also when both requests arrive at the same moment.
 
 ## List workflows
 `GET /workflows?page=0&size=2` → `200`, last updated first, with the header `X-Total-Count: 6`

@@ -28,12 +28,17 @@ public final class WorkflowDtos {
                                   Instant createdAt, Instant updatedAt) {
     }
 
+    /** A version in the workflow detail. {@link VersionDto} adds the definition. */
+    public record VersionSummary(Long id, int versionNumber, String status, int schemaVersion,
+                                 Instant createdAt, Instant validatedAt, Instant publishedAt) {
+    }
+
     public record VersionDto(Long id, int versionNumber, String status, int schemaVersion, JsonNode definition,
                              JsonNode validationErrors, Instant createdAt, Instant validatedAt, Instant publishedAt) {
     }
 
     public record WorkflowDetail(Long id, String name, String description, String status, Long createdBy,
-                                 Instant createdAt, Instant updatedAt, List<VersionDto> versions) {
+                                 Instant createdAt, Instant updatedAt, List<VersionSummary> versions) {
     }
 
     public record ValidationResult(Long workflowId, int versionNumber, boolean valid, String versionStatus,

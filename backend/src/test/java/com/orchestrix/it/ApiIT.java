@@ -154,8 +154,9 @@ class ApiIT extends IntegrationTestBase {
         assertStatus(accepted, "ACCEPTED");
         long workflowId = accepted.path("acceptedWorkflowId").asLong();
         mvc.perform(as(get("/api/v1/workflows/" + workflowId), member, 1))
-                .andExpect(jsonPath("$.versions[0].status").value("DRAFT"))
-                .andExpect(jsonPath("$.versions[0].definition.tasks[2].type").value("notify.mock"));
+                .andExpect(jsonPath("$.versions[0].status").value("DRAFT"));
+        mvc.perform(as(get("/api/v1/workflows/" + workflowId + "/versions/1"), member, 1))
+                .andExpect(jsonPath("$.definition.tasks[2].type").value("notify.mock"));
         // Accepting did not start anything, and there is nothing published to run yet.
         org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject("SELECT count(*) FROM workflow_executions", Long.class)).isZero();
         mvc.perform(as(post("/api/v1/workflows/" + workflowId + "/executions"), member, 1)).andExpect(status().isConflict());

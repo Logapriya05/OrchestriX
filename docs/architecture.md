@@ -167,7 +167,7 @@ Every hour, in small transactions: delete finished runs older than 90 days with 
 | renew lease | one statement | row lock on the task |
 | fire a schedule | one (a second one if the run cannot start) | `workflow_schedules` row FOR UPDATE SKIP LOCKED |
 | edit / delete a schedule | one | `workflow_schedules` row FOR UPDATE |
-| new version / publish | one | `workflow_definitions` row FOR UPDATE |
+| new version / validate / publish | one | `workflow_definitions` row FOR UPDATE |
 | sign-in | none during the password check; one read of the user before it, one short read-only tx for the workspaces after it | none |
 | AI call | none during the call; one short tx for the call and its cost, then one for the proposal | none |
 

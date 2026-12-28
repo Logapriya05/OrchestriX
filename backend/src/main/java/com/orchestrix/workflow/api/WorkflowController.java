@@ -85,6 +85,13 @@ public class WorkflowController {
         return workflows.get(ws, workflowId);
     }
 
+    /** One version with its definition; the detail above lists the versions without it. */
+    @GetMapping("/{workflowId}/versions/{versionNumber}")
+    public VersionDto getVersion(@CurrentWorkspace WorkspaceContext ws, @PathVariable Long workflowId,
+                                 @PathVariable int versionNumber) {
+        return workflows.getVersion(ws, workflowId, versionNumber);
+    }
+
     @PostMapping("/{workflowId}/versions")
     @ResponseStatus(HttpStatus.CREATED)
     public VersionDto addVersion(@CurrentWorkspace WorkspaceContext ws, @PathVariable Long workflowId,

@@ -86,6 +86,11 @@ Of the 24 remaining reports, 7 are rated critical.
 - **Cron follows Spring's rules.** When both day-of-month and day-of-week are set, both must match (classic cron fires when either matches). Macros such as `@daily` are not accepted.
 - **Time limits are global.** Run timeout (72 h) and approval expiry (24 h) are settings for the whole installation, not per workflow, and nobody is notified before an approval expires.
 - **Time limits and schedules need a worker node.** Both jobs run with the in-process worker, so with every node set to `ORCHESTRIX_WORKER_ENABLED=false` no schedule fires and nothing is timed out (late approvals are still refused).
+- **`math.arithmetic` is not exact for long decimal fractions.** A fraction written in `operands` is read from JSON as a 64-bit
+  floating-point number, which keeps about 15 to 17 significant digits and drops the rest without an error: `0.12345678901234567890`
+  becomes `0.12345678901234568`, and `12345678901234567890.5` becomes `12345678901234567000`. Whole numbers written without an exponent
+  and results passed on with `inputFrom` arrive exactly, within the limits of 1,000 digits. `DIVIDE` always rounds to 16 digits. Do not use it for
+  amounts that need more digits.
 - **Running tasks are not interrupted on cancel** (by design, ADR-007); tools have no cancellation hook.
 - **DLQ** is the "failed runs" view plus operator retry; unreadable Kafka events have their own dead-letter topic.
 - **Worker information is not separated by workspace.** An OPERATOR or ADMIN of any workspace sees the id, slots, last heartbeat and liveness of every worker, and the load of the node that answers. Self-service sign-up is on by default and makes whoever creates a workspace its ADMIN, so on such an installation any registered user can see this. There is no platform-level role. Accepted for this MVP; details in the [threat model](threat-model.md#not-covered-known-gaps).
@@ -104,6 +109,9 @@ Of the 24 remaining reports, 7 are rated critical.
 - **One real integration.** Only `email.send` touches the network; `http.mock` and `notify.mock` are mocks.
 - **An unclear email is not resolved automatically.** If a send had no clear answer and is not retried within 23 hours, the step fails with `DELIVERY_UNKNOWN` and a person checks the provider's log. "Sent" means Resend accepted it, not that it reached the inbox; bounces are not tracked.
 - **Pagination** is fixed (latest 50/100) on most list endpoints; only the workflow list has real pages. Without `page` or `size` it still returns every workflow (ADR-036), and the schedule form uses that for its dropdown.
+- **The version list of a workflow has no pages.** It leaves out the definitions (ADR-044), about 150 bytes per version remain.
+- **Older drafts can be larger than the limit.** The 64,000 characters are checked when a definition is stored. A larger draft stored
+  before that check existed is kept and can still be validated, published and run.
 - **Kafka is optional and off by default.** The outbox publisher marks a row published only after the broker acks it, so a crash between send and mark can publish twice; the consumer's inbox table absorbs that. Publishing stops at the first failure to keep per-execution order, except for an event Kafka can never accept, which is set aside. One node publishes at a time, so more nodes do not publish faster. Kafka did not make four-step runs faster in the local measurements (ADR-013). One topic, no schema registry; events are JSON with a version number.
 - **Testcontainers needs Docker.** Without Docker the integration tests are skipped (reported, not failed).
 - **`/actuator/prometheus` is unauthenticated** (no ids or user data in it). In production serve actuator on an internal port or network.
