@@ -34,8 +34,10 @@ existed.
 | 26 | **Private text ends up in the audit trail or in Kafka.** | A tool declares which fields are audited; those stay in the database and are not part of events. | `ExecutionEngineIT.theAuditTrailHoldsWhatEachToolDeclaresAndNothingElse`, `EmailSendIT.sendsTheApprovedMessageOnce` |
 | 27 | **Instructions hidden in a document or in a tool's output.** | Output is only ever a value for the next tool's input. It cannot add tasks, change a tool or skip an approval. | `PromptInjectionIT.instructionsInAToolsOutputAreOnlyText` |
 | 28 | **Approval bypass: retry a rejected run, then approve it.** | Whoever retried a run that somebody else rejected cannot approve it (ADR-033). | `ExecutionEngineIT.oneOtherPersonCannotOverruleARejectionAlone` |
+| 29 | **Signing in with the public demo password on a normal installation.** | Demo accounts are created only by the `demo` profile or an explicit setting (ADR-035). | `DefaultStartupIT` |
 
 ## Not covered (known gaps)
+- Demo accounts in a database seeded by an earlier version stay active until someone disables them (README, "Demo accounts").
 - Token revocation before expiry.
 - Email addresses are not verified, and sign-up reveals whether an address has an account.
 - One person with two accounts can approve their own run.

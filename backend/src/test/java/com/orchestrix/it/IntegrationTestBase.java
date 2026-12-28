@@ -13,7 +13,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * Full Spring context against a real PostgreSQL 16 started by Testcontainers (Flyway migrations
- * and the demo seed applied). One container is shared by every integration test class (started
+ * and the opt-in demo seed applied). One container is shared by every integration test class (started
  * once in a static initializer; Ryuk removes it when the JVM exits). Without a Docker daemon the
  * tests are skipped instead of failing, so `mvnw verify` still works on a laptop with Docker off.
  *
@@ -22,6 +22,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @SpringBootTest
 @Testcontainers(disabledWithoutDocker = true)
 @TestPropertySource(properties = {
+        // Demo accounts are opt-in; these tests sign in with them.
+        "ORCHESTRIX_FLYWAY_LOCATIONS=classpath:db/migration,classpath:db/seed",
         "orchestrix.worker.enabled=false",
         "orchestrix.retry.base-delay-ms=0",
         "orchestrix.retry.max-delay-ms=0",

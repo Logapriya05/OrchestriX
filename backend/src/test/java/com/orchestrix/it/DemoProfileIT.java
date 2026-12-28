@@ -63,6 +63,17 @@ class DemoProfileIT {
     }
 
     @Test
+    void theDemoAccountsExistWithTheirRolesAndCanSignIn() throws Exception {
+        assertThat(jdbc.queryForList("""
+                SELECT u.email || ' ' || m.workspace_id || ' ' || m.role
+                FROM users u JOIN workspace_members m ON m.user_id = u.id ORDER BY u.id""", String.class))
+                .containsExactly("admin@demo.local 1 ADMIN", "member@demo.local 1 MEMBER", "outsider@demo.local 2 ADMIN");
+        for (String email : List.of("admin@demo.local", "member@demo.local", "outsider@demo.local")) {
+            mvc.perform(login(email, "orchestrix-demo")).andExpect(status().isOk());
+        }
+    }
+
+    @Test
     void visitorsCannotRegisterOrChangeMembers() throws Exception {
         mvc.perform(get("/api/v1/auth/options")).andExpect(status().isOk()).andExpect(jsonPath("$.selfService").value(false));
         mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content("""
@@ -97,7 +108,11 @@ class DemoProfileIT {
     }
 
     private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder login(String password) {
+        return login("admin@demo.local", password);
+    }
+
+    private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder login(String email, String password) {
         return post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"admin@demo.local\",\"password\":\"" + password + "\"}");
+                .content("{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}");
     }
 }

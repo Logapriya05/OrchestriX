@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Day-3 acceptance smoke test against a running backend (default http://localhost:8080).
 // Usage: node scripts/smoke-test.mjs [baseUrl]      (needs Node 18+, no npm packages)
+// The backend needs the demo accounts: the demo profile, or db/seed locally (README, "Demo accounts").
 // Flow: login -> manual workflow -> validate -> publish -> execute -> dependency scheduling ->
 // approval gate -> task results -> timeline; plus cyclic/invalid rejection, workspace isolation
 // and the AI proposal boundary. Exits non-zero if any check fails.

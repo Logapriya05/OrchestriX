@@ -263,3 +263,12 @@
 - PostgreSQL killed for 20 s and for 45 s with 8 runs in progress: all runs completed. Requests now get 503 with `Retry-After` instead of 500 when the database cannot be reached.
 - Backup and restore: every table identical, and the smoke test passed on the restored database.
 - Grafana dashboard opened with real data, including the three new panels.
+
+## 2026-12-28 (M-1: demo accounts are opt-in)
+
+**Done**
+- A default start no longer creates the demo accounts; the `demo` profile and `ORCHESTRIX_FLYWAY_LOCATIONS` still do (ADR-035). Existing databases keep theirs. The sign-in page shows them only when sign-up is off.
+
+**Commands run and results**
+- `mvn -B verify` with Docker → 65 unit + 127 integration tests, 0 failures, 0 skipped; one more integration test was added afterwards and passed. `npm run lint`, `npm run build` → clean.
+- `node scripts/smoke-test.mjs` → 31 checks passed with the setting and with the `demo` profile. `node scripts/crash-demo.mjs --auto` → 32/32 tasks.

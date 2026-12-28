@@ -16,9 +16,12 @@ spring:
         jdbc:
           time_zone: UTC
   flyway:
-    # db/seed holds the synthetic demo users. Set ORCHESTRIX_FLYWAY_LOCATIONS=classpath:db/migration to skip it.
-    locations: ${ORCHESTRIX_FLYWAY_LOCATIONS:classpath:db/migration,classpath:db/seed}
-    # The seed is V100, so a database created before a newer schema migration (V5, V6, ...) sees that
+    # Schema only, no accounts. db/seed holds demo users with a public password, one of them an ADMIN. To add
+    # them to a new local database, set ORCHESTRIX_FLYWAY_LOCATIONS=classpath:db/migration,classpath:db/seed.
+    # A database that already has them keeps them and still starts: Flyway accepts an applied version above
+    # the newest one it finds here (its default ignoreMigrationPatterns, *:future).
+    locations: ${ORCHESTRIX_FLYWAY_LOCATIONS:classpath:db/migration}
+    # The seed is V100, so a seeded database created before a newer schema migration (V5, V6, ...) sees that
     # migration as out of order. Without this, such a database fails validation at startup.
     out-of-order: true
   task:
