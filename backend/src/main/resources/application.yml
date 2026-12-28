@@ -90,7 +90,7 @@ orchestrix:
     # Lets people register, create workspaces and manage members. Off in the public demo.
     self-service: ${ORCHESTRIX_SELF_SERVICE:true}
   worker:
-    # The in-process PostgreSQL-backed worker. Disable to run API-only nodes.
+    # Lets this node run tasks, found by polling PostgreSQL or through Kafka. Disable to run API-only nodes.
     enabled: ${ORCHESTRIX_WORKER_ENABLED:true}
     poll-interval-ms: ${ORCHESTRIX_WORKER_POLL_MS:500}
     lease-duration-ms: ${ORCHESTRIX_WORKER_LEASE_MS:30000}
@@ -149,7 +149,7 @@ orchestrix:
     base-url: https://api.resend.com
   kafka:
     # Off by default: the PostgreSQL poller alone runs everything. When on, the outbox publisher
-    # sends every event to Kafka and a consumer claims READY tasks as soon as their event arrives;
+    # sends every event to Kafka and a consumer on worker nodes claims READY tasks as soon as their event arrives;
     # the poller keeps running as a safety net (raise ORCHESTRIX_WORKER_POLL_MS, e.g. 5000).
     enabled: ${ORCHESTRIX_KAFKA_ENABLED:false}
     topic: ${ORCHESTRIX_KAFKA_TOPIC:orchestrix.events}

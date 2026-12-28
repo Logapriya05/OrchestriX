@@ -18,9 +18,12 @@ import org.springframework.stereotype.Component;
  * poller still picks the task up, because PostgreSQL, not Kafka, holds the truth.
  *
  * An event it cannot read, or that keeps failing, goes to the dead-letter topic (KafkaConfig).
+ *
+ * It runs tasks, so it needs both settings: an API-only node must not start it, or join its consumer
+ * group and hold partitions that worker nodes should read.
  */
 @Component
-@ConditionalOnProperty(name = "orchestrix.kafka.enabled", havingValue = "true")
+@ConditionalOnProperty(name = {"orchestrix.kafka.enabled", "orchestrix.worker.enabled"}, havingValue = "true")
 public class TaskEventConsumer {
 
     static final String GROUP = "orchestrix-workers";

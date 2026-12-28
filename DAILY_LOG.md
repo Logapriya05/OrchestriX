@@ -323,3 +323,23 @@ Sign-ins are not faster: the CPU is the limit. They were slightly slower here, p
 **Commands run and results**
 - `LoginConnectionIT` on the old code: with a pool of 2, only 2 of 6 sign-ins reach the password check → fails. With the fix → all 6, no connection in use, and `/me` still answers.
 - `mvn -B verify` with Docker → 65 unit + 169 integration tests, 0 failures, 0 skipped.
+
+## 2026-12-28 (M-5: API-only nodes and Kafka)
+
+**Done**
+- With Kafka on, a node with `ORCHESTRIX_WORKER_ENABLED=false` no longer runs tasks or joins the consumer group. It still publishes events (ADR-039).
+- `KafkaEventPathIT` ran with the worker off, so it depended on the defect. It now runs as a worker node with the timer jobs mocked, so Kafka is still the only way a task can start there.
+
+**Two real nodes** (packaged jar, one API-only and one worker, PostgreSQL 16, Kafka 3.9.2 with 3 partitions, 20 runs of 2 tasks, 5 s poll)
+
+| | Before | After |
+|---|---|---|
+| Tasks run by the API-only node | 32 of 40 | 0 of 40 |
+| Tasks run by the worker node | 8 | 40 |
+| Partitions read by the worker node | 1 or 2 of 3 | 3 of 3 |
+
+How the 40 tasks were shared before depends on which node Kafka gave which partition.
+
+**Commands run and results**
+- `ApiOnlyNodeIT` on the old code → fails. With the fix → passes.
+- `mvn -B verify` with Docker → 65 unit + 170 integration tests, 0 failures, 0 skipped.

@@ -46,7 +46,8 @@ Look for the message in the Resend dashboard, then decide as above.
 - **It was killed:** nothing to do. Its tasks move after the lease expires (30 s by default), and it
   leaves `orchestrix_workers_alive` after 15 s.
 - **API without a worker:** `ORCHESTRIX_WORKER_ENABLED=false`. At least one node must keep it on, or
-  nothing runs, no schedule fires and nothing is cleaned up.
+  nothing runs, no schedule fires and nothing is cleaned up. With Kafka on, such a node still sends
+  events but does not read them.
 
 ## Kafka
 

@@ -169,7 +169,7 @@ cd ../frontend && npm install && npm run lint && npm run build
 cd .. && node scripts/smoke-test.mjs           # end-to-end check against a running backend with the demo accounts
 ```
 
-There are 234 backend tests: 65 unit tests and 169 integration tests on 28 December 2026. Integration tests start
+There are 235 backend tests: 65 unit tests and 170 integration tests on 28 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
 everything on each pull request and on every push to `main`.
@@ -184,7 +184,7 @@ ORCHESTRIX_KAFKA_ENABLED=true ./mvnw spring-boot:run
 ```
 
 The outbox publisher sends committed `outbox_events` rows to the `orchestrix.events` topic
-(keyed by execution id). A consumer claims the task named in each "task READY" event, and an
+(keyed by execution id). A consumer on each worker node claims the task named in each "task READY" event, and an
 `inbox_events` table makes redelivered events a no-op. Events the consumer cannot read go to a dead-letter topic. The poller stays on as a safety net.
 
 ### A real AI model
