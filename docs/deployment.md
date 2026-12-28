@@ -35,7 +35,7 @@ node scripts/smoke-test.mjs https://<your-service>.onrender.com
 
 This leaves four test workflows behind. To keep the list clean, sign in and run a sample workflow instead.
 
-## Showing it in an interview
+## Showing the demo
 
 - **Open the link a few minutes before.** Render stops a free service after 15 minutes without
   visitors, and the next visit has to wait for it to start.

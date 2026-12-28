@@ -4,11 +4,11 @@
 
 ```
 ┌──────────── Browser ────────────┐
-│ React + TS (Vite dev server)    │  /api proxied to :8080
+│ React + TS                      │  served by the app, or by Vite in development (/api proxied to :8080)
 └───────────────┬─────────────────┘
                 │ JSON + Bearer JWT + X-Workspace-Id
 ┌───────────────▼──────────────────────────────────────────────────────────┐
-│ Spring Boot (one JVM)                                                     │
+│ Spring Boot node: one process (see "What runs where")                     │
 │                                                                           │
 │  identity   SecurityConfig (JWT), AuthController, WorkspaceController,    │
 │             MembershipService, WorkspaceAccessService, @CurrentWorkspace  │
@@ -22,7 +22,7 @@
 │                      WorkerPool (N slots per node)                        │
 │                      LeaseRecoveryJob, WorkerScheduler, RetryPolicy       │
 │  schedule   ScheduleController -> ScheduleService; ScheduleJob (cron)     │
-│  tool       ToolRegistry (allowlist) + 5 ToolHandlers                     │
+│  tool       ToolRegistry (allowlist) + 4 ToolHandlers, email.send if on   │
 │  ai         AiGateway <- FakeAiGateway, PromptTemplates, ProposalService  │
 │  audit      EventRecorder -> audit_events + outbox_events (same tx)       │
 └───────────────┬──────────────────────────────────────────────────────────┘
@@ -31,6 +31,18 @@
 │ PostgreSQL 16, Flyway V1-11│
 └────────────────────────────┘
 ```
+
+### What runs where
+
+Every node runs the same application. `ORCHESTRIX_WORKER_ENABLED=false` makes it an API-only node. Nodes coordinate only through PostgreSQL
+(and Kafka, if on).
+
+- **Workers and nodes are different things.** By default a node has 4 worker slots, and each slot owns its own leases.
+- **Hosted demo:** one node with API, worker and UI.
+- **Crash demo, also in CI:** one API-only node and three worker nodes with one slot each. They are separate processes on one machine, with one PostgreSQL.
+- **Not tested:** nodes on several machines, a load balancer in front of the API, or failover of PostgreSQL, which is a single point of failure.
+  This is not a high-availability setup. Some limits are kept in the memory of each node ([known limitations](known-limitations.md)).
+- `demo.wait`, the tool used by the crash demo, exists only with `ORCHESTRIX_WAIT_TOOL_ENABLED=true`.
 
 ## States
 
@@ -41,7 +53,7 @@ stateDiagram-v2
     [*] --> BLOCKED
     BLOCKED --> READY: dependencies succeeded
     BLOCKED --> WAITING_FOR_APPROVAL: dependencies succeeded, approval needed
-    WAITING_FOR_APPROVAL --> READY: approved by someone who did not start the run
+    WAITING_FOR_APPROVAL --> READY: approved by someone who neither started the run nor retried it after someone else's rejection
     WAITING_FOR_APPROVAL --> FAILED: rejected or expired
     READY --> RUNNING: claimed with a lease
     RUNNING --> SUCCEEDED
