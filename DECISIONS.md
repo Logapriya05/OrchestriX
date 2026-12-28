@@ -199,3 +199,9 @@ Each entry: context, decision, alternatives, consequences.
 - **Decision:** The default is `db/migration` only. The `demo` profile still loads the seed, and `ORCHESTRIX_FLYWAY_LOCATIONS` adds it locally. The sign-in page shows the demo accounts only when `/auth/options` says `demoAccountsEnabled`, which is true only in the `demo` profile.
 - **Alternatives:** A migration that deletes the accounts (would change existing databases, including the live demo, without asking); a new `dev` profile (a second way to do what the setting already does); editing V100 (Flyway would refuse every database that has run it).
 - **Consequences:** A database seeded earlier keeps the accounts until its owner disables them. The seed uses fixed ids, so it works only on a database without users.
+
+## ADR-036 The workflow list is one query, with optional pages
+- **Context:** The list ran two version lookups per workflow, 4,007 queries for 2,003 workflows, and always returned all of them.
+- **Decision:** One query reads the workflows and both version numbers. `page` and `size` are optional, the body stays a plain array and the total is in `X-Total-Count`. The order is last updated first, then highest id, so equal times cannot move a workflow between pages.
+- **Alternatives:** An object with `items` and `total` (breaks every existing caller); a default page when nothing is asked for (callers that need all workflows, such as the schedule form and `crash-demo.mjs`, would silently miss some); keyset paging (faster on very deep pages, but no page numbers, and sorting 2,003 rows takes under 1 ms); a new index (not needed at this size).
+- **Consequences:** A caller without parameters can still ask for everything, now for one query instead of thousands. If a workflow is changed while someone is paging, it moves to the first page, so a row can repeat on the next page.

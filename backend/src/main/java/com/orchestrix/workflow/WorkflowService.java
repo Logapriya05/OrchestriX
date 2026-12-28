@@ -25,6 +25,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -77,16 +79,14 @@ public class WorkflowService {
         return workflow;
     }
 
+    /** The workspace's workflows, last updated first. Pass {@code Pageable.unpaged()} for all of them. */
     @Transactional(readOnly = true)
-    public List<WorkflowSummary> list(WorkspaceContext ctx) {
-        return definitions.findByWorkspaceIdOrderByUpdatedAtDesc(ctx.workspaceId()).stream()
-                .map(w -> new WorkflowSummary(w.getId(), w.getName(), w.getDescription(), w.getStatus(),
-                        versions.findFirstByWorkflowIdOrderByVersionNumberDesc(w.getId())
-                                .map(WorkflowVersion::getVersionNumber).orElse(null),
-                        versions.findByWorkflowIdAndStatus(w.getId(), VersionStatus.PUBLISHED)
-                                .map(WorkflowVersion::getVersionNumber).orElse(null),
-                        w.getCreatedAt(), w.getUpdatedAt()))
-                .toList();
+    public Page<WorkflowSummary> list(WorkspaceContext ctx, Pageable page) {
+        return definitions.findListRows(ctx.workspaceId(), page).map(row -> {
+            WorkflowDefinition w = row.workflow();
+            return new WorkflowSummary(w.getId(), w.getName(), w.getDescription(), w.getStatus(),
+                    row.latestVersion(), row.publishedVersion(), w.getCreatedAt(), w.getUpdatedAt());
+        });
     }
 
     @Transactional(readOnly = true)

@@ -40,6 +40,14 @@ curl -s "${H[@]}" -X POST $API/workflows -d '{
 Unknown top-level field → `400 "Workflow definition does not match the schema: Unrecognized field \"sudo\" ..."`.
 Same name twice in a workspace → `409`.
 
+## List workflows
+`GET /workflows?page=0&size=2` → `200`, last updated first, with the header `X-Total-Count: 6`
+```json
+[ { "id": 6, "name": "docs example", "description": null, "status": "ACTIVE", "latestVersion": 1,
+    "publishedVersion": null, "createdAt": "...", "updatedAt": "..." }, ... ]
+```
+`page` starts at 0; `size` is 1 to 100, 50 if left out. Anything else → `400`. Without both, every workflow is returned.
+
 ## Validate and publish
 `POST /workflows/6/validate` → `200 {"workflowId":6,"versionNumber":1,"valid":true,"versionStatus":"VALIDATED","errors":[]}`
 

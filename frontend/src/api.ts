@@ -134,7 +134,7 @@ export function setUnauthorizedHandler(handler: () => void) {
   onUnauthorized = handler
 }
 
-async function request<T>(method: string, path: string, body?: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
+async function send(method: string, path: string, body?: unknown, extraHeaders: Record<string, string> = {}): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json', ...extraHeaders }
   const token = session.token()
   if (token) headers.Authorization = `Bearer ${token}`
@@ -163,9 +163,20 @@ async function request<T>(method: string, path: string, body?: unknown, extraHea
     }
     throw new ApiError(response.status, message, errors)
   }
+  return response
+}
+
+async function request<T>(method: string, path: string, body?: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
+  const response = await send(method, path, body, extraHeaders)
   if (response.status === 204) return undefined as T
   const text = await response.text()
   return (text ? JSON.parse(text) : undefined) as T
+}
+
+/** A page of a list: the body holds the items, the X-Total-Count header how many there are in total. */
+async function requestPage<T>(path: string, page: number, size: number): Promise<{ items: T[]; total: number }> {
+  const response = await send('GET', `${path}?page=${page}&size=${size}`)
+  return { items: await response.json(), total: Number(response.headers.get('X-Total-Count')) }
 }
 
 export const api = {
@@ -181,7 +192,9 @@ export const api = {
   me: () => request<User>('GET', '/api/v1/me'),
   tools: () => request<Tool[]>('GET', '/api/v1/tools'),
 
+  /** Every workflow, for the schedule form's dropdown. */
   workflows: () => request<WorkflowSummary[]>('GET', '/api/v1/workflows'),
+  workflowsPage: (page: number, size: number) => requestPage<WorkflowSummary>('/api/v1/workflows', page, size),
   workflow: (id: number) => request<WorkflowDetail>('GET', `/api/v1/workflows/${id}`),
   createWorkflow: (name: string, description: string, definition: unknown) =>
     request<WorkflowDetail>('POST', '/api/v1/workflows', { name, description: description || null, definition }),

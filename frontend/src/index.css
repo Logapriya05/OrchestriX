@@ -63,6 +63,7 @@ button.link, button.link:hover:not(:disabled) { background: none; color: var(--b
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-size: 0.75rem; text-transform: uppercase; color: var(--muted); }
+.pager { margin-top: 0.75rem; }
 tr.clickable { cursor: pointer; }
 tr.clickable:hover, tr.selected { background: var(--accent-tint); }
 .pill { display: inline-block; font-size: 0.7rem; font-weight: 700; border-radius: 999px; padding: 0.1rem 0.5rem; text-transform: lowercase; white-space: nowrap; }
