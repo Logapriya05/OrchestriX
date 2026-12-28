@@ -217,3 +217,9 @@ Each entry: context, decision, alternatives, consequences.
 - **Decision:** `AuthController.login` is not transactional. It reads the user, gives the connection back, checks the password, and then reads the workspaces in a short read-only transaction. The login limit still counts an attempt before anything else.
 - **Alternatives:** A larger pool (moves the limit, and the free database allows few connections); a limit on simultaneous password checks (would also protect the CPU, but adds a queue and a new setting for a problem not seen yet); a cheaper hash (weakens stored passwords).
 - **Consequences:** A successful sign-in takes a connection twice, briefly. An account disabled during the check can still get a token, as before; `/me` and every workspace call check the account again. BCrypt still uses the same CPU, so sign-ins are not faster.
+
+## ADR-039 Only worker nodes read task events from Kafka
+- **Context:** `ORCHESTRIX_WORKER_ENABLED=false` switched off the poller but not the Kafka consumer, so with Kafka on an API-only node still ran tasks.
+- **Decision:** `TaskEventConsumer` exists only when both Kafka and the worker are on. The outbox publisher stays on every node with Kafka on, because sending an event runs no task and any node can write one.
+- **Alternatives:** Checking the setting inside the listener (the node would still join the consumer group, read events and drop them, so worker nodes would miss them); a separate setting for the consumer (a second switch that can contradict the first).
+- **Consequences:** With Kafka on and no worker node, tasks wait and the consumer lag grows, as they already wait without Kafka.

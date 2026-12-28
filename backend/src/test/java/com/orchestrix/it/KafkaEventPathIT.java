@@ -8,6 +8,7 @@ import com.orchestrix.events.ConsumerLag;
 import com.orchestrix.events.InboxService;
 import com.orchestrix.execution.ExecutionDtos.ExecutionDto;
 import com.orchestrix.execution.ExecutionService;
+import com.orchestrix.execution.engine.WorkerScheduler;
 import com.orchestrix.workflow.WorkflowService;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
@@ -27,17 +28,20 @@ import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.kafka.KafkaContainer;
 
 /**
- * The Kafka worker path end to end, with the PostgreSQL poller switched OFF: the only way a task
- * can run here is outbox -> Kafka -> consumer -> inbox dedup -> atomic claim.
+ * The Kafka worker path end to end on a worker node whose timer jobs, including the PostgreSQL
+ * poller, are replaced by a mock: the only way a task can run here is outbox -> Kafka -> consumer
+ * -> inbox dedup -> atomic claim. ApiOnlyNodeIT covers a node that is not a worker.
  *
  * The context is closed after this class so its outbox publisher and consumer stop touching the
  * shared database while other test classes run.
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @TestPropertySource(properties = {
+        "orchestrix.worker.enabled=true",
         "orchestrix.kafka.enabled=true",
         "spring.kafka.listener.auto-startup=true",
         "orchestrix.kafka.publish-interval-ms=100"
@@ -53,6 +57,7 @@ class KafkaEventPathIT extends IntegrationTestBase {
         }
     }
 
+    @MockitoBean WorkerScheduler timerJobs;
     @Autowired WorkflowService workflows;
     @Autowired ExecutionService executions;
     @Autowired InboxService inbox;
