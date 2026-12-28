@@ -417,6 +417,36 @@ After `SIGKILL`, B was shown as not responding 10.3 s later (it can take up to 1
 - There are no automated browser tests; the page was checked by screenshots of the real nodes.
 - After review: operators of every workspace can see all workers. Accepted as an MVP security limitation and documented (threat model, known limitations). A test now fixes the list to four fields without task data.
 
+## 2026-12-28 (N-1: oversized numbers)
+
+**Done**
+- `math.arithmetic` refuses numbers with more than 1,000 digits or a scale outside -1000 to 1000 (threat model, row 30). Before, one small workflow could keep every worker busy.
+
+**Evidence, and what it does not cover**
+- 87 unit + 175 integration tests, 0 failures, 0 skipped (GitHub checks on `5723110`).
+- The attack with 24 tasks was run only on a local server, not against the live demo.
+- The live demo got two single inputs, `1E1001` and `1E40000000`. Both failed for good after 1 attempt with `maxAttempts` 3, and a normal run completed afterwards.
+
+## 2026-12-28 (N-2, N-3, N-4, N-7: documentation only)
+
+**Done**
+- Documented the limits of the approval rule, the unfixed Kafka defect M-8 and the end of free Spring Boot 3.5 support. Corrected old test counts, the Kafka speed claim and decisions that later ones replaced. No code changed.
+
+**Checked with temporary tests, not committed**
+
+| Approval case | Result |
+|---|---|
+| Member or admin approves a run they started | 403 |
+| Author approves a run an admin started | Allowed |
+| Admin, or operator, changes a member's workflow and schedule, then approves the run | Allowed; the run counts as the member's |
+
+| Kafka broker | One publisher try, always inside one open transaction |
+|---|---|
+| Never reached | 60.0 s, twice |
+| Stopped after a successful send | 5.0 s, three times |
+
+With the whole app running and no broker, a two-step run completed in 0.3 s through the poller.
+
 ## 2026-12-28 (Flow picture on the run page)
 
 **Done**
@@ -429,5 +459,6 @@ After `SIGKILL`, B was shown as not responding 10.3 s later (it can take up to 1
 - Checked in Chromium against a real backend and PostgreSQL: running, queued, retry, approval, last step, complete, failed, cancelled with a task still running, and a 25-task workflow. The timed-out state is covered only by a unit test.
 - On a 390 px phone the page is wider than the screen, as before this change; the flow itself scrolls inside its card.
 - After the owner's first review: straight rows, no crossing arrows in the sample shapes, a spinner and stronger color on running tasks, amber for tasks that wait, "Next" in the text always matches the boxes marked "Next", the flow above the approval box, approval settings as a list instead of JSON, the menu on one row at 1280 px, and red only for danger on every page. The seven other pages, sign-in included, were compared before and after. The README screenshots of the other pages still show the old button color.
-- Review before merging: the crossing check now follows the drawn Bézier curves (before, it compared only the end points). Its first version missed a symmetric crossing, which its own test caught. Node 22.17.1 cannot run the TypeScript tests and 22.18.0 can, so `package.json` and CI now ask for 22.18 or newer. The README backend count was old (238) and is now 253.
+- Review before merging: the crossing check now follows the drawn Bézier curves (before, it compared only the end points). Its first version missed a symmetric crossing, which its own test caught. Node 22.17.1 cannot run the TypeScript tests and 22.18.0 can, so `package.json` and CI now ask for 22.18 or newer.
 - Page width at 390 px, main and this change: the same on every page checked, except a run waiting for approval, which went from 661 px to 500 px. The run, workflow and Operations pages are still wider than the phone because of their tables, as before.
+- After merging main (`a0ef23f`): `frontend/test/polling.test.ts` covers the refresh fix. With the old rule (stop as soon as the run is over) it fails. It tests when the page keeps asking and when it stops, not the rendered page, which would need a browser or a DOM library.

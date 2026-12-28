@@ -3,8 +3,7 @@ import { api, errorText, formatTime, session, type Attempt, type Execution, type
 import { Json, StatusBadge } from './common.tsx'
 import { FlowDiagram } from './FlowDiagram.tsx'
 import { navigate, useLoad } from './hooks.ts'
-
-const TERMINAL = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT'])
+import { canStillChange, poll, TERMINAL } from './polling.ts'
 
 // The demo accounts and their password are public and also shown on the sign-in page.
 const DEMO_PARTNER: Record<string, string> = { 'admin@demo.local': 'member@demo.local', 'member@demo.local': 'admin@demo.local' }
@@ -15,20 +14,17 @@ export function ExecutionPage({ id, role, user, onSwitchUser }: { id: number; ro
   const [message, setMessage] = useState<string | null>(null)
   const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
-  // A stopped run can still have a running task, which finishes on its own and then records its result.
-  const canChange = execution.data !== null
-    && (!TERMINAL.has(execution.data.status) || execution.data.tasks.some((t) => t.status === 'RUNNING'))
+  const canChange = execution.data !== null && canStillChange(execution.data)
   const { reload: reloadExecution } = execution
   const { reload: reloadTimeline } = timeline
 
-  // Poll while something can still change; the worker runs in the background.
+  // The worker runs in the background, so ask again until nothing can change any more.
   useEffect(() => {
     if (!canChange) return
-    const timer = setInterval(() => {
+    return poll(() => {
       reloadExecution()
       reloadTimeline()
-    }, 1500)
-    return () => clearInterval(timer)
+    })
   }, [canChange, reloadExecution, reloadTimeline])
 
   if (execution.loading) return <p className="muted">Loading…</p>

@@ -1,17 +1,18 @@
 # Handoff (MVP + Phase 2)
 
 ## 1. Summary
-All three MVP work packages are implemented and tested: JWT auth with workspace roles, immutable
-workflow versions, a DAG validator shared by manual and AI-proposed workflows, a PostgreSQL-backed
-worker with atomic SKIP LOCKED claims, leases, lease recovery, bounded retries with jitter,
-approval gates, cooperative cancel, operator retry, a per-transition audit + outbox trail, a
-fake-provider AI gateway with proposal review, and a React UI for all of it. Phase 2 so far adds
-Testcontainers and an optional Kafka path (outbox publisher, consumer, inbox dedup). It also adds an
-optional Anthropic adapter behind the AI gateway, with a per-workspace rate limit and cost tracking, a
-Resilience4j circuit breaker on AI calls, Prometheus metrics, tracing hooks and an optional
-Grafana dashboard, a request size cap and a threat-model test suite
-(docs/threat-model.md). RAG was considered and not added (ADR-016).
-Login throttling and an AI proposal evaluation set (ProposalEvalIT) were added on 2026-12-22, and so were an overall run timeout and approval expiry (ADR-017). Parallel worker slots, lease renewal (ADR-019) and cron schedules (ADR-020) followed on 2026-12-22.
+The MVP and Phase 2 are implemented and tested. State of this page: 28 December 2026.
+
+- **Core:** JWT auth with workspace roles, immutable workflow versions, one DAG validator for manual and AI-proposed workflows,
+  and a PostgreSQL-backed engine with atomic claims, leases, lease recovery, bounded retries, cancel and operator retry.
+- **Around it:** parallel worker slots and lease renewal (ADR-019), cron schedules (ADR-020), run timeout and approval expiry
+  (ADR-017), limits per workspace (ADR-026), retention (ADR-028), sign-up and members (ADR-029), and a React UI.
+- **Approvals:** the person who started a run cannot approve it. This is a limited separation-of-duties control
+  ([limits](known-limitations.md#the-approval-rule-is-a-limited-control)).
+- **Off by default:** Kafka events (ADR-013), the Anthropic adapter (ADR-014) and real email through Resend (ADR-021). The last two
+  were tested only against local stand-ins.
+- **Operations:** Prometheus metrics, tracing checked with a real Jaeger (ADR-031), an optional Grafana dashboard.
+- **Not added:** RAG (ADR-016).
 
 ## 2. Start and stop
 ```bash
@@ -22,13 +23,13 @@ cd frontend && npm install && npm run dev   # :5173
 docker compose stop db
 ```
 
-## 3. Build and test commands (actual results, 2026-12-21)
+## 3. Build and test commands (GitHub checks on commit `5723110`, 2026-12-28)
 | Command | Result |
 |---|---|
-| `./mvnw -B test` | 27 tests, 0 failures |
-| `./mvnw -B verify` (Docker running) | 41 unit + 56 integration tests, 0 failures, BUILD SUCCESS (Testcontainers: PostgreSQL 16, Kafka 3.9.2) |
-| `npm run lint` / `npm run build` | clean / built |
-| `node scripts/smoke-test.mjs` | 26/26 checks PASS |
+| `./mvnw -B verify` (needs Docker) | 87 unit + 175 integration tests, 0 failures, 0 skipped (`./mvnw -B test` runs only the unit tests) |
+| `npm run lint` / `npm run build` | passed. There are no browser tests |
+| `node scripts/smoke-test.mjs` against the demo image, limited to 512 MB | 31 of 31 checks passed |
+| `node scripts/crash-demo.mjs --auto` | passed |
 
 ## 4. APIs
 See the table in README.md and full examples in api-examples.md.
@@ -36,7 +37,8 @@ See the table in README.md and full examples in api-examples.md.
 ## 5. Tables / migrations
 V1 users, workspaces, workspace_members · V2 workflow_definitions, workflow_versions ·
 V3 workflow_executions, task_executions, task_dependencies, approval_requests, audit_events,
-outbox_events · V4 ai_requests, workflow_proposals · V5 inbox_events · V6 run deadline and approval expiry · V7 workflow_schedules · V8 email_deliveries · V9 claim order index · V10 outbox failures and retention indexes · seed V100 demo users (opt-in, ADR-035).
+outbox_events · V4 ai_requests, workflow_proposals · V5 inbox_events · V6 run deadline and approval expiry · V7 workflow_schedules · V8 email_deliveries · V9 claim order index · V10 outbox failures and retention indexes · V11 run traces, worker nodes, overruled rejections ·
+seed V100 demo users (opt-in, ADR-035) · demo V101 sample workflows (`demo` profile only).
 
 ## 6. Environment variables
 See `.env.example` (all safe local values): `ORCHESTRIX_DB_URL/USER/PASSWORD/POOL_SIZE`,
@@ -52,8 +54,9 @@ Email step: `ORCHESTRIX_EMAIL_ENABLED`, `ORCHESTRIX_EMAIL_FROM`, `ORCHESTRIX_EMA
 Hosted demo: `SPRING_PROFILES_ACTIVE=demo` and `PORT` (docs/deployment.md).
 
 ## 7. Not done yet
-Per-workflow time limits; email verification and password reset; token revocation; real-model evaluation scores;
-span export tested against a real collector. Full list: known-limitations.md.
+Per-workflow time limits; email verification and password reset; token revocation; real-model evaluation scores; a test against the
+real Resend service; the upgrade from Spring Boot 3.5, which has no free support any more; the fix for the Kafka publisher that
+holds a database connection (M-8). Full list: [known-limitations.md](known-limitations.md).
 
 ## 8. Code walkthrough (read in this order)
 1. `workflow/spec/WorkflowValidator` – every rule a workflow must pass; Kahn's algorithm for cycles and depth.
@@ -91,4 +94,6 @@ No. The worker renews the lease every third of its duration while it waits for t
 More questions, on approvals, unsafe steps, limits, events, retention and members: [study-notes.md](study-notes.md).
 
 ## 10. Acceptance smoke test
-**Passed.** `node scripts/smoke-test.mjs` ran against the live app on 2026-12-21: manual workflow → validate → publish → execute (idempotent) → dependency scheduling → retry → approval gate → task results and data flow → timeline order, plus cyclic and unknown-tool rejection, workspace isolation, and the AI proposal boundary: 26/26 PASS.
+**Passed, 31 of 31 checks**, in the GitHub checks on commit `5723110` (2026-12-28), against the demo image. The script covers a manual workflow
+from validation to a finished run, retry, the approval gate, data flow, the timeline, rejection of cyclic and unknown-tool workflows,
+workspace isolation and the AI proposal boundary.

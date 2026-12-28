@@ -71,7 +71,7 @@ How the engine handles the hard parts:
 |---|---|
 | Two workers want the same task | One `UPDATE` with `FOR UPDATE SKIP LOCKED` claims it, so only one succeeds |
 | A worker dies during a task | Its lease expires, and another worker runs the task again, unless the task is unsafe to repeat; then a person decides |
-| Someone approves their own request | Refused: the approver must be a different member from the one who started the run |
+| The person who started a run tries to approve it | Refused, whatever their role. This is a limited control: it does not check who wrote the workflow ([limits](docs/known-limitations.md#the-approval-rule-is-a-limited-control)) |
 | A slow worker reports after losing its task | The result is refused, because the worker and attempt number no longer match |
 | The process dies between saving state and publishing an event | Both are written in one transaction (outbox), and consumers ignore repeated events (inbox) |
 | An email could be sent twice after a crash | A delivery record and the provider's idempotency key stop the second send |
@@ -87,7 +87,7 @@ More detail: [architecture](docs/architecture.md), [design decisions](DECISIONS.
 
 1. Open the [live demo](https://orchestrix-demo.onrender.com) and sign in with the account above.
 2. Run **Weather alert with approval**. One task fails twice and is retried, then the run waits for you.
-3. You cannot approve your own run, so press **Continue as member@demo.local**, then **Approve**. Read the timeline of every state change.
+3. You cannot approve a run you started, so press **Continue as member@demo.local**, then **Approve**. Read the timeline of every state change.
 4. Run **Provider outage**, which always fails, then retry it from **Operations**.
 
 The demo is shared, so please do not enter anything private.
@@ -174,11 +174,11 @@ cd .. && node scripts/compose-env-test.mjs     # settings that reach the Compose
 node scripts/smoke-test.mjs                    # end-to-end check against a running backend with the demo accounts
 ```
 
-There are 253 backend tests: 79 unit tests and 174 integration tests on 28 December 2026. Integration tests start
+There are 262 backend tests: 87 unit tests and 175 integration tests on 28 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
-everything on each pull request and on every push to `main`. The frontend has 10 separate unit tests for the flow picture on the
-run page (which task is next, and where boxes and arrows go), and no automated browser tests.
+everything on each pull request and on every push to `main`. The frontend has 13 separate unit tests for the run
+page (which task is next, where boxes and arrows go, and how long the page keeps refreshing), and no automated browser tests.
 
 ## Optional features
 
@@ -192,6 +192,9 @@ ORCHESTRIX_KAFKA_ENABLED=true ./mvnw spring-boot:run
 The outbox publisher sends committed `outbox_events` rows to the `orchestrix.events` topic
 (keyed by execution id). A consumer on each worker node claims the task named in each "task READY" event, and an
 `inbox_events` table makes redelivered events a no-op. Events the consumer cannot read go to a dead-letter topic. The poller stays on as a safety net.
+
+PostgreSQL alone runs everything, so Kafka is not needed for speed: in a small local test it shortened one-step runs but not
+four-step runs (ADR-013). Read [what happens when the broker is unreachable](docs/known-limitations.md#kafka-an-unreachable-broker-holds-a-database-connection) first.
 
 ### A real AI model
 
@@ -289,7 +292,7 @@ Base path `/api/v1`. Every call except sign-in and sign-up needs `Authorization:
 | GET | `/executions/{id}` , `/executions/{id}/timeline` | status, tasks, approvals / audit timeline |
 | POST | `/executions/{id}/cancel` | requester or OPERATOR+ |
 | POST | `/executions/{id}/retry` | OPERATOR+, FAILED/TIMED_OUT only |
-| POST | `/approvals/{id}/approve` , `/approvals/{id}/reject` | optional comment; 403 if you approve your own run |
+| POST | `/approvals/{id}/approve` , `/approvals/{id}/reject` | optional comment; 403 if you approve a run you started |
 | POST/GET | `/schedules` | create a cron schedule / list |
 | PATCH/DELETE | `/schedules/{id}` | change, pause or delete |
 | POST/GET | `/workflow-proposals` | AI proposal from a goal / list |
@@ -310,7 +313,10 @@ Full request/response examples: [docs/api-examples.md](docs/api-examples.md).
 
 This is a portfolio project, not a production system. The gaps that matter most:
 
-- **Approvals:** the second person is checked per account, so someone with two accounts can approve their own run.
+- **Approvals:** a limited separation-of-duties control. Only the person who started a run is stopped from approving it. The author of the workflow, or an operator or
+  admin who changed the schedule that started it, can approve the run. Someone with two accounts can also approve their own run.
+- **Spring Boot 3.5:** its free support ended on 30 June 2026, so new security fixes need an upgrade to 4.1, which has not been done.
+- **Kafka (optional, off by default):** if the broker cannot be reached, the event publisher keeps a database connection busy for up to 60 s per try.
 - **Real services:** `email.send` is the only real integration, and it has not been tested against the real Resend service.
 - **AI:** no proposal quality has been measured with a real model.
 - **Accounts:** email addresses are not verified, there is no password reset, and a login token cannot be revoked before it expires.

@@ -3,10 +3,10 @@
 One section per fix: the problem, the change, where to read it, and what an interviewer may ask. Read the
 code before the answer. If you can explain a section without looking, you own it.
 
-## 1. You cannot approve your own request
+## 1. You cannot approve a run you started
 
-**Problem.** An approval should prove that a second person looked. Any member could approve, including the
-person who started the run, so one person could do everything alone.
+**Problem.** Any member could approve, including the person who started the run, so one person could start and
+approve the same run.
 
 **Change.** In `ExecutionEngine.decideApproval`: if the decision is "approve" and the approver's id equals
 the run's `requestedBy`, answer 403. This happens on the server, after the run's row is locked. The disabled
@@ -15,10 +15,14 @@ button in `ExecutionPage.tsx` is only a hint for the user.
 **Test.** `ExecutionEngineIT.nobodyCanApproveARunTheyStartedNotEvenAnAdmin`.
 
 - *Why does this also apply to admins?* A role says what you may do in general. This rule is about two
-  different people looking at one action. The name for it is **separation of duties**.
+  different people for one run: one starts it, another approves it. The idea is called **separation of duties**. This is a
+  limited form of it, not the complete one.
 - *Why may you reject your own run?* Rejecting only stops work, so it needs no second person.
 - *Why is hiding the button not enough?* Anyone can call the API directly.
-- *How would you get around it?* With a second account. That is a known limit, and only identity checks outside this app fix it.
+- *How would you get around it?* Write the workflow and let someone else start it. Or, as an operator or admin, change the workflow, edit
+  another person's schedule and approve the run it starts. Or use a second account. All three are accepted, known limits.
+- *Why not block authors and editors too?* In a small team nobody might be left to approve. So never say that self-approval is
+  impossible: a person can still approve content they wrote or changed.
 
 ## 2. A step that is unsafe to repeat is not run twice
 
@@ -130,7 +134,7 @@ only those to the tool.
 **Problem.** No prompt can guarantee that a model ignores instructions hidden in a text.
 
 **Change.** `PromptInjectionIT` uses a model that does what the text says. The checks after the model still hold:
-unknown tools are refused, a proposal is only a draft, and sending needs a second person.
+unknown tools are refused, a proposal is only a draft, and sending needs approval from someone who did not start the run.
 
 - *So what protects you?* The model has no rights. It only suggests, and normal code and people decide.
 

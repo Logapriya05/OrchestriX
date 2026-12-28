@@ -28,7 +28,7 @@
 └───────────────┬──────────────────────────────────────────────────────────┘
                 │ JDBC (Hikari, 8 connections)
 ┌───────────────▼────────────┐
-│ PostgreSQL 16, Flyway V1-10│
+│ PostgreSQL 16, Flyway V1-11│
 └────────────────────────────┘
 ```
 
@@ -41,7 +41,7 @@ stateDiagram-v2
     [*] --> BLOCKED
     BLOCKED --> READY: dependencies succeeded
     BLOCKED --> WAITING_FOR_APPROVAL: dependencies succeeded, approval needed
-    WAITING_FOR_APPROVAL --> READY: approved by someone else
+    WAITING_FOR_APPROVAL --> READY: approved by someone who did not start the run
     WAITING_FOR_APPROVAL --> FAILED: rejected or expired
     READY --> RUNNING: claimed with a lease
     RUNNING --> SUCCEEDED
@@ -146,13 +146,13 @@ Every 5 s, on each worker node: find PENDING approvals with `expires_at` in the 
 Between two runs of the job the limits still hold: the claim query skips runs past their deadline, and a late decision gets a 409. An operator retry gives the run a new deadline and the task a new approval.
 
 ### Approval
-Approve: lock execution → the approver must not be the person who started the run or who retried it over someone else's rejection (403) → approval must be PENDING → task WAITING_FOR_APPROVAL → READY → `advance()` (execution back to RUNNING). Reject: task FAILED (`APPROVAL_REJECTED`) → execution FAILED.
+Approve: lock execution → the approver must not be the person who started the run or who retried it over someone else's rejection (403) → approval must be PENDING → task WAITING_FOR_APPROVAL → READY → `advance()` (execution back to RUNNING). Who wrote the workflow or edited the schedule is not checked ([limits](known-limitations.md#the-approval-rule-is-a-limited-control)). Reject: task FAILED (`APPROVAL_REJECTED`) → execution FAILED.
 
 ### AI proposal
 `POST /workflow-proposals` (no tx while the model runs) → `PromptTemplates.workflowProposal` (versioned; goal passed as data) → `AiGateway.complete` with a timeout → short tx: save `ai_requests` with the cost → strict parse `{name, workflow}` → `WorkflowValidator.validateForRole` → second short tx: save `workflow_proposals` (PENDING_REVIEW / INVALID / FAILED). Accept re-validates with the reviewer's role and creates a DRAFT workflow.
 
 ### Kafka events
-`OutboxPublisher` sends `{schemaVersion: 1, eventId, eventType, aggregateType, executionId, resourceId, data}` in id order, with the trace in a `traceparent` header. An advisory lock lets one node publish at a time. If Kafka is unreachable it stops and tries again. An event Kafka can never accept gets `failed_at` and is skipped. `TaskEventConsumer` checks the envelope; an unreadable event goes to `<topic>.dlt` at once, any other failure after three more tries. The publisher runs on every node with Kafka on, the consumer only on worker nodes (ADR-039).
+`OutboxPublisher` sends `{schemaVersion: 1, eventId, eventType, aggregateType, executionId, resourceId, data}` in id order, with the trace in a `traceparent` header. An advisory lock lets one node publish at a time. If Kafka is unreachable it stops and tries again; each try can hold its transaction for up to 60 s ([known defect](known-limitations.md#kafka-an-unreachable-broker-holds-a-database-connection)). An event Kafka can never accept gets `failed_at` and is skipped. `TaskEventConsumer` checks the envelope; an unreadable event goes to `<topic>.dlt` at once, any other failure after three more tries. The publisher runs on every node with Kafka on, the consumer only on worker nodes (ADR-039).
 
 ### Retention (`RetentionJob`)
 Every hour, in small transactions: delete finished runs older than 90 days with everything that belongs to them, and old outbox and inbox rows. See [data-retention.md](data-retention.md).
