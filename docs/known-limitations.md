@@ -10,6 +10,56 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 - **Rate-limit records have no hard maximum.** Expired ones are removed by a later call (ADR-041), but a flood from very many addresses is kept in memory for up to two windows (30 minutes for sign-in).
 - **Evaluation set is small** (16 cases) and has only been run with the fake provider; real-model scores have not been measured.
 
+## The approval rule is a limited control
+
+An approval is a **limited separation-of-duties control**. It refuses the person who started the run, and an
+operator whose retry overruled someone else's rejection (ADR-033). It checks nothing else (`ExecutionEngine.decideApproval`, ADR-024).
+
+| Scenario | Current behaviour |
+|---|---|
+| The person who started a run approves it | Blocked, whatever their role |
+| The workflow's author approves a run that someone else started | Allowed |
+| An admin edits another person's schedule and approves the resulting run | Allowed. An operator can do the same |
+
+**Remaining risk:** a person may approve the execution of content they wrote or changed, although they did not start the run.
+
+- A scheduled run counts as started by the schedule's creator, whoever edited the schedule or published the version it runs.
+- A schedule edit changes only the time, the time zone and on/off. The content comes from the published workflow version, and any
+  member can publish a new version of any workflow in the workspace.
+- An operator who retries a failed run may approve it, unless the retry overruled someone else's rejection (ADR-033).
+- The check is per account. Someone with two accounts can approve their own run.
+- The audit table records who published a version, who changed a schedule and who approved. The approval box and the run's
+  timeline do not show the first two, so the approver gets no warning.
+
+This is accepted for this MVP. Blocking authors and editors as well could leave a small team with nobody who may approve.
+
+## Kafka: an unreachable broker holds a database connection
+
+Known defect M-8, not fixed. It matters only with `ORCHESTRIX_KAFKA_ENABLED=true`; Kafka is off by default and in the demo.
+
+`OutboxPublisher` sends events inside a database transaction. While it waits for Kafka, it keeps one connection, the publisher's
+advisory lock and the row locks on up to 100 outbox events. The code waits at most 5 s for the answer, but `kafka.send()` can block
+before that, for up to `max.block.ms`. This application does not set it, so Kafka's default of 60 s applies.
+
+| Situation (measured on 28 December 2026) | One try took |
+|---|---|
+| The broker was never reached since the process started | 60 s |
+| The broker stopped after the process had already sent events | 5 s |
+
+The next try starts 200 ms later, so during an outage one connection of the node's pool (8 by default) is almost always taken. The
+advisory lock limits this to one node at a time. No event is lost, and runs still finish through the PostgreSQL poller: a two-step run took 0.3 s
+in the same test. A small pool or a busy node has less room for this. Until it is fixed, switch Kafka off during a long outage ([runbook](runbook.md#the-broker-cannot-be-reached)).
+
+## Spring Boot 3.5 has no free support any more
+
+The project uses Spring Boot 3.5.16. Spring calls it [the last open-source release of 3.5](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/).
+Open-source support for 3.5 ended on 30 June 2026 ([support dates](https://api.spring.io/projects/spring-boot/generations)), so new vulnerabilities in it are
+fixed only for customers with commercial support.
+
+The way out is an upgrade to 4.1, whose open-source support runs until 31 July 2027. Stopping at 4.0 would not help: its support ends on
+31 December 2026. The upgrade is a major version, has not been started and needs its own change. The dependencies have not
+been scanned for known vulnerabilities.
+
 ## Simplifications in the MVP
 - **No fairness between workspaces.** Tasks are claimed oldest first, so one busy workspace can fill all worker slots.
 - **Lease renewal has no long-running tool to serve yet.** Tool timeouts (≤ 12 s) are well below the 30 s lease; renewal is tested with a test-only slow tool.
@@ -24,7 +74,7 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 - **Worker information is not separated by workspace.** An OPERATOR or ADMIN of any workspace sees the id, slots, last heartbeat and liveness of every worker, and the load of the node that answers. Self-service sign-up is on by default and makes whoever creates a workspace its ADMIN, so on such an installation any registered user can see this. There is no platform-level role. Accepted for this MVP; details in the [threat model](threat-model.md#not-covered-known-gaps).
 - **Accounts are basic.** Email addresses are not verified, there is no invitation, password reset or account deletion, and registering or adding a member reveals whether an address has an account. Switched off in the demo.
 - **Sign-up still hashes the new password inside its transaction**, so it holds a database connection meanwhile. It is limited to 5 per minute per address and node, and is off in the demo. Sign-in does not do this (ADR-038).
-- **The approval rule is per account.** Someone with two accounts can approve their own run. After a rejection is overruled by a retry, a third person or the one who rejected has to approve.
+- **Overruling a rejection needs another person.** After an operator retries a run that someone else rejected, a third person or the one who rejected has to approve.
 - **A failed step that is not safe to repeat needs a person** (`OUTCOME_UNKNOWN`); the engine cannot ask the outside system.
 - **Limits on changes, runs and tool calls are per node and in memory.** A task that waits for a tool limit uses up an attempt.
 - **Retention deletes for good.** There is no archive or export.
@@ -37,7 +87,7 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 - **One real integration.** Only `email.send` touches the network; `http.mock` and `notify.mock` are mocks.
 - **An unclear email is not resolved automatically.** If a send had no clear answer and is not retried within 23 hours, the step fails with `DELIVERY_UNKNOWN` and a person checks the provider's log. "Sent" means Resend accepted it, not that it reached the inbox; bounces are not tracked.
 - **Pagination** is fixed (latest 50/100) on most list endpoints; only the workflow list has real pages. Without `page` or `size` it still returns every workflow (ADR-036), and the schedule form uses that for its dropdown.
-- **Kafka is optional and off by default.** The outbox publisher marks a row published only after the broker acks it, so a crash between send and mark can publish twice; the consumer's inbox table absorbs that. Publishing stops at the first failure to keep per-execution order, except for an event Kafka can never accept, which is set aside. One node publishes at a time, so more nodes do not publish faster. One topic, no schema registry; events are JSON with a version number.
+- **Kafka is optional and off by default.** The outbox publisher marks a row published only after the broker acks it, so a crash between send and mark can publish twice; the consumer's inbox table absorbs that. Publishing stops at the first failure to keep per-execution order, except for an event Kafka can never accept, which is set aside. One node publishes at a time, so more nodes do not publish faster. Kafka did not make four-step runs faster in the local measurements (ADR-013). One topic, no schema registry; events are JSON with a version number.
 - **Testcontainers needs Docker.** Without Docker the integration tests are skipped (reported, not failed).
 - **`/actuator/prometheus` is unauthenticated** (no ids or user data in it). In production serve actuator on an internal port or network.
 - **Circuit breaker only around the AI provider.** The email step has a timeout and bounded retries, but no breaker.

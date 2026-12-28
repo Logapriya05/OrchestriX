@@ -53,7 +53,15 @@ Look for the message in the Resend dashboard, then decide as above.
 
 ## Kafka
 
-Kafka only makes tasks start sooner. PostgreSQL holds the queue, so none of the steps below can lose work.
+Kafka is a second way to start a task. PostgreSQL holds the task queue, so tasks can still execute without Kafka. Unsent outbox events remain subject to the documented retention policy. Do not switch it on for
+speed: four-step runs were not faster with it in the local measurements (ADR-013).
+
+### The broker cannot be reached
+
+Runs go on through the poller, and events wait in the outbox. But the publisher holds one database connection for up to 60 s per
+try, again and again ([known defect](known-limitations.md#kafka-an-unreachable-broker-holds-a-database-connection)). The log says `Kafka send failed for outbox event`. If the
+broker will be away for long, restart the nodes with `ORCHESTRIX_KAFKA_ENABLED=false`. With Kafka off, unsent events are deleted after
+14 days ([data-retention.md](data-retention.md)); before that, they are sent when Kafka is on again.
 
 ### An outbox event was set aside
 
