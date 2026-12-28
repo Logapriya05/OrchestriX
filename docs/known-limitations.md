@@ -41,6 +41,7 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 - **Queue gauges run a COUNT query on each scrape** (every 10 s); fine locally, would need a cheaper source at scale.
 - **AI rate limit is per node and in memory.** With several nodes a workspace gets the limit on each node; a restart resets it.
 - **AI cost is an estimate** from token counts and configured list prices. If a server-side fallback answers with another model, the configured (primary) prices are still used.
+- **An AI call is not counted if the database is down when it returns** or the server stops during the call. The cost is saved right after the call, but not before it.
 - **The daily AI budget uses the same estimate** and is checked before each call, so calls made at the same moment can go slightly over it. A call that timed out is counted at its highest possible price, because nobody knows whether it was billed.
 - **The public demo is shared.** Its accounts are public, visitors see each other's data and nothing resets it automatically. The free host sleeps when idle, so the first visit is slow.
 - **Docker Compose**: the `db` service was run in the build environment; the `kafka` profile was validated (`docker compose config`) and the same image ran under Testcontainers, but the compose service itself was not started there.
