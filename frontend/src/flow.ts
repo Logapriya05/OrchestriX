@@ -57,7 +57,7 @@ export function describe(run: FlowRun): { now: string; next: string } {
     retrying && `Waiting to retry ${retrying}.`].filter(Boolean).join(' ')
   const queued = withStatus('READY')
   const blocked = names(inPhase('NEXT').filter((t) => t.status !== 'READY'))
-  const next = [queued && `${queued}, as soon as a worker is free.`, blocked && `${blocked}, once the current work succeeds.`]
+  const next = [queued && `${queued}, as soon as a worker is free.`, approval && `${approval}, once approved.`, blocked && `${blocked}, once the current work succeeds.`]
     .filter(Boolean).join(' Then ')
   return { now: now || 'Waiting for a worker.', next: next || 'Nothing after this.' }
 }

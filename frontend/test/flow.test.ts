@@ -32,7 +32,11 @@ test('the summary names what runs now and what follows', () => {
   assert.deepEqual(describe({ status: 'RUNNING', tasks: weather('READY', 'BLOCKED', 'READY', 'BLOCKED') }),
     { now: 'Waiting for a worker.', next: 'fetch, flaky, as soon as a worker is free.' })
   assert.deepEqual(describe({ status: 'WAITING_FOR_APPROVAL', tasks: weather('SUCCEEDED', 'SUCCEEDED', 'SUCCEEDED', 'WAITING_FOR_APPROVAL') }),
-    { now: 'Waiting for approval of notify.', next: 'Nothing after this.' })
+    { now: 'Waiting for approval of notify.', next: 'notify, once approved.' })
+  assert.deepEqual(describe({ status: 'RUNNING', tasks: weather('SUCCEEDED', 'WAITING_FOR_APPROVAL', 'RUNNING', 'BLOCKED') }),
+    { now: 'Running flaky. Waiting for approval of shout.', next: 'shout, once approved. Then notify, once the current work succeeds.' })
+  assert.deepEqual(describe({ status: 'RUNNING', tasks: weather('SUCCEEDED', 'SUCCEEDED', 'SUCCEEDED', 'RUNNING') }),
+    { now: 'Running notify.', next: 'Nothing after this.' })
 })
 
 test('a stopped run never promises a next step, and says when a task is still finishing', () => {
