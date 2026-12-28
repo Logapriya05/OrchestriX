@@ -8,7 +8,7 @@ For the person who keeps OrchestriX running. The demo host hides metrics; the re
 |---|---|
 | `GET /actuator/health/liveness` | `UP`. If not, restart the process |
 | `GET /actuator/health/readiness` | `UP`. `DOWN` usually means PostgreSQL cannot be reached |
-| **Operations** page, last poll | A few seconds ago |
+| **Operations** page, worker nodes | Every worker you run is `alive`. The list is the same whichever node answers |
 | `orchestrix_workers_alive` | The number of worker nodes you run. 0 means nothing is being processed |
 | `orchestrix_tasks_ready` | Goes back to 0. If it only grows, add slots or nodes |
 | `orchestrix_lease_recovered_total` | Rarely moves. Steady growth means workers are dying |
@@ -44,7 +44,9 @@ Look for the message in the Resend dashboard, then decide as above.
 
 - **Stop one safely:** send `SIGTERM`. It takes no new tasks and gets 10 s to finish the running ones.
 - **It was killed:** nothing to do. Its tasks move after the lease expires (30 s by default), and it
-  leaves `orchestrix_workers_alive` after 15 s.
+  leaves `orchestrix_workers_alive` after 15 s. **Operations** then shows it as `not responding` until a
+  living worker removes the row, one hour after its last sign of life. A worker that was stopped safely
+  disappears at once.
 - **API without a worker:** `ORCHESTRIX_WORKER_ENABLED=false`. At least one node must keep it on, or
   nothing runs, no schedule fires and nothing is cleaned up. With Kafka on, such a node still sends
   events but does not read them.

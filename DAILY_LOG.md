@@ -395,3 +395,23 @@ Cleaning 100,000 expired keys took 3.5 ms (median of 9, one machine, no other tr
 - Without the cleanup call, 5 of the first 7 new tests fail. With a cleanup that does not share the lock, `callsAtTheMomentOfACleanupDoNotPassTheLimit` fails.
 - `mvn -B verify` with Docker, in two halves → 79 unit + 170 integration tests, 0 failures, 0 skipped. Four of the unit tests were added after review, for a clock that moves back and for the end of the clock's range.
 - These results show correct behaviour under the tested conditions. They are not proof of production readiness.
+
+## 2026-12-28 (M-9: all workers on the Operations page)
+
+**Done**
+- `/admin/workers/health` also returns every row of the heartbeat table, and the Operations page lists them with alive or not responding (ADR-042). Before, it described only the node that answered. The existing fields are unchanged.
+
+**Old and new server** (packaged jar, PostgreSQL 16, three real processes: one API-only node, worker A with 4 slots, worker B with 2)
+
+| Workers named in the answer of | Before | After |
+|---|---|---|
+| API-only node | only its own switched-off worker | A and B, alive |
+| Worker A | A | A and B, alive |
+| Worker B | B | A and B, alive |
+
+After `SIGKILL`, B was shown as not responding 10.3 s later (it can take up to 15 s). After `SIGTERM`, A left the list. With no living worker, the page says so.
+
+**Commands run and results**
+- With a query that returns only the node's own row, 3 of the 4 tests in `WorkerNodesIT` fail.
+- `mvn -B verify` with Docker, in two halves → 79 unit + 174 integration tests, 0 failures, 0 skipped. Frontend lint and build pass.
+- There are no automated browser tests; the page was checked by screenshots of the real nodes.

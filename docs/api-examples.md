@@ -181,8 +181,12 @@ The new workflow's version 1 is `DRAFT`; starting it before publishing → `409 
 ```json
 { "localWorkerId": "worker-b0604e46", "localWorkerEnabled": true, "localLastPollAt": "2026-12-21T19:01:21.108Z",
   "localTasksProcessed": 14, "leaseDurationMs": 30000, "workspaceTaskCounts": {}, "expiredLeases": 0, "leaseHolders": [],
-  "localConcurrency": 4, "localBusySlots": 0 }
+  "localConcurrency": 4, "localBusySlots": 0,
+  "workers": [
+    { "workerId": "worker-b0604e46", "slots": 4, "lastSeenAt": "2026-12-21T19:01:19.402Z", "alive": true },
+    { "workerId": "worker-3c91d7aa", "slots": 2, "lastSeenAt": "2026-12-21T18:44:02.115Z", "alive": false } ] }
 ```
+`workers` lists every worker process, whichever node answers. The `local*` fields describe only the node that answers.
 `GET /admin/executions/failed` → list of FAILED/TIMED_OUT runs with `failureReason`.
 
 ## Errors
