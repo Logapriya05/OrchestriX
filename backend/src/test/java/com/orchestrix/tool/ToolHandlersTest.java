@@ -73,8 +73,10 @@ class ToolHandlersTest {
     @Test
     void arithmeticRejectsValuesAbovePrecisionLimit() {
         assertInvalidInput(() -> calculate("MULTIPLY", new BigDecimal("9".repeat(1001)), 1));
-        assertThatThrownBy(() -> calculateFrom("9".repeat(1001), "ADD", 1)).hasMessage("Numeric value exceeds supported "
-                + "limits (maximum precision: 1000 digits; scale: -1000 to 1000)");
+        ThrowingCallable fromEarlierTask = () -> calculateFrom("9".repeat(1001), "ADD", 1);
+        assertInvalidInput(fromEarlierTask);
+        assertThatThrownBy(fromEarlierTask).hasMessage("Numeric value exceeds supported limits "
+                + "(maximum precision: 1000 digits; scale: -1000 to 1000)");
     }
 
     @Test
