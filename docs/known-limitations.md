@@ -68,6 +68,8 @@ sets newer versions of Tomcat, Jackson, the PostgreSQL driver and OpenTelemetry,
 | Kafka client and its compression libraries | 12 | Not updated. Kafka is off by default and in the demo |
 | Log4j API | 1 | Not updated |
 
+Of the 24 remaining reports, 7 are rated critical.
+
 - One fixed report could be used without signing in: a long `tracestate` header kept the CPU busy (CVE-2026-118259 in OpenTelemetry).
 - The remaining Spring reports concern features that a search did not find in this code, such as XSLT views and server-sent events. That is
   a judgement from the descriptions, not a test.
