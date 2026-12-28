@@ -53,7 +53,7 @@ Look for the message in the Resend dashboard, then decide as above.
 
 ## Kafka
 
-Kafka is a second way to start a task. PostgreSQL holds the queue, so none of the steps below can lose work. Do not switch it on for
+Kafka is a second way to start a task. PostgreSQL holds the task queue, so tasks can still execute without Kafka. Unsent outbox events remain subject to the documented retention policy. Do not switch it on for
 speed: four-step runs were not faster with it in the local measurements (ADR-013).
 
 ### The broker cannot be reached
