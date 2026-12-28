@@ -292,3 +292,14 @@ The audit's 1.5 s was measured on another day and machine state, so it is not co
 - `mvn -B verify` with Docker, in two halves → 65 unit + 144 integration tests, 0 failures, 0 skipped. `npm run lint`, `npm run build` → clean.
 - With the two lookups per workflow put back, both query-count tests in `WorkflowListIT` fail (42 and 12 queries instead of 2).
 - Browser: clicked through to the last of 41 pages and checked pages 1, 2, 40 and 41; the schedule form still offers all 2,003 workflows.
+
+## 2026-12-28 (M-3: NUL input and AI cost records)
+
+**Done**
+- A NUL character in any request body gets 400 with the field name instead of 500. A model answer with NUL becomes a failed proposal (ADR-037).
+- The AI call and its cost are saved in their own transaction, so a proposal that cannot be saved still counts against the daily budget.
+
+**Commands run and results**
+- The 22 new tests on the old code → 19 fail. With the fix → all pass.
+- `mvn -B verify` with Docker, in two halves → 65 unit + 166 integration tests, 0 failures, 0 skipped.
+- Packaged jar against PostgreSQL 16: NUL in a workflow name and in an AI goal → 400 and no `ai_requests` row; `scripts/smoke-test.mjs` → passed.

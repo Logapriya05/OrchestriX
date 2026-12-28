@@ -13,6 +13,7 @@ import com.orchestrix.ai.proposal.ProposalDtos.ProposalDto;
 import com.orchestrix.audit.Actor;
 import com.orchestrix.audit.EventRecorder;
 import com.orchestrix.common.api.ApiException;
+import com.orchestrix.common.api.NulCharacters;
 import com.orchestrix.common.config.OrchestrixProperties;
 import com.orchestrix.common.observability.OrchestrixMetrics;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
@@ -98,7 +99,7 @@ public class ProposalService {
 
     /**
      * Not @Transactional on purpose: the model call can take seconds and must not hold a DB
-     * connection. The result is saved in a short transaction afterwards.
+     * connection. Two short transactions follow: first the call and its cost, then the proposal.
      */
     public ProposalDto create(WorkspaceContext ctx, String goal) {
         if (!rateLimiter.tryAcquire(ctx.workspaceId())) {
@@ -146,29 +147,28 @@ public class ProposalService {
                 java.time.Duration.ofMillis(latencyMs),
                 completion == null ? null : completion.inputTokens(), completion == null ? null : completion.outputTokens(),
                 cost);
-        Outcome outcome = completion == null ? Outcome.failed(errorCategory) : interpret(ctx, completion.text());
-        AiCompletion done = completion;
-        String providerError = errorCategory;
-        // Short transaction for the writes only (a self-call to a @Transactional method would bypass the proxy).
-        return transactions.execute(status -> save(ctx, goal.strip(), prompt, done, cost, latencyMs, providerError, outcome));
-    }
-
-    private ProposalDto save(WorkspaceContext ctx, String goal, AiPrompt prompt, AiCompletion completion,
-                             BigDecimal cost, long latencyMs, String providerError, Outcome outcome) {
-        AiRequestLog log = aiRequests.save(new AiRequestLog(ctx.workspaceId(), ctx.userId(), gateway.providerName(),
+        // Saved in a transaction of its own, before the answer is even read: the money is spent, so the daily
+        // budget must count it even if the proposal cannot be saved.
+        AiRequestLog call = aiRequests.save(new AiRequestLog(ctx.workspaceId(), ctx.userId(), gateway.providerName(),
                 completion == null || completion.servedModel() == null ? gateway.modelName() : completion.servedModel(),
                 prompt.promptVersion(),
                 completion == null ? null : completion.inputTokens(),
                 completion == null ? null : completion.outputTokens(),
-                latencyMs, cost, providerError, clock.instant()));
+                latencyMs, cost, errorCategory, clock.instant()));
+        Outcome outcome = completion == null ? Outcome.failed(errorCategory) : interpret(ctx, completion.text());
+        // Short transaction for the writes only (a self-call to a @Transactional method would bypass the proxy).
+        return transactions.execute(status -> save(ctx, goal.strip(), prompt, call, outcome));
+    }
+
+    private ProposalDto save(WorkspaceContext ctx, String goal, AiPrompt prompt, AiRequestLog call, Outcome outcome) {
         WorkflowProposal proposal = proposals.save(new WorkflowProposal(ctx.workspaceId(), ctx.userId(), goal,
                 outcome.name(), outcome.workflowJson(), outcome.status(),
                 outcome.errors().isEmpty() ? null : toJson(outcome.errors()), outcome.errorCategory(),
-                log.getId(), clock.instant()));
+                call.getId(), clock.instant()));
         events.audit(ctx.workspaceId(), Actor.user(ctx.userId()), "AI_PROPOSAL_CREATED", "PROPOSAL", proposal.getId(),
                 null, Map.of("status", proposal.getStatus().name(), "model", gateway.modelName(),
                         "promptVersion", prompt.promptVersion()));
-        return toDto(proposal, log);
+        return toDto(proposal, call);
     }
 
     /** Parses and validates raw model text. Never throws: every failure becomes a recorded outcome. */
@@ -187,6 +187,9 @@ public class ProposalService {
         }
         if (root == null || !root.isObject() || !root.path("workflow").isObject()) {
             return Outcome.failed("MALFORMED_OUTPUT");
+        }
+        if (NulCharacters.find(root).isPresent()) {
+            return Outcome.failed("MALFORMED_OUTPUT"); // the database could not store it
         }
         String name = root.path("name").isTextual() ? root.path("name").asText().strip() : "AI proposed workflow";
         name = name.isEmpty() ? "AI proposed workflow" : name.substring(0, Math.min(name.length(), 120));

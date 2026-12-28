@@ -149,7 +149,7 @@ Between two runs of the job the limits still hold: the claim query skips runs pa
 Approve: lock execution → the approver must not be the person who started the run or who retried it over someone else's rejection (403) → approval must be PENDING → task WAITING_FOR_APPROVAL → READY → `advance()` (execution back to RUNNING). Reject: task FAILED (`APPROVAL_REJECTED`) → execution FAILED.
 
 ### AI proposal
-`POST /workflow-proposals` (no tx while the model runs) → `PromptTemplates.workflowProposal` (versioned; goal passed as data) → `AiGateway.complete` with a timeout → strict parse `{name, workflow}` → `WorkflowValidator.validateForRole` → short tx: save `ai_requests` + `workflow_proposals` (PENDING_REVIEW / INVALID / FAILED). Accept re-validates with the reviewer's role and creates a DRAFT workflow.
+`POST /workflow-proposals` (no tx while the model runs) → `PromptTemplates.workflowProposal` (versioned; goal passed as data) → `AiGateway.complete` with a timeout → short tx: save `ai_requests` with the cost → strict parse `{name, workflow}` → `WorkflowValidator.validateForRole` → second short tx: save `workflow_proposals` (PENDING_REVIEW / INVALID / FAILED). Accept re-validates with the reviewer's role and creates a DRAFT workflow.
 
 ### Kafka events
 `OutboxPublisher` sends `{schemaVersion: 1, eventId, eventType, aggregateType, executionId, resourceId, data}` in id order, with the trace in a `traceparent` header. An advisory lock lets one node publish at a time. If Kafka is unreachable it stops and tries again. An event Kafka can never accept gets `failed_at` and is skipped. `TaskEventConsumer` checks the envelope; an unreadable event goes to `<topic>.dlt` at once, any other failure after three more tries.
@@ -168,7 +168,7 @@ Every hour, in small transactions: delete finished runs older than 90 days with 
 | fire a schedule | one (a second one if the run cannot start) | `workflow_schedules` row FOR UPDATE SKIP LOCKED |
 | edit / delete a schedule | one | `workflow_schedules` row FOR UPDATE |
 | new version / publish | one | `workflow_definitions` row FOR UPDATE |
-| AI call | none during the call; one short tx to save | none |
+| AI call | none during the call; one short tx for the call and its cost, then one for the proposal | none |
 
 ## Data model (Flyway)
 
