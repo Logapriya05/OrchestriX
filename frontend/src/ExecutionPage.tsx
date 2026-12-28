@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { api, errorText, formatTime, session, type Attempt, type Execution, type Role, type TimelineEntry, type User } from './api.ts'
 import { Json, StatusBadge } from './common.tsx'
+import { FlowDiagram } from './FlowDiagram.tsx'
 import { navigate, useLoad } from './hooks.ts'
-
-const TERMINAL = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT'])
+import { canStillChange, poll, TERMINAL } from './polling.ts'
 
 // The demo accounts and their password are public and also shown on the sign-in page.
 const DEMO_PARTNER: Record<string, string> = { 'admin@demo.local': 'member@demo.local', 'member@demo.local': 'admin@demo.local' }
@@ -14,19 +14,18 @@ export function ExecutionPage({ id, role, user, onSwitchUser }: { id: number; ro
   const [message, setMessage] = useState<string | null>(null)
   const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
-  const status = execution.data?.status
+  const canChange = execution.data !== null && canStillChange(execution.data)
   const { reload: reloadExecution } = execution
   const { reload: reloadTimeline } = timeline
 
-  // Poll while the execution can still change; the worker runs in the background.
+  // The worker runs in the background, so ask again until nothing can change any more.
   useEffect(() => {
-    if (!status || TERMINAL.has(status)) return
-    const timer = setInterval(() => {
+    if (!canChange) return
+    return poll(() => {
       reloadExecution()
       reloadTimeline()
-    }, 1500)
-    return () => clearInterval(timer)
-  }, [status, reloadExecution, reloadTimeline])
+    })
+  }, [canChange, reloadExecution, reloadTimeline])
 
   if (execution.loading) return <p className="muted">Loading…</p>
   if (execution.error || !execution.data) return <p className="error">{execution.error}</p>
@@ -81,23 +80,26 @@ export function ExecutionPage({ id, role, user, onSwitchUser }: { id: number; ro
       </div>
       {message && <p className="notice">{message}</p>}
 
+      <FlowDiagram execution={e} />
+
       {pending.length > 0 && (
         <div className="card approval stack">
-          <h3>Approval needed</h3>
           {pending.map((a) => (
-            <div key={a.id} className="row between">
-              <span>Task <strong>{a.taskKey}</strong> is waiting for a human decision before it can run.
-                {a.expiresAt && <span className="muted"> Expires {formatTime(a.expiresAt)}.</span>}
-                <Json value={approvalInput(e, a.taskKey)} />
-                {a.requestedBy === user.id && (
-                  <span className="row wrap">You started this run, so another member has to approve it.
-                    {demoPartner && <button className="link" disabled={busy} onClick={() => switchTo(demoPartner)}>Continue as {demoPartner}</button>}</span>
-                )}</span>
-              <div className="row">
-                <input placeholder="Comment (optional)" value={comment} onChange={(ev) => setComment(ev.target.value)} maxLength={500} />
-                <button className="confirm" disabled={busy || a.requestedBy === user.id} onClick={() => act(() => api.approve(a.id, comment), 'Approved.')}>Approve</button>
+            <div key={a.id} className="stack">
+              <div className="row between wrap">
+                <h3>Approve {a.taskKey}?</h3>
+                {a.expiresAt && <span className="muted">Expires {formatTime(a.expiresAt)}</span>}
+              </div>
+              <Fields value={approvalInput(e, a.taskKey)} />
+              <div className="row wrap">
+                <input className="grow" placeholder="Comment (optional)" value={comment} onChange={(ev) => setComment(ev.target.value)} maxLength={500} />
+                <button disabled={busy || a.requestedBy === user.id} onClick={() => act(() => api.approve(a.id, comment), 'Approved.')}>Approve</button>
                 <button className="danger" disabled={busy} onClick={() => act(() => api.reject(a.id, comment), 'Rejected.')}>Reject</button>
               </div>
+              {a.requestedBy === user.id && (
+                <span className="row wrap">You started this run, so another member has to approve it.
+                  {demoPartner && <button className="link" disabled={busy} onClick={() => switchTo(demoPartner)}>Continue as {demoPartner}</button>}</span>
+              )}
             </div>
           ))}
         </div>
@@ -150,6 +152,17 @@ function AttemptList({ attempts }: { attempts: Attempt[] }) {
         ))}
       </ol>
     </details>
+  )
+}
+
+/** Every setting by name, so the approver reads values instead of JSON. */
+function Fields({ value }: { value: Record<string, unknown> }) {
+  return (
+    <dl className="fields">
+      {Object.entries(value).map(([name, v]) => (
+        <div key={name}><dt>{name}</dt><dd>{typeof v === 'string' ? v : JSON.stringify(v)}</dd></div>
+      ))}
+    </dl>
   )
 }
 

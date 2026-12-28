@@ -446,3 +446,19 @@ After `SIGKILL`, B was shown as not responding 10.3 s later (it can take up to 1
 | Stopped after a successful send | 5.0 s, three times |
 
 With the whole app running and no broker, a two-step run completed in 0.3 s through the poller.
+
+## 2026-12-28 (Flow picture on the run page)
+
+**Done**
+- The run page shows every task as a box and every dependency as an arrow, with one sentence for what happens now and one for what comes next (ADR-043). No backend change and no new library.
+- Fixed on the same page: it stopped refreshing as soon as a run was cancelled or failed, although a running task still finishes. With one 4-second task and a cancelled run, the old page still said "running" 8 s later; the new one says "succeeded".
+
+**Commands run and results**
+- `npm test` (new, Node's own test runner) → 13 passed. One test lays out 200 random workflows of 25 tasks and checks that no boxes overlap, no drawn arrow enters a box and every dependency has exactly one arrow. Arrows can still cross each other in larger workflows; only the two sample shapes are checked to have no crossing.
+- `npm run lint`, `npm run build` → pass. `node scripts/smoke-test.mjs` → passed.
+- Checked in Chromium against a real backend and PostgreSQL: running, queued, retry, approval, last step, complete, failed, cancelled with a task still running, and a 25-task workflow. The timed-out state is covered only by a unit test.
+- On a 390 px phone the page is wider than the screen, as before this change; the flow itself scrolls inside its card.
+- After the owner's first review: straight rows, no crossing arrows in the sample shapes, a spinner and stronger color on running tasks, amber for tasks that wait, "Next" in the text always matches the boxes marked "Next", the flow above the approval box, approval settings as a list instead of JSON, the menu on one row at 1280 px, and red only for danger on every page. The seven other pages, sign-in included, were compared before and after. The README screenshots of the other pages still show the old button color.
+- Review before merging: the crossing check now follows the drawn Bézier curves (before, it compared only the end points). Its first version missed a symmetric crossing, which its own test caught. Node 22.17.1 cannot run the TypeScript tests and 22.18.0 can, so `package.json` and CI now ask for 22.18 or newer.
+- Page width at 390 px, main and this change: the same on every page checked, except a run waiting for approval, which went from 661 px to 500 px. The run, workflow and Operations pages are still wider than the phone because of their tables, as before.
+- After merging main (`a0ef23f`): `frontend/test/polling.test.ts` covers the refresh fix. With the old rule (stop as soon as the run is over) it fails. It tests when the page keeps asking and when it stops, not the rendered page, which would need a browser or a DOM library.
