@@ -7,6 +7,7 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 - **Tracing is not exported by default.** With a collector address set, a request and the tasks it causes form one trace (tested with Jaeger). An approval is a trace of its own, and retries run by background jobs are not linked to one.
 - **RAG / pgvector**: deliberately not added (ADR-016).
 - **Login throttling is per node and in memory** (5 failures per account, 20 per IP, per 15 minutes). It uses the connection's remote address; behind a reverse proxy, set `server.forward-headers-strategy` or every user shares the proxy's IP.
+- **Rate-limit records have no hard maximum.** Expired ones are removed by a later call (ADR-041), but a flood from very many addresses is kept in memory for up to two windows (30 minutes for sign-in).
 - **Evaluation set is small** (16 cases) and has only been run with the fake provider; real-model scores have not been measured.
 
 ## Simplifications in the MVP

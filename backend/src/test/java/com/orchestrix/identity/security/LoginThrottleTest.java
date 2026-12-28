@@ -79,4 +79,59 @@ class LoginThrottleTest {
         now.addAndGet(30_000);
         assertThat(throttle.tryStart("alice@example.com", "1.1.1.1")).isEmpty();
     }
+
+    @Test
+    void expiredAccountsAndIpsAreRemoved() {
+        for (int i = 0; i < 10_000; i++) {
+            throttle.tryStart("user" + i + "@example.com", "ip-" + i);
+        }
+        assertThat(throttle.trackedKeys()).isEqualTo(20_000);
+
+        now.addAndGet(60_000);
+        throttle.tryStart("alice@example.com", "1.1.1.1");
+        assertThat(throttle.trackedKeys()).as("only alice and her IP").isEqualTo(2);
+    }
+
+    @Test
+    void cleanupDoesNotLiftABlockThatIsStillActive() {
+        throttle.tryStart("old@example.com", "8.8.8.8");
+        now.addAndGet(50_000);
+        for (int i = 0; i < 3; i++) {
+            throttle.tryStart("alice@example.com", "1.1.1.1");
+        }
+        now.addAndGet(10_000);
+
+        // This attempt runs the cleanup: the first account has expired, alice's block has 50 s left.
+        assertThat(throttle.tryStart("alice@example.com", "2.2.2.2")).hasValue(50);
+        assertThat(throttle.trackedKeys()).as("alice and her IP").isEqualTo(2);
+    }
+
+    @Test
+    void aClockThatMovesBackKeepsTheBlockAndOnlyDelaysTheCleanup() {
+        for (int i = 0; i < 3; i++) {
+            throttle.tryStart("alice@example.com", "1.1.1.1");
+        }
+        now.addAndGet(-600_000);
+        assertThat(throttle.tryStart("alice@example.com", "2.2.2.2")).as("10 minutes longer").hasValue(660);
+
+        now.addAndGet(660_000);
+        assertThat(throttle.tryStart("bob@example.com", "3.3.3.3")).isEmpty();
+        assertThat(throttle.trackedKeys()).as("only bob and that IP").isEqualTo(2);
+    }
+
+    @Test
+    void theLimitHoldsAtTheEndOfTheClockRange() {
+        now.set(Long.MAX_VALUE - 1_000);
+        for (int i = 0; i < 3; i++) {
+            throttle.tryStart("alice@example.com", "1.1.1.1");
+        }
+        assertThat(throttle.tryStart("alice@example.com", "1.1.1.1")).hasValue(60);
+    }
+
+    @Test
+    void aSuccessfulSignInLeavesNothingBehind() {
+        throttle.tryStart("alice@example.com", "1.1.1.1");
+        throttle.recordSuccess("alice@example.com", "1.1.1.1");
+        assertThat(throttle.trackedKeys()).isZero();
+    }
 }

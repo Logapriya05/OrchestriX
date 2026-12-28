@@ -368,3 +368,30 @@ Without a `.env`, and with a copy of `.env.example`, the app starts with 0 users
 - The script itself needs Compose 2.29.0 or newer: 2.24.7 to 2.28.1 failed it because of how they print the configuration, while the container still got the right values. It passed on every tested version from 2.29.0 to 5.8.1.
 - These results show correct behaviour under the tested conditions. They are not proof of production readiness.
 - `mvn -B verify` with Docker, in two halves → 68 unit + 170 integration tests, 0 failures, 0 skipped.
+
+## 2026-12-28 (M-7: rate-limit records)
+
+**Done**
+- `SlidingWindow` and `LoginThrottle` now remove keys whose times have all expired, at most once per window (ADR-041). Before, every address and email stayed in memory until a restart.
+- A successful sign-in no longer leaves an empty record for its address.
+
+**Old and new server** (packaged jar, PostgreSQL 16, sign-in window shortened to 30 s; 500 failed sign-ins and 500 sign-ups, each from its own address)
+
+Each record holds one `ArrayDeque`. Both servers were measured the same way: `jcmd GC.class_histogram`, which counts live objects after a full garbage collection. Each had 588 before any request; the table shows the count above that. One sign-in and one sign-up make 3 records (email, address, address).
+
+| | Before | After |
+|---|---|---|
+| After one sign-in and one sign-up | 3 | 3 |
+| After 500 more of each | 1,503 | 1,503 |
+| After 61 s without requests | 1,503 | 1,503 |
+| After one more sign-in and sign-up | 1,506 | 3 |
+| 7 wrong passwords for one account | 5 × 401, 2 × 429 | 5 × 401, 2 × 429 |
+
+The last 3 belong to the call that cleaned up. An idle server frees nothing: only a call does.
+
+Cleaning 100,000 expired keys took 3.5 ms (median of 9, one machine, no other traffic), which is no promise for a busy server.
+
+**Commands run and results**
+- Without the cleanup call, 5 of the first 7 new tests fail. With a cleanup that does not share the lock, `callsAtTheMomentOfACleanupDoNotPassTheLimit` fails.
+- `mvn -B verify` with Docker, in two halves → 79 unit + 170 integration tests, 0 failures, 0 skipped. Four of the unit tests were added after review, for a clock that moves back and for the end of the clock's range.
+- These results show correct behaviour under the tested conditions. They are not proof of production readiness.
