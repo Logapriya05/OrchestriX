@@ -9,6 +9,7 @@ import java.util.Map;
 /**
  * Counts calls per key over the last minute, in memory on this node. At most once a minute, a call
  * also removes the keys whose calls have all expired, so the map does not keep every key ever seen.
+ * Assumes a clock that rarely moves backwards: if it does, records and the cleanup last longer by that much.
  */
 public class SlidingWindow {
 

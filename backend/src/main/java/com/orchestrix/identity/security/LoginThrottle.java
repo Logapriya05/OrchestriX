@@ -21,6 +21,7 @@ import org.springframework.stereotype.Component;
  * In memory on this node: a restart resets it and several nodes each keep their own counts.
  * At most once per window, an attempt also removes the accounts and IPs whose failures have all
  * expired, so the map does not keep every address ever seen.
+ * Assumes a clock that rarely moves backwards: if it does, blocks and the cleanup last longer by that much.
  */
 @Component
 public class LoginThrottle {

@@ -74,6 +74,31 @@ class SlidingWindowTest {
         assertThat(window.trackedKeys()).isEqualTo(1);
     }
 
+    @Test
+    void aClockThatMovesBackKeepsTheLimitAndOnlyDelaysTheCleanup() {
+        window.tryAcquire("a", 1);
+        now.addAndGet(-600_000);
+        assertThat(window.tryAcquire("a", 1)).as("10 minutes longer").isEqualTo(660_000);
+        window.tryAcquire("b", 1);
+
+        now.addAndGet(659_999);
+        window.tryAcquire("c", 1);
+        assertThat(window.trackedKeys()).as("not cleaned yet").isEqualTo(3);
+        now.addAndGet(1);
+        window.tryAcquire("c", 1);
+        assertThat(window.trackedKeys()).as("only c").isEqualTo(1);
+    }
+
+    /** The next cleanup time overflows here, so every call cleans up: slower, but the limit still holds. */
+    @Test
+    void theLimitHoldsAtTheEndOfTheClockRange() {
+        now.set(Long.MAX_VALUE - 1_000);
+        assertThat(window.tryAcquire("a", 1)).isZero();
+        now.addAndGet(500);
+        assertThat(window.tryAcquire("a", 1)).isEqualTo(59_500);
+        assertThat(window.trackedKeys()).isEqualTo(1);
+    }
+
     /** Every round starts with an expired key, so the cleanup removes it while the other threads use it. */
     @Test
     void callsAtTheMomentOfACleanupDoNotPassTheLimit() throws Exception {

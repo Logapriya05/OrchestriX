@@ -107,6 +107,28 @@ class LoginThrottleTest {
     }
 
     @Test
+    void aClockThatMovesBackKeepsTheBlockAndOnlyDelaysTheCleanup() {
+        for (int i = 0; i < 3; i++) {
+            throttle.tryStart("alice@example.com", "1.1.1.1");
+        }
+        now.addAndGet(-600_000);
+        assertThat(throttle.tryStart("alice@example.com", "2.2.2.2")).as("10 minutes longer").hasValue(660);
+
+        now.addAndGet(660_000);
+        assertThat(throttle.tryStart("bob@example.com", "3.3.3.3")).isEmpty();
+        assertThat(throttle.trackedKeys()).as("only bob and that IP").isEqualTo(2);
+    }
+
+    @Test
+    void theLimitHoldsAtTheEndOfTheClockRange() {
+        now.set(Long.MAX_VALUE - 1_000);
+        for (int i = 0; i < 3; i++) {
+            throttle.tryStart("alice@example.com", "1.1.1.1");
+        }
+        assertThat(throttle.tryStart("alice@example.com", "1.1.1.1")).hasValue(60);
+    }
+
+    @Test
     void aSuccessfulSignInLeavesNothingBehind() {
         throttle.tryStart("alice@example.com", "1.1.1.1");
         throttle.recordSuccess("alice@example.com", "1.1.1.1");
