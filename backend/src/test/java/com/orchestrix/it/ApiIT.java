@@ -112,10 +112,12 @@ class ApiIT extends IntegrationTestBase {
     void membersCannotUseOperatorEndpoints() throws Exception {
         String member = login("member@demo.local");
         mvc.perform(as(get("/api/v1/admin/executions/failed"), member, 1)).andExpect(status().isForbidden());
+        mvc.perform(as(get("/api/v1/admin/workers/health"), member, 1)).andExpect(status().isForbidden());
         mvc.perform(as(post("/api/v1/executions/1/retry"), member, 1)).andExpect(status().isForbidden());
         String admin = login("admin@demo.local");
         mvc.perform(as(get("/api/v1/admin/workers/health"), admin, 1)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.localWorkerEnabled").value(false));
+                .andExpect(jsonPath("$.localWorkerEnabled").value(false))
+                .andExpect(jsonPath("$.workers").isArray());
     }
 
     @Test

@@ -90,10 +90,14 @@ export interface Tool {
   timeoutMs: number; idempotent: boolean; parameters: Record<string, string>
 }
 
+export interface WorkerNode { workerId: string; slots: number; lastSeenAt: string; alive: boolean }
+
+/** workers = every worker process; the local* fields describe only the node that answered. */
 export interface WorkerHealth {
   localWorkerId: string; localWorkerEnabled: boolean; localLastPollAt: string | null; localTasksProcessed: number
   leaseDurationMs: number; workspaceTaskCounts: Record<string, number>; expiredLeases: number
   leaseHolders: { workerId: string; runningTasks: number }[]; localConcurrency: number; localBusySlots: number
+  workers: WorkerNode[]
 }
 
 /** Error carrying the backend's Problem Details message (and validation errors) when available. */
