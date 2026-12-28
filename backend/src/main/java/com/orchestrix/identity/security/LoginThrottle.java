@@ -19,6 +19,8 @@ import org.springframework.stereotype.Component;
  * sent at the same moment would otherwise all pass before the first failure is recorded.
  *
  * In memory on this node: a restart resets it and several nodes each keep their own counts.
+ * At most once per window, an attempt also removes the accounts and IPs whose failures have all
+ * expired, so the map does not keep every address ever seen.
  */
 @Component
 public class LoginThrottle {
@@ -28,6 +30,7 @@ public class LoginThrottle {
     private final long windowMs;
     private final Clock clock;
     private final Map<String, Deque<Long>> failures = new HashMap<>();
+    private long nextSweepAt;
 
     public LoginThrottle(@Value("${orchestrix.security.login.max-failures-per-account:5}") int maxPerAccount,
                          @Value("${orchestrix.security.login.max-failures-per-ip:20}") int maxPerIp,
@@ -42,6 +45,7 @@ public class LoginThrottle {
     /** Counts an attempt and returns empty, or returns the seconds until another one is allowed. */
     public synchronized OptionalLong tryStart(String email, String ip) {
         long now = clock.millis();
+        removeExpiredKeys(now);
         long wait = Math.max(waitMs(accountKey(email), maxPerAccount, now), waitMs(ipKey(ip), maxPerIp, now));
         if (wait > 0) {
             return OptionalLong.of((wait + 999) / 1000);
@@ -56,7 +60,26 @@ public class LoginThrottle {
         Deque<Long> fromIp = failures.get(ipKey(ip));
         if (fromIp != null) {
             fromIp.pollLast(); // this attempt was not a failure after all
+            if (fromIp.isEmpty()) {
+                failures.remove(ipKey(ip));
+            }
         }
+    }
+
+    /** For tests. */
+    synchronized int trackedKeys() {
+        return failures.size();
+    }
+
+    private void removeExpiredKeys(long now) {
+        if (now < nextSweepAt) {
+            return;
+        }
+        nextSweepAt = now + windowMs;
+        failures.values().removeIf(window -> {
+            prune(window, now);
+            return window.isEmpty();
+        });
     }
 
     private long waitMs(String key, int limit, long now) {
