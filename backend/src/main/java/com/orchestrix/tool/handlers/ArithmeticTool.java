@@ -19,7 +19,9 @@ import java.util.Set;
 import org.springframework.stereotype.Component;
 
 /**
- * Deterministic arithmetic with BigDecimal (no floating-point surprises).
+ * Deterministic arithmetic with BigDecimal. The calculation adds no binary rounding, but a decimal fraction in
+ * "operands" has already been read from JSON as a double, so only about its first 15 to 17 digits arrive here.
+ * Whole numbers without an exponent, and texts from an earlier task, arrive exactly. DIVIDE rounds to 16 digits.
  *
  * Supported numbers have at most 1,000 significant digits and a scale from -1000 to 1000. Without a limit, a text as
  * short as "1E40000000" from an earlier task expands to millions of digits, and the tool's timeout cannot stop that

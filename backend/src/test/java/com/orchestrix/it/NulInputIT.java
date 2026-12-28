@@ -2,6 +2,7 @@ package com.orchestrix.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -101,7 +102,9 @@ class NulInputIT extends IntegrationTestBase {
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
 
         assertThat(created.path("description").asText()).isEqualTo(text);
-        assertThat(created.at("/versions/0/definition/tasks/0/params/text").asText()).isEqualTo(text);
+        mvc.perform(get("/api/v1/workflows/" + created.path("id").asLong() + "/versions/1")
+                        .header("Authorization", "Bearer " + token).header("X-Workspace-Id", 1))
+                .andExpect(jsonPath("$.definition.tasks[0].params.text").value(text));
     }
 
     @Test

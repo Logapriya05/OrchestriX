@@ -476,3 +476,18 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 
 **Not verified**
 - The header was not tried on the live demo. No automated test covers it, and nothing repeats the scan.
+
+## 2026-12-28 (Corrections after the final completion audit)
+
+**Done**
+- F-1: validating a version takes the same lock as publishing. Before, a validation that overlapped a publish could write the old status back, although the publish had answered 200.
+- F-2, F-3: the 64,000-character limit is checked before a definition is stored (400), and the workflow detail lists versions without their definitions (ADR-044). The page loads the version on screen.
+- F-4: two creations with one name at the same moment give 201 and 409 instead of 201 and 500. Only the unique name is translated; other database errors stay errors.
+- F-5: documented which numbers `math.arithmetic` cannot keep exactly.
+
+**Commands run and results**
+- `WorkflowVersionIT` (new, 10 tests) on the old code → 9 failed. The tenth checks that other database errors are not turned into 409, which was already true. On the new code → 10 passed.
+- All backend tests, in two parts at the same time → 87 unit + 189 integration tests, 0 failures, 0 skipped. `npm run lint`, `npm test` (13), `npm run build` → pass. `node scripts/smoke-test.mjs` → passed.
+- Local server: validate and publish at the same moment, 150 times → 0 publishes lost (126 before). 80 creations in groups of four with one name → 20 times 201, 60 times 409.
+- 256 MB heap, 240 stored versions of 250 KB, 20 detail requests at once → all 200 with 35 KB each, no memory error.
+- Workflow page checked in Chromium: switching, editing, saving, validating and publishing versions, and the message for a definition that is too large. There is no automated browser test.

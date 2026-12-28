@@ -14,15 +14,18 @@ export interface WorkflowSummary {
   latestVersion: number | null; publishedVersion: number | null; createdAt: string; updatedAt: string
 }
 
-export interface Version {
+export interface VersionSummary {
   id: number; versionNumber: number; status: string; schemaVersion: number
-  definition: unknown; validationErrors: ValidationError[] | null
   createdAt: string; validatedAt: string | null; publishedAt: string | null
+}
+
+export interface Version extends VersionSummary {
+  definition: unknown; validationErrors: ValidationError[] | null
 }
 
 export interface WorkflowDetail {
   id: number; name: string; description: string | null; status: string; createdBy: number
-  createdAt: string; updatedAt: string; versions: Version[]
+  createdAt: string; updatedAt: string; versions: VersionSummary[]
 }
 
 export interface ValidationResult {
@@ -202,6 +205,7 @@ export const api = {
   workflow: (id: number) => request<WorkflowDetail>('GET', `/api/v1/workflows/${id}`),
   createWorkflow: (name: string, description: string, definition: unknown) =>
     request<WorkflowDetail>('POST', '/api/v1/workflows', { name, description: description || null, definition }),
+  version: (id: number, version: number) => request<Version>('GET', `/api/v1/workflows/${id}/versions/${version}`),
   addVersion: (id: number, definition: unknown) => request<Version>('POST', `/api/v1/workflows/${id}/versions`, { definition }),
   validate: (id: number, version: number) => request<ValidationResult>('POST', `/api/v1/workflows/${id}/validate?version=${version}`),
   publish: (id: number, version: number) => request<Version>('POST', `/api/v1/workflows/${id}/publish?version=${version}`),

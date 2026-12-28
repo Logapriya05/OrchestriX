@@ -6,7 +6,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface WorkflowVersionRepository extends JpaRepository<WorkflowVersion, Long> {
 
-    List<WorkflowVersion> findByWorkflowIdOrderByVersionNumberDesc(Long workflowId);
+    /** Selects only the columns of the row type, so the definitions stay in the database. */
+    List<WorkflowVersionRow> findRowsByWorkflowIdOrderByVersionNumberDesc(Long workflowId);
 
     Optional<WorkflowVersion> findFirstByWorkflowIdOrderByVersionNumberDesc(Long workflowId);
 

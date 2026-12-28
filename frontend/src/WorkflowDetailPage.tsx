@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ApiError, api, errorText, formatTime, type ValidationResult, type Version } from './api.ts'
+import { ApiError, api, errorText, formatTime, type ValidationResult } from './api.ts'
 import { ErrorList, Json, StatusBadge } from './common.tsx'
 import { navigate, useLoad } from './hooks.ts'
 
@@ -12,11 +12,16 @@ export function WorkflowDetailPage({ id }: { id: number }) {
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
+  // The workflow lists its versions without their definitions; only the version on screen is loaded in full.
+  const shown = selected ?? workflow.data?.versions[0]?.versionNumber
+  const full = useLoad(async () => (shown === undefined ? null : api.version(id, shown)), [id, shown])
 
   if (workflow.loading) return <p className="muted">Loading…</p>
   if (workflow.error || !workflow.data) return <p className="error">{workflow.error}</p>
   const w = workflow.data
-  const version: Version | undefined = w.versions.find((v) => v.versionNumber === selected) ?? w.versions[0]
+  const version = w.versions.find((v) => v.versionNumber === selected) ?? w.versions[0]
+  // After another version is selected, the old one stays loaded until the new one arrives.
+  const details = full.data?.versionNumber === version?.versionNumber ? full.data : null
   const published = w.versions.find((v) => v.status === 'PUBLISHED')
 
   async function act(label: string, action: () => Promise<string>) {
@@ -26,6 +31,7 @@ export function WorkflowDetailPage({ id }: { id: number }) {
     try {
       setMessage(await action())
       workflow.reload()
+      full.reload()
       runs.reload()
     } catch (e) {
       setMessage(`${label} failed: ${errorText(e)}`)
@@ -119,10 +125,11 @@ export function WorkflowDetailPage({ id }: { id: number }) {
                 <button onClick={publish} disabled={busy || version.status === 'PUBLISHED' || version.status === 'ARCHIVED'}>Publish</button>
               </div>
             </div>
-            {version.validationErrors && <ErrorList errors={version.validationErrors} />}
-            {!editing && <Json value={version.definition} />}
-            {!editing && (
-              <div><button className="secondary" onClick={() => { setDraft(JSON.stringify(version.definition, null, 2)); setEditing(true) }}>
+            {details?.validationErrors && <ErrorList errors={details.validationErrors} />}
+            {!details && (full.error ? <p className="error">{full.error}</p> : <p className="muted">Loading…</p>)}
+            {!editing && details && <Json value={details.definition} />}
+            {!editing && details && (
+              <div><button className="secondary" onClick={() => { setDraft(JSON.stringify(details.definition, null, 2)); setEditing(true) }}>
                 Edit as new version</button></div>
             )}
             {editing && (

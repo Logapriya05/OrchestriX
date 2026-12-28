@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class WorkflowSpecParser {
 
+    /** Checked on the compact JSON when a definition is stored, see WorkflowService. */
     public static final int MAX_DEFINITION_CHARS = 64_000;
 
     private final ObjectMapper mapper;
@@ -26,12 +27,13 @@ public class WorkflowSpecParser {
                 .setSerializationInclusion(JsonInclude.Include.NON_NULL);
     }
 
+    /**
+     * For JSON that is already stored. It has no size check: PostgreSQL returns JSON with extra spaces, so a
+     * definition that was accepted at the limit comes back longer than the limit.
+     */
     public WorkflowSpec parse(String json) {
         if (json == null || json.isBlank()) {
             throw new WorkflowSpecParseException("Workflow definition is empty");
-        }
-        if (json.length() > MAX_DEFINITION_CHARS) {
-            throw new WorkflowSpecParseException("Workflow definition exceeds " + MAX_DEFINITION_CHARS + " characters");
         }
         try {
             return parse(mapper.readTree(json));
