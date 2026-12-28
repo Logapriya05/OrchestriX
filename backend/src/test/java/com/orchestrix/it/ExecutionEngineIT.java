@@ -29,6 +29,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Pageable;
 
@@ -93,6 +94,29 @@ class ExecutionEngineIT extends IntegrationTestBase {
         // Every state change also produced an outbox event in the same transaction.
         assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_events WHERE payload->>'executionId' = ?",
                 Long.class, String.valueOf(ex))).isGreaterThanOrEqualTo(timeline.size());
+    }
+
+    @Test
+    @Timeout(60)
+    void aHugeNumberFromAnEarlierTaskFailsAtOnceAndLaterRunsStillWork() throws Exception {
+        long attack = run(publish("huge number", """
+                [{"id":"text","type":"text.transform","params":{"operation":"UPPERCASE","text":"1e40000000"}},
+                 {"id":"sum","type":"math.arithmetic","params":{"operation":"ADD","operands":[1],"inputFrom":"text"},"dependsOn":["text"],"maxAttempts":3}]"""));
+        assertThat(worker.drain(10)).isEqualTo(2);
+
+        ExecutionDto failed = load(attack);
+        assertThat(failed.status()).isEqualTo("FAILED");
+        assertThat(task(failed, "text").output().path("result").asText()).isEqualTo("1E40000000");
+        assertThat(task(failed, "sum").status()).isEqualTo("FAILED");
+        assertThat(task(failed, "sum").errorCategory()).isEqualTo("INVALID_INPUT");
+        assertThat(task(failed, "sum").attemptCount()).isEqualTo(1); // permanent, so not retried
+
+        long normal = run(publish("normal number", """
+                [{"id":"text","type":"text.transform","params":{"operation":"TRIM","text":" 12.5 "}},
+                 {"id":"sum","type":"math.arithmetic","params":{"operation":"ADD","operands":[1],"inputFrom":"text"},"dependsOn":["text"]}]"""));
+        worker.drain(10);
+        assertThat(load(normal).status()).isEqualTo("COMPLETED");
+        assertThat(task(load(normal), "sum").output().path("result").asText()).isEqualTo("13.5");
     }
 
     private static int indexOf(List<TimelineEntry> timeline, String action, String key) {
