@@ -117,7 +117,7 @@ Tools available to workflows (the whole allowlist): `text.transform`, `math.arit
 
 ## Run it locally
 
-Prerequisites: Docker Desktop, JDK 21, Node 20+.
+Prerequisites: Docker Desktop, JDK 21, Node 22.18+.
 
 ```bash
 docker compose up -d db              # PostgreSQL only (256 MB limit)
@@ -174,10 +174,10 @@ cd .. && node scripts/compose-env-test.mjs     # settings that reach the Compose
 node scripts/smoke-test.mjs                    # end-to-end check against a running backend with the demo accounts
 ```
 
-There are 238 backend tests: 68 unit tests and 170 integration tests on 28 December 2026. Integration tests start
+There are 253 backend tests: 79 unit tests and 174 integration tests on 28 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
-everything on each pull request and on every push to `main`. The frontend has 9 unit tests for the flow picture on the
+everything on each pull request and on every push to `main`. The frontend has 10 separate unit tests for the flow picture on the
 run page (which task is next, and where boxes and arrows go), and no automated browser tests.
 
 ## Optional features

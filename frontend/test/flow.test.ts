@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BOX, describe, layout, phases, type FlowTask } from '../src/flow.ts'
+import { BOX, curve, describe, layout, phases, type FlowTask, type Line, type Point } from '../src/flow.ts'
 
 function task(taskKey: string, status: string, dependsOn: string[] = []): FlowTask {
   return { taskKey, status, dependsOn, requiresApproval: false, attemptCount: 0, maxAttempts: 3, nextAttemptAt: null }
@@ -63,29 +63,42 @@ test('a straight chain is one row, and crossed pairs are untangled', () => {
   assert.ok(pairs.lines.every((l) => l.y1 === l.y2))
 })
 
-test('the main path is a straight line, and arrows that skip a task do not cross', () => {
-  const { boxes, lines } = layout([task('load', 'READY'), task('bank', 'READY'), task('totals', 'BLOCKED', ['load']),
-    task('send', 'BLOCKED', ['totals', 'bank']), task('archive', 'BLOCKED', ['send', 'load'])])
-  const y = new Map(boxes.map((b) => [b.taskKey, b.y]))
-  assert.equal(new Set(['load', 'totals', 'send', 'archive'].map((key) => y.get(key))).size, 1)
-  for (const a of lines) {
-    for (const b of lines) assert.ok(a.x1 !== b.x1 || (a.y1 - b.y1) * (a.y2 - b.y2) >= 0, `${a.from} crosses ${b.from}`)
+test('two sample workflows: the main path is straight and no two drawn arrows cross', () => {
+  const samples: [FlowTask[], string[]][] = [
+    [weather('READY', 'BLOCKED', 'READY', 'BLOCKED'), ['fetch', 'shout', 'notify']],
+    [[task('load', 'READY'), task('bank', 'READY'), task('totals', 'BLOCKED', ['load']),
+      task('send', 'BLOCKED', ['totals', 'bank']), task('archive', 'BLOCKED', ['send', 'load'])], ['load', 'totals', 'send', 'archive']],
+  ]
+  for (const [tasks, mainPath] of samples) {
+    const { boxes, lines } = layout(tasks)
+    const y = new Map(boxes.map((b) => [b.taskKey, b.y]))
+    assert.equal(new Set(mainPath.map((key) => y.get(key))).size, 1)
+    lines.forEach((a, i) => lines.slice(i + 1).forEach((b) => assert.ok(!cross(a, b), `${a.from} crosses ${b.from}`)))
   }
 })
 
-test('the largest allowed workflows: no overlap, no arrow through a box, every dependency has one arrow', () => {
+test('the crossing check itself finds a crossing, and allows arrows that share an end', () => {
+  const line = (from: string, y1: number, y2: number): Line => ({ from, to: 'x', x1: 0, y1, x2: 56, y2 })
+  assert.ok(cross(line('a', 0, 100), line('b', 100, 0)))
+  assert.ok(!cross(line('a', 0, 100), line('b', 0, 50)))
+  assert.ok(!cross(line('a', 0, 100), line('b', 50, 100)))
+})
+
+// Arrows may cross each other here: some workflows cannot be drawn without it, and the layout only tries to reduce it.
+test('200 random workflows of 25 tasks: no box overlaps, no drawn arrow enters a box, every dependency has one arrow', () => {
   for (let seed = 1; seed <= 200; seed++) {
     const tasks = randomWorkflow(seed)
     const { boxes, lines, width, height } = layout(tasks)
     assert.equal(boxes.length, tasks.length)
+    const drawn = lines.map((l) => ({ from: l.from, points: sample(l) }))
     for (const a of boxes) {
       assert.ok(a.x >= 0 && a.y >= 0 && a.x + BOX.width <= width && a.y + BOX.height <= height, `seed ${seed}: ${a.taskKey} outside`)
       for (const b of boxes) {
         assert.ok(a === b || a.x !== b.x || Math.abs(a.y - b.y) >= BOX.height, `seed ${seed}: ${a.taskKey} overlaps ${b.taskKey}`)
       }
-      // Lines between columns stay in the gap. A line across a column is a lane and has to miss its boxes.
-      for (const lane of lines.filter((l) => l.x1 === a.x && l.x2 === a.x + BOX.width)) {
-        assert.ok(lane.y1 < a.y || lane.y1 > a.y + BOX.height, `seed ${seed}: an arrow crosses ${a.taskKey}`)
+      for (const { from, points } of drawn) {
+        assert.ok(!points.some((p) => p.x > a.x && p.x < a.x + BOX.width && p.y > a.y && p.y < a.y + BOX.height),
+          `seed ${seed}: an arrow from ${from} enters ${a.taskKey}`)
       }
     }
     const arrows = lines.filter((l) => l.to).map((l) => `${l.from}>${l.to}`).sort()
@@ -110,4 +123,39 @@ function randomWorkflow(seed: number): FlowTask[] {
     depth.push(Math.max(0, ...deps.map((j) => depth[j])) + 1)
     return task(`t${i}`, 'BLOCKED', deps.map((j) => `t${j}`))
   })
+}
+
+/** The point at t (0 to 1) on the curve that is drawn. */
+function pointAt(line: Line, t: number): Point {
+  const [a, b, c, d] = curve(line)
+  const at = (k: 'x' | 'y') => (1 - t) ** 3 * a[k] + 3 * (1 - t) ** 2 * t * b[k] + 3 * (1 - t) * t ** 2 * c[k] + t ** 3 * d[k]
+  return { x: at('x'), y: at('y') }
+}
+
+/** 65 points along the curve, about 1 px apart in a gap and 4 px in a lane. */
+function sample(line: Line): Point[] {
+  return Array.from({ length: 65 }, (_, i) => pointAt(line, i / 64))
+}
+
+/**
+ * Whether two drawn arrows pass through each other: one is above the other at one x and below it at another. Every curve
+ * runs left to right, so each x has one height. Meeting at a shared start or end does not count.
+ */
+function cross(a: Line, b: Line): boolean {
+  const from = Math.max(a.x1, b.x1)
+  const to = Math.min(curve(a)[3].x, curve(b)[3].x)
+  if (to <= from) return false
+  const differences = Array.from({ length: 101 }, (_, i) => from + ((to - from) * i) / 100).map((x) => heightAt(a, x) - heightAt(b, x))
+  return differences.some((d) => d > 0.001) && differences.some((d) => d < -0.001)
+}
+
+function heightAt(line: Line, x: number): number {
+  let low = 0
+  let high = 1
+  for (let i = 0; i < 40; i++) {
+    const middle = (low + high) / 2
+    if (pointAt(line, middle).x < x) low = middle
+    else high = middle
+  }
+  return pointAt(line, high).y
 }

@@ -117,6 +117,16 @@ export function layout(tasks: FlowTask[]): Layout {
   return { width: Math.max(0, columns.length * (BOX.width + COLUMN_GAP) - COLUMN_GAP), height: Math.max(0, height), boxes, lines }
 }
 
+export interface Point { x: number; y: number }
+const ARROWHEAD = 7
+
+/** The drawn line as a cubic Bézier curve: start, two control points, end. The arrowhead takes the last few pixels. */
+export function curve({ x1, y1, x2, y2, to }: Line): [Point, Point, Point, Point] {
+  const end = to ? x2 - ARROWHEAD : x2
+  const middle = (x1 + end) / 2
+  return [{ x: x1, y: y1 }, { x: middle, y: y1 }, { x: middle, y: y2 }, { x: end, y: y2 }]
+}
+
 const slotId = (task: string, column: number) => `${column}:${task}`
 const taskOf = (id: string) => id.slice(id.indexOf(':') + 1)
 

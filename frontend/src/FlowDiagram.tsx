@@ -1,11 +1,15 @@
 import { useMemo } from 'react'
 import type { Execution, Task } from './api.ts'
-import { BOX, describe, layout, phases, type Line, type Phase } from './flow.ts'
+import { BOX, curve, describe, layout, phases, type Line, type Phase } from './flow.ts'
 
 /** The run as a picture: every task as a box, every dependency as an arrow, and what happens now and next. View only. */
 export function FlowDiagram({ execution }: { execution: Execution }) {
   const { tasks } = execution
-  // A run's tasks and dependencies never change, only their statuses, so the boxes keep their places while polling.
+  // The layout depends only on task keys and dependencies, and those are fixed once a run exists, so the run's id is
+  // enough and the boxes keep their places while polling. The backend guarantees it: ExecutionEngine.create is the only
+  // code that adds tasks and dependencies, task_key is not updatable (TaskExecution), a run keeps its workflow version,
+  // a retry only resets statuses, and RetentionJob deletes whole runs. The database itself has no rule against a manual
+  // change. If a feature ever edits a run's tasks, this dependency has to change too.
   const { width, height, boxes, lines } = useMemo(() => layout(tasks), [execution.id]) // oxlint-disable-line react-hooks/exhaustive-deps
   const phase = phases(tasks)
   const byKey = new Map(tasks.map((t) => [t.taskKey, t]))
@@ -45,14 +49,14 @@ export function FlowDiagram({ execution }: { execution: Execution }) {
 
 /** Coloured by the task it leaves: green once that task succeeded, moving while it runs, amber while it waits. */
 function Arrow({ line, phase }: { line: Line; phase: Phase }) {
-  const { x1, y1, x2, y2, to } = line
-  const end = to ? x2 - 7 : x2
-  const bend = (end - x1) / 2
+  const { x2, y2, to } = line
+  const [start, control1, control2, end] = curve(line).map((p) => `${p.x} ${p.y}`)
+  const head = curve(line)[3].x - 1
   const state = phase === 'DONE' || phase === 'RUNNING' || phase === 'WAITING' ? phase.toLowerCase() : 'idle'
   return (
     <g className={`flow-arrow ${state}`}>
-      <path d={`M${x1} ${y1} C${x1 + bend} ${y1} ${end - bend} ${y2} ${end} ${y2}`} />
-      {to && <polygon points={`${end - 1},${y2 - 5} ${x2 - 1},${y2} ${end - 1},${y2 + 5}`} />}
+      <path d={`M${start} C${control1} ${control2} ${end}`} />
+      {to && <polygon points={`${head},${y2 - 5} ${x2 - 1},${y2} ${head},${y2 + 5}`} />}
     </g>
   )
 }
