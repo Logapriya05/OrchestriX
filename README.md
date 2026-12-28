@@ -155,8 +155,10 @@ export ORCHESTRIX_FLYWAY_LOCATIONS=classpath:db/migration,classpath:db/seed     
   Remove the setting and it starts again.
 
 To run everything in containers instead: `docker compose --profile app up --build`, then open http://localhost:8080.
-The app container gets the settings from `.env` or your shell; the shell wins. Kafka settings are not passed, because the
-Compose broker is reachable only from your machine, not from that container.
+The app container gets the settings listed in `docker-compose.yml` from `.env` or your shell; the shell wins, and a setting
+found in neither keeps its default. Set API keys in your shell only. In the container they are ordinary environment
+variables, not a secret store. Kafka settings are not passed, because the Compose broker is reachable only from your
+machine, not from that container.
 
 Stop: `Ctrl+C` the backend and frontend, then `docker compose stop db`
 (`docker compose down -v` also deletes the data volume).
@@ -168,7 +170,8 @@ cd backend
 ./mvnw test                                    # unit tests, no database needed
 ./mvnw verify                                  # unit + integration tests (needs Docker running)
 cd ../frontend && npm install && npm run lint && npm run build
-cd .. && node scripts/smoke-test.mjs           # end-to-end check against a running backend with the demo accounts
+cd .. && node scripts/compose-env-test.mjs     # settings that reach the Compose app container (needs Docker running)
+node scripts/smoke-test.mjs                    # end-to-end check against a running backend with the demo accounts
 ```
 
 There are 238 backend tests: 68 unit tests and 170 integration tests on 28 December 2026. Integration tests start

@@ -42,7 +42,9 @@ services:
       ORCHESTRIX_FLYWAY_LOCATIONS: ${ORCHESTRIX_FLYWAY_LOCATIONS:-classpath:db/migration}
       # A name without a value is passed on from your shell or .env (the shell wins). If it is set in neither, the
       # container does not get it and the default in application.yml applies, so no default is repeated here.
-      # ComposeEnvironmentTest fails when application.yml reads a variable that is missing here.
+      # Do not write ${NAME}: when unset, that passes an empty value, which replaces the default.
+      # ComposeEnvironmentTest fails when application.yml reads a variable that is missing here, and
+      # scripts/compose-env-test.mjs checks what really arrives in a container.
       ORCHESTRIX_DB_POOL_SIZE:
       ORCHESTRIX_JWT_SECRET:
       ORCHESTRIX_TOKEN_TTL_MINUTES:
@@ -80,7 +82,8 @@ services:
       ORCHESTRIX_TRACING_SAMPLING:
       # Inside the container localhost is the container itself; for the Jaeger below use http://jaeger:4318/v1/traces.
       MANAGEMENT_OTLP_TRACING_ENDPOINT:
-      # Secrets: set these in your shell, never in .env or in this file.
+      # API keys: set these in your shell, never in .env or in this file. In the container they are ordinary
+      # environment variables, so anyone who can use Docker on this machine can read them.
       ANTHROPIC_API_KEY:
       RESEND_API_KEY:
       # Left out on purpose: ORCHESTRIX_KAFKA_* and ORCHESTRIX_OUTBOX_PUBLISH_MS. The kafka service below tells

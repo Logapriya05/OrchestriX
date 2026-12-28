@@ -73,6 +73,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t orchestrix-demo .
+      - name: Settings from .env and the shell reach the Compose app container
+        run: node scripts/compose-env-test.mjs orchestrix-demo
       - name: Start the image
         run: |
           docker run -d --name demo --network host --memory 512m --memory-swap 512m \
