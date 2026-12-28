@@ -131,7 +131,7 @@ npm run dev                          # -> http://localhost:5173
 ```
 
 The defaults work without any setup and are for local use only. The settings are listed in `.env.example`. Docker
-Compose reads them from `.env`, but the backend does not, so export the ones you change in your shell. Anywhere other
+Compose reads them from `.env`, but a backend started with Maven does not, so export the ones you change in your shell. Anywhere other
 people can reach it, set `ORCHESTRIX_JWT_SECRET` to your own long random string.
 
 A new database has no accounts. Open the UI and choose **Create an account**; you become the ADMIN of your own workspace.
@@ -155,6 +155,8 @@ export ORCHESTRIX_FLYWAY_LOCATIONS=classpath:db/migration,classpath:db/seed     
   Remove the setting and it starts again.
 
 To run everything in containers instead: `docker compose --profile app up --build`, then open http://localhost:8080.
+The app container gets the settings from `.env` or your shell; the shell wins. Kafka settings are not passed, because the
+Compose broker is reachable only from your machine, not from that container.
 
 Stop: `Ctrl+C` the backend and frontend, then `docker compose stop db`
 (`docker compose down -v` also deletes the data volume).
@@ -169,7 +171,7 @@ cd ../frontend && npm install && npm run lint && npm run build
 cd .. && node scripts/smoke-test.mjs           # end-to-end check against a running backend with the demo accounts
 ```
 
-There are 235 backend tests: 65 unit tests and 170 integration tests on 28 December 2026. Integration tests start
+There are 238 backend tests: 68 unit tests and 170 integration tests on 28 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
 everything on each pull request and on every push to `main`.

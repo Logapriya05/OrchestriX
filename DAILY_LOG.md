@@ -343,3 +343,24 @@ This is a small controlled experiment, not a load test. How the 40 tasks were sh
 **Commands run and results**
 - `ApiOnlyNodeIT` on the old code → fails. With the fix → passes.
 - `mvn -B verify` with Docker → 65 unit + 170 integration tests, 0 failures, 0 skipped.
+
+## 2026-12-28 (M-6: settings in Docker Compose)
+
+**Done**
+- The Compose service `app` now gets every setting of the app from `.env` or the shell. Before, all but the database settings and the Flyway locations were ignored without a message (ADR-040).
+- Kafka settings are left out on purpose: the Compose broker advertises `localhost:9092`, which the app container cannot reach.
+- `ComposeEnvironmentTest` fails when `application.yml` reads a variable that Compose does not pass.
+
+**Same `.env` (Windows line endings), real containers**
+
+| | Before | After |
+|---|---|---|
+| `ORCHESTRIX_SELF_SERVICE=false`, then sign up | 201 | 403 |
+| Own `ORCHESTRIX_JWT_SECRET`, same token after a restart | 401 | 200 |
+| Token lifetime, 60 in `.env` and 7 in the shell | 480 min | 7 min |
+
+Without a `.env`, and with a copy of `.env.example`, the app starts with 0 users. A signing key under 32 bytes now stops the container with a clear message.
+
+**Commands run and results**
+- `ComposeEnvironmentTest` on the old Compose file → fails. With the fix → passes.
+- `mvn -B verify` with Docker, in two halves → 68 unit + 170 integration tests, 0 failures, 0 skipped.

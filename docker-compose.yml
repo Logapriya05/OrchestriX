@@ -40,6 +40,51 @@ services:
       ORCHESTRIX_DB_PASSWORD: ${ORCHESTRIX_DB_PASSWORD:-orchestrix}
       # Demo accounts are opt-in, see .env.example.
       ORCHESTRIX_FLYWAY_LOCATIONS: ${ORCHESTRIX_FLYWAY_LOCATIONS:-classpath:db/migration}
+      # A name without a value is passed on from your shell or .env (the shell wins). If it is set in neither, the
+      # container does not get it and the default in application.yml applies, so no default is repeated here.
+      # ComposeEnvironmentTest fails when application.yml reads a variable that is missing here.
+      ORCHESTRIX_DB_POOL_SIZE:
+      ORCHESTRIX_JWT_SECRET:
+      ORCHESTRIX_TOKEN_TTL_MINUTES:
+      ORCHESTRIX_SELF_SERVICE:
+      ORCHESTRIX_WORKER_ENABLED:
+      ORCHESTRIX_WORKER_POLL_MS:
+      ORCHESTRIX_WORKER_LEASE_MS:
+      ORCHESTRIX_LEASE_RECOVERY_MS:
+      ORCHESTRIX_WORKER_CONCURRENCY:
+      ORCHESTRIX_WORKER_SHUTDOWN_GRACE_MS:
+      ORCHESTRIX_SCHEDULE_POLL_MS:
+      ORCHESTRIX_SCHEDULES_PER_WORKSPACE:
+      ORCHESTRIX_WAIT_TOOL_ENABLED:
+      ORCHESTRIX_RETRY_BASE_MS:
+      ORCHESTRIX_RETRY_MAX_MS:
+      ORCHESTRIX_EXECUTION_TIMEOUT:
+      ORCHESTRIX_APPROVAL_TIMEOUT:
+      ORCHESTRIX_WORKFLOW_CHANGES_PER_MIN:
+      ORCHESTRIX_RUNS_PER_MIN:
+      ORCHESTRIX_RETENTION_RUNS:
+      ORCHESTRIX_RETENTION_EVENTS:
+      ORCHESTRIX_AI_PROVIDER:
+      ORCHESTRIX_AI_TIMEOUT_MS:
+      ORCHESTRIX_AI_RATE_LIMIT_PER_MIN:
+      ORCHESTRIX_AI_DAILY_BUDGET_USD:
+      ORCHESTRIX_ANTHROPIC_MODEL:
+      ORCHESTRIX_ANTHROPIC_MAX_OUTPUT_TOKENS:
+      ORCHESTRIX_ANTHROPIC_EFFORT:
+      ORCHESTRIX_ANTHROPIC_FALLBACKS:
+      ORCHESTRIX_ANTHROPIC_INPUT_USD_PER_MTOK:
+      ORCHESTRIX_ANTHROPIC_OUTPUT_USD_PER_MTOK:
+      ORCHESTRIX_EMAIL_ENABLED:
+      ORCHESTRIX_EMAIL_FROM:
+      ORCHESTRIX_EMAIL_ALLOWED_RECIPIENTS:
+      ORCHESTRIX_TRACING_SAMPLING:
+      # Inside the container localhost is the container itself; for the Jaeger below use http://jaeger:4318/v1/traces.
+      MANAGEMENT_OTLP_TRACING_ENDPOINT:
+      # Secrets: set these in your shell, never in .env or in this file.
+      ANTHROPIC_API_KEY:
+      RESEND_API_KEY:
+      # Left out on purpose: ORCHESTRIX_KAFKA_* and ORCHESTRIX_OUTBOX_PUBLISH_MS. The kafka service below tells
+      # clients to connect to localhost:9092, which works for a backend on the host but not from this container.
     ports:
       - "${ORCHESTRIX_SERVER_PORT:-8080}:8080"
     depends_on:

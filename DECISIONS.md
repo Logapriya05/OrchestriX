@@ -223,3 +223,9 @@ Each entry: context, decision, alternatives, consequences.
 - **Decision:** `TaskEventConsumer` exists only when both Kafka and the worker are on. The outbox publisher stays on every node with Kafka on, because sending an event runs no task and any node can write one.
 - **Alternatives:** Checking the setting inside the listener (the node would still join the consumer group, read events and drop them, so worker nodes would miss them); a separate setting for the consumer (a second switch that can contradict the first).
 - **Consequences:** With Kafka on and no worker node, tasks wait and the consumer lag grows, as they already wait without Kafka.
+
+## ADR-040 Compose passes settings by name, without defaults
+- **Context:** The Compose service `app` received only the database settings and the Flyway locations. Everything else in `.env`, such as `ORCHESTRIX_JWT_SECRET` or `ORCHESTRIX_SELF_SERVICE=false`, was ignored without a message.
+- **Decision:** `docker-compose.yml` lists each setting by name without a value. Compose fills it from the shell or `.env` and leaves it out of the container when neither has it, so `application.yml` stays the only place with defaults. `ComposeEnvironmentTest` compares the list with `application.yml`. The database address and the container port stay fixed.
+- **Alternatives:** `env_file: .env` (shorter, but ignores the shell, where the API keys belong, and hands the container everything in the file); `${NAME:-default}` for each one (a second copy of about 35 defaults that can drift).
+- **Consequences:** A new setting needs a line in `docker-compose.yml`, and the test says so. Values that were ignored now count: a signing key under 32 bytes stops the container at startup. Kafka settings are not passed, because the Compose broker advertises `localhost:9092`, which the container cannot reach.
