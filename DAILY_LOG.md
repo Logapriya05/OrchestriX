@@ -338,7 +338,7 @@ Sign-ins are not faster: the CPU is the limit. They were slightly slower here, p
 | Tasks run by the worker node | 8 | 40 |
 | Partitions read by the worker node | 1 or 2 of 3 | 3 of 3 |
 
-How the 40 tasks were shared before depends on which node Kafka gave which partition.
+This is a small controlled experiment, not a load test. How the 40 tasks were shared before depends on which node Kafka gave which partition.
 
 **Commands run and results**
 - `ApiOnlyNodeIT` on the old code → fails. With the fix → passes.

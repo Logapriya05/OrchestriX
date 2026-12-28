@@ -1,6 +1,7 @@
 package com.orchestrix.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orchestrix.events.ConsumerLag;
@@ -55,28 +56,24 @@ class ApiOnlyNodeIT extends IntegrationTestBase {
         workflows.publish(ADMIN, wf, null);
         long ex = executions.start(ADMIN, wf, null).executionId();
 
-        awaitAllEventsPublished();
-        Thread.sleep(3000); // give a wrongly started consumer time to act
+        // Checked first: with no listener in this node, nothing can run the task later, so no waiting is needed.
+        // A listener would also join the consumer group and hold partitions that worker nodes should read.
+        assertThat(listeners.getListenerContainers()).isEmpty();
+        await().atMost(Duration.ofSeconds(60)).until(() -> countEvents("WHERE published_at IS NULL") == 0);
+        // Kafka has every event and none was read. The lag also makes an installation without any worker visible.
+        consumerLag.refresh();
+        assertThat(meters.get("orchestrix.events.consumer_lag").gauge().value()).isEqualTo(countEvents(""));
 
         ExecutionDto waiting = executions.get(ADMIN, ex);
         assertThat(waiting.status()).isEqualTo("RUNNING");
         assertThat(waiting.tasks()).allMatch(t -> t.status().equals("READY") && t.attemptCount() == 0);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM inbox_events", Long.class)).isZero();
-        // Not in the consumer group either: it would hold partitions that worker nodes should read.
-        assertThat(listeners.getListenerContainers()).isEmpty();
-        // The unread events stay visible as lag, so an installation without any worker can be noticed.
-        consumerLag.refresh();
-        assertThat(meters.get("orchestrix.events.consumer_lag").gauge().value()).isPositive();
 
         worker.runOnce(); // what a worker node's poller does
         assertThat(executions.get(ADMIN, ex).status()).isEqualTo("COMPLETED");
     }
 
-    private void awaitAllEventsPublished() throws InterruptedException {
-        long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
-        while (jdbc.queryForObject("SELECT count(*) FROM outbox_events WHERE published_at IS NULL", Long.class) > 0) {
-            assertThat(System.nanoTime()).as("events published within 60 s").isLessThan(deadline);
-            Thread.sleep(100);
-        }
+    private long countEvents(String where) {
+        return jdbc.queryForObject("SELECT count(*) FROM outbox_events " + where, Long.class);
     }
 }
