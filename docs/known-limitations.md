@@ -64,6 +64,7 @@ been scanned for known vulnerabilities.
 - **No fairness between workspaces.** Tasks are claimed oldest first, so one busy workspace can fill all worker slots.
 - **Lease renewal has no long-running tool to serve yet.** Tool timeouts (≤ 12 s) are well below the 30 s lease; renewal is tested with a test-only slow tool.
 - **Kafka-triggered tasks run outside the slot limit**, one at a time on the consumer thread.
+- **Kafka listener concurrency:** Listener concurrency above one is unsupported with the current worker-identity scheme. Multiple listener threads can share a worker name, allowing concurrent claims to have indistinguishable worker identities and attempt numbers. Do not increase Kafka listener concurrency until worker identity and attempt ownership safely distinguish concurrent claims. The fix is deferred together with M-8.
 - **Schedules can overlap.** A new run starts even if the previous one is still going, for example waiting for an approval.
 - **Schedules fire only while a worker node is awake.** On the free demo host, which sleeps when idle, a due schedule fires once when the app next wakes.
 - **Cron follows Spring's rules.** When both day-of-month and day-of-week are set, both must match (classic cron fires when either matches). Macros such as `@daily` are not accepted.
