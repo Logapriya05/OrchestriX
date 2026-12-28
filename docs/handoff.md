@@ -26,7 +26,7 @@ docker compose stop db
 ## 3. Build and test commands (GitHub checks on commit `5723110`, 2026-12-28)
 | Command | Result |
 |---|---|
-| `./mvnw -B verify` (needs Docker) | 87 unit + 179 integration tests, 0 failures, 0 skipped (`./mvnw -B test` runs only the unit tests) |
+| `./mvnw -B verify` (needs Docker) | 87 unit + 175 integration tests, 0 failures, 0 skipped (`./mvnw -B test` runs only the unit tests) |
 | `npm run lint` / `npm run build` | passed. There are no browser tests |
 | `node scripts/smoke-test.mjs` against the demo image, limited to 512 MB | 31 of 31 checks passed |
 | `node scripts/crash-demo.mjs --auto` | passed |
