@@ -37,7 +37,7 @@ curl -s "${H[@]}" -X POST $API/workflows -d '{
   "versions": [ { "id": 6, "versionNumber": 1, "status": "DRAFT", "schemaVersion": 1,
                   "definition": { "schemaVersion": 1, "tasks": [ ... ] }, "validationErrors": null } ] }
 ```
-A NUL character (`\u0000`) in any text of any request body → `400` with `"errors": ["name: must not contain the NUL character (U+0000)"]`.
+A NUL character (`\u0000`) in any text field the API reads from a request body → `400` with `"errors": ["name: must not contain the NUL character (U+0000)"]`.
 
 Unknown top-level field → `400 "Workflow definition does not match the schema: Unrecognized field \"sudo\" ..."`.
 Same name twice in a workspace → `409`.

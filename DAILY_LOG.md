@@ -296,7 +296,7 @@ The audit's 1.5 s was measured on another day and machine state, so it is not co
 ## 2026-12-28 (M-3: NUL input and AI cost records)
 
 **Done**
-- A NUL character in any request body gets 400 with the field name instead of 500. A model answer with NUL becomes a failed proposal (ADR-037).
+- A NUL character in any field the API reads from a request body gets 400 with the field name instead of 500. A model answer with NUL becomes a failed proposal (ADR-037).
 - The AI call and its cost are saved in their own transaction, so a proposal that cannot be saved still counts against the daily budget.
 
 **Commands run and results**
