@@ -92,7 +92,7 @@ More detail: [architecture](docs/architecture.md), [design decisions](DECISIONS.
 
 The demo is shared, so please do not enter anything private.
 
-![A run waiting for approval, with its tasks and timeline](docs/screenshots/execution-waiting-approval.png)
+![A run waiting for approval, with its flow, tasks and timeline](docs/screenshots/execution-waiting-approval.png)
 
 ## What it does
 
@@ -169,7 +169,7 @@ Stop: `Ctrl+C` the backend and frontend, then `docker compose stop db`
 cd backend
 ./mvnw test                                    # unit tests, no database needed
 ./mvnw verify                                  # unit + integration tests (needs Docker running)
-cd ../frontend && npm install && npm run lint && npm run build
+cd ../frontend && npm install && npm run lint && npm test && npm run build
 cd .. && node scripts/compose-env-test.mjs     # settings that reach the Compose app container (needs Docker Compose 2.29.0+)
 node scripts/smoke-test.mjs                    # end-to-end check against a running backend with the demo accounts
 ```
@@ -177,7 +177,8 @@ node scripts/smoke-test.mjs                    # end-to-end check against a runn
 There are 238 backend tests: 68 unit tests and 170 integration tests on 28 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
-everything on each pull request and on every push to `main`.
+everything on each pull request and on every push to `main`. The frontend has 8 unit tests for the flow picture on the
+run page (which task is next, and where boxes and arrows go), and no automated browser tests.
 
 ## Optional features
 

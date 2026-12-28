@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, errorText, formatTime, session, type Attempt, type Execution, type Role, type TimelineEntry, type User } from './api.ts'
 import { Json, StatusBadge } from './common.tsx'
+import { FlowDiagram } from './FlowDiagram.tsx'
 import { navigate, useLoad } from './hooks.ts'
 
 const TERMINAL = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT'])
@@ -14,19 +15,21 @@ export function ExecutionPage({ id, role, user, onSwitchUser }: { id: number; ro
   const [message, setMessage] = useState<string | null>(null)
   const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
-  const status = execution.data?.status
+  // A stopped run can still have a running task, which finishes on its own and then records its result.
+  const canChange = execution.data !== null
+    && (!TERMINAL.has(execution.data.status) || execution.data.tasks.some((t) => t.status === 'RUNNING'))
   const { reload: reloadExecution } = execution
   const { reload: reloadTimeline } = timeline
 
-  // Poll while the execution can still change; the worker runs in the background.
+  // Poll while something can still change; the worker runs in the background.
   useEffect(() => {
-    if (!status || TERMINAL.has(status)) return
+    if (!canChange) return
     const timer = setInterval(() => {
       reloadExecution()
       reloadTimeline()
     }, 1500)
     return () => clearInterval(timer)
-  }, [status, reloadExecution, reloadTimeline])
+  }, [canChange, reloadExecution, reloadTimeline])
 
   if (execution.loading) return <p className="muted">Loading…</p>
   if (execution.error || !execution.data) return <p className="error">{execution.error}</p>
@@ -102,6 +105,8 @@ export function ExecutionPage({ id, role, user, onSwitchUser }: { id: number; ro
           ))}
         </div>
       )}
+
+      <FlowDiagram execution={e} />
 
       <div className="card">
         <h3>Tasks</h3>

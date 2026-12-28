@@ -32,6 +32,7 @@ jobs:
         run: |
           npm ci
           npm run lint
+          npm test
           npm run build
 
   # Kills a real worker process in the middle of a task and checks that the others finish everything.

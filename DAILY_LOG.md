@@ -416,3 +416,15 @@ After `SIGKILL`, B was shown as not responding 10.3 s later (it can take up to 1
 - `mvn -B verify` with Docker, in two halves → 79 unit + 174 integration tests, 0 failures, 0 skipped. Frontend lint and build pass.
 - There are no automated browser tests; the page was checked by screenshots of the real nodes.
 - After review: operators of every workspace can see all workers. Accepted as an MVP security limitation and documented (threat model, known limitations). A test now fixes the list to four fields without task data.
+
+## 2026-12-28 (Flow picture on the run page)
+
+**Done**
+- The run page shows every task as a box and every dependency as an arrow, with one sentence for what happens now and one for what comes next (ADR-043). No backend change and no new library.
+- Fixed on the same page: it stopped refreshing as soon as a run was cancelled or failed, although a running task still finishes. With one 4-second task and a cancelled run, the old page still said "running" 8 s later; the new one says "succeeded".
+
+**Commands run and results**
+- `npm test` (new, Node's own test runner) → 8 passed. One test lays out 200 random workflows of 25 tasks and checks that no boxes overlap, no arrow crosses a box and every dependency has exactly one arrow.
+- `npm run lint`, `npm run build` → pass. `node scripts/smoke-test.mjs` → passed.
+- Checked in Chromium against a real backend and PostgreSQL: running, queued, retry, approval, last step, complete, failed, cancelled with a task still running, and a 25-task workflow. The timed-out state is covered only by a unit test.
+- On a 390 px phone the page is wider than the screen, as before this change; the flow itself scrolls inside its card.

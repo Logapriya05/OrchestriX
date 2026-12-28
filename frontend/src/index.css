@@ -88,3 +88,33 @@ code { background: var(--canvas); border-radius: 4px; padding: 0 0.25rem; font-s
 .form-row { align-items: flex-end; }
 .scroll { overflow-x: auto; }
 td a { color: var(--brand); font-weight: 600; }
+
+/* Flow picture on the run page. Every state also has its own words, so color is never the only sign. */
+.flow-summary { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.75rem; margin: 0; }
+.flow-summary dt { font-weight: 700; color: var(--brand-dark); }
+.flow-summary dd { margin: 0; overflow-wrap: anywhere; }
+.flow { position: relative; margin: 6px; }
+.flow svg { position: absolute; inset: 0; overflow: visible; }
+.flow ul { margin: 0; padding: 0; list-style: none; }
+.flow-box { position: absolute; display: flex; flex-direction: column; justify-content: center; gap: 0.1rem; padding: 0.4rem 0.75rem; border: 1.5px solid var(--line-strong); border-radius: 8px; background: #fff; }
+.flow-box > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-label { font-size: 0.75rem; font-weight: 700; color: var(--ink-soft); }
+.flow-note { font-size: 0.75rem; color: var(--muted); }
+.flow-box.done { border-color: #1f7a33; background: #f1fbf2; }
+.flow-box.done .flow-label { color: #1f7a33; }
+.flow-box.now { border-color: var(--orange); background: var(--accent-tint); animation: flow-pulse 1.6s ease-in-out infinite; }
+.flow-box.now .flow-label { color: #9a3c00; }
+.flow-box.next { border-color: var(--ink-soft); }
+.flow-box.later, .flow-box.cancelled { border-style: dashed; background: var(--canvas); }
+.flow-box.failed { border-color: var(--brand); background: #fdeceb; }
+.flow-box.failed .flow-label { color: var(--brand-dark); }
+.flow-box.cancelled strong { text-decoration: line-through; }
+.flow-arrow path { fill: none; stroke: var(--line-strong); stroke-width: 2; }
+.flow-arrow polygon { fill: var(--line-strong); }
+.flow-arrow.done path { stroke: #1f7a33; }
+.flow-arrow.done polygon { fill: #1f7a33; }
+.flow-arrow.now path { stroke: var(--orange); stroke-dasharray: 6 4; animation: flow-move 0.8s linear infinite; }
+.flow-arrow.now polygon { fill: var(--orange); }
+@keyframes flow-pulse { 50% { box-shadow: 0 0 0 4px #f75c0633; } }
+@keyframes flow-move { to { stroke-dashoffset: -10; } }
+@media (prefers-reduced-motion: reduce) { .flow-box.now, .flow-arrow.now path { animation: none; } }
