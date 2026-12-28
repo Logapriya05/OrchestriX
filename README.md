@@ -170,7 +170,7 @@ cd backend
 ./mvnw test                                    # unit tests, no database needed
 ./mvnw verify                                  # unit + integration tests (needs Docker running)
 cd ../frontend && npm install && npm run lint && npm run build
-cd .. && node scripts/compose-env-test.mjs     # settings that reach the Compose app container (needs Docker running)
+cd .. && node scripts/compose-env-test.mjs     # settings that reach the Compose app container (needs Docker Compose 2.29.0+)
 node scripts/smoke-test.mjs                    # end-to-end check against a running backend with the demo accounts
 ```
 

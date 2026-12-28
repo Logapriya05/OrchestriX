@@ -365,4 +365,6 @@ Without a `.env`, and with a copy of `.env.example`, the app starts with 0 users
 - `ComposeEnvironmentTest` on the old Compose file → fails. With the fix → passes.
 - `node scripts/compose-env-test.mjs` (added after review; real containers, also in CI) → 8 of 8 checks pass. It fails on the old file and when a line is changed to `${NAME}`.
 - A name without a value, with Compose 1.29.2, 2.0.1, 2.10.2, 2.20.3, 2.30.3, 2.40.3 and 5.8.1 → `.env` value arrives, shell wins, unset stays absent.
+- The script itself needs Compose 2.29.0 or newer: 2.24.7 to 2.28.1 failed it because of how they print the configuration, while the container still got the right values. It passed on every tested version from 2.29.0 to 5.8.1.
+- These results show correct behaviour under the tested conditions. They are not proof of production readiness.
 - `mvn -B verify` with Docker, in two halves → 68 unit + 170 integration tests, 0 failures, 0 skipped.
