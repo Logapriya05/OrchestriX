@@ -38,6 +38,8 @@ services:
       ORCHESTRIX_DB_URL: jdbc:postgresql://db:5432/${ORCHESTRIX_DB_NAME:-orchestrix}
       ORCHESTRIX_DB_USER: ${ORCHESTRIX_DB_USER:-orchestrix}
       ORCHESTRIX_DB_PASSWORD: ${ORCHESTRIX_DB_PASSWORD:-orchestrix}
+      # Demo accounts are opt-in, see .env.example.
+      ORCHESTRIX_FLYWAY_LOCATIONS: ${ORCHESTRIX_FLYWAY_LOCATIONS:-classpath:db/migration}
     ports:
       - "${ORCHESTRIX_SERVER_PORT:-8080}:8080"
     depends_on:

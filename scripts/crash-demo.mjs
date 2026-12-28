@@ -110,6 +110,7 @@ function startNode(name, port, jar, jwtSecret) {
       ORCHESTRIX_SERVER_PORT: String(port),
       ORCHESTRIX_DB_URL: `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}currentSchema=crash_demo`,
       SPRING_FLYWAY_DEFAULT_SCHEMA: 'crash_demo',
+      ORCHESTRIX_FLYWAY_LOCATIONS: 'classpath:db/migration,classpath:db/seed', // this script signs in as a demo user
       ORCHESTRIX_DB_POOL_SIZE: '4',
       ORCHESTRIX_JWT_SECRET: jwtSecret,
       ORCHESTRIX_WAIT_TOOL_ENABLED: 'true',

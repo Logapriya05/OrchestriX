@@ -1,7 +1,7 @@
 # API examples
 
 Responses below were captured from the running application (ids and timestamps will differ).
-Set up a shell first:
+They use the demo accounts, which a local server has only if you switch them on (README, "Demo accounts"). Set up a shell first:
 
 ```bash
 API=http://localhost:8080/api/v1

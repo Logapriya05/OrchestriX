@@ -22,6 +22,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,15 +49,18 @@ public class AuthController {
     private final MembershipService memberships;
     private final SlidingWindow registrations;
     private final boolean selfService;
+    private final boolean demoAccountsEnabled;
     /** Hash of a random value, checked when the email is unknown so both cases take the same time. */
     private final String dummyHash;
 
     public AuthController(UserRepository users, WorkspaceMemberRepository members, WorkspaceRepository workspaces,
                           PasswordEncoder passwordEncoder, TokenService tokens, LoginThrottle throttle,
-                          MembershipService memberships, OrchestrixProperties properties, Clock clock) {
+                          MembershipService memberships, OrchestrixProperties properties, Clock clock,
+                          Environment environment) {
         this.memberships = memberships;
         this.registrations = new SlidingWindow(clock);
         this.selfService = properties.security().selfService();
+        this.demoAccountsEnabled = environment.acceptsProfiles(Profiles.of("demo"));
         this.users = users;
         this.members = members;
         this.workspaces = workspaces;
@@ -74,13 +79,16 @@ public class AuthController {
                                   @NotBlank @Size(max = 80) String displayName) {
     }
 
-    /** Lets the sign-in page hide what this server does not offer. */
-    public record AuthOptions(boolean selfService) {
+    /**
+     * Lets the sign-in page hide what this server does not offer. demoAccountsEnabled is true only in the demo
+     * profile. A local server that opted in to the seed answers false: it should not advertise its logins.
+     */
+    public record AuthOptions(boolean selfService, boolean demoAccountsEnabled) {
     }
 
     @GetMapping("/auth/options")
     public AuthOptions options() {
-        return new AuthOptions(selfService);
+        return new AuthOptions(selfService, demoAccountsEnabled);
     }
 
     @PostMapping("/auth/register")

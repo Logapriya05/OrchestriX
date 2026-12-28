@@ -3,16 +3,21 @@ import { api, errorText, session, type User } from './api.ts'
 import logoFull from './assets/logo-full.png'
 
 export function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
-  const [email, setEmail] = useState('admin@demo.local')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [canRegister, setCanRegister] = useState(false)
+  const [demo, setDemo] = useState(false)
   const [registering, setRegistering] = useState(false)
   const [displayName, setDisplayName] = useState('')
 
   useEffect(() => {
-    api.authOptions().then((o) => setCanRegister(o.selfService)).catch(() => setCanRegister(false))
+    api.authOptions().then((o) => {
+      setCanRegister(o.selfService)
+      setDemo(o.demoAccountsEnabled)
+      if (o.demoAccountsEnabled) setEmail((typed) => typed || 'admin@demo.local')
+    }).catch(() => setCanRegister(false))
   }, [])
 
   async function submit(event: FormEvent) {
@@ -47,7 +52,7 @@ export function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
           <button type="button" className="link" onClick={() => { setRegistering(!registering); setError(null) }}>
             {registering ? 'I already have an account' : 'Create an account'}</button>
         )}
-        <p className="muted">Demo accounts (password <code>orchestrix-demo</code>): admin@demo.local, member@demo.local, outsider@demo.local</p>
+        {demo && <p className="muted">Demo accounts (password <code>orchestrix-demo</code>): admin@demo.local, member@demo.local, outsider@demo.local</p>}
       </form>
     </div>
   )

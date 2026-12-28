@@ -183,4 +183,4 @@ Every hour, in small transactions: delete finished runs older than 90 days with 
 - V9 claim order index: waiting tasks in id order (ADR-023)
 - V10 `outbox_events.failed_at`, `last_error`; indexes for retention, the AI budget and lookups by run
 - V11 `trace_parent` on runs and events, `worker_nodes`, `workflow_executions.rejection_overruled_by`
-- Seed (`db/seed/V100`): three demo users in two workspaces
+- Seed (`db/seed/V100`): three demo users in two workspaces; only in the `demo` profile or when switched on (ADR-035)

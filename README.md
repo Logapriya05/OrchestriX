@@ -134,8 +134,25 @@ The defaults work without any setup and are for local use only. The settings are
 Compose reads them from `.env`, but the backend does not, so export the ones you change in your shell. Anywhere other
 people can reach it, set `ORCHESTRIX_JWT_SECRET` to your own long random string.
 
-Sign in with a demo account (password `orchestrix-demo`): `admin@demo.local` (ADMIN),
-`member@demo.local` (MEMBER), `outsider@demo.local` (ADMIN of a different workspace, for isolation demos).
+A new database has no accounts. Open the UI and choose **Create an account**; you become the ADMIN of your own workspace.
+
+### Demo accounts
+
+The scripts in `scripts/` and the examples in `docs/api-examples.md` use three demo accounts (password `orchestrix-demo`):
+`admin@demo.local` (ADMIN), `member@demo.local` (MEMBER) and `outsider@demo.local` (ADMIN of a different workspace, for
+isolation demos). Their password is public, so they are opt-in. Set this before the **first** start of an empty local database:
+
+```bash
+export ORCHESTRIX_FLYWAY_LOCATIONS=classpath:db/migration,classpath:db/seed      # PowerShell: $env:ORCHESTRIX_FLYWAY_LOCATIONS="classpath:db/migration,classpath:db/seed"
+./mvnw spring-boot:run
+```
+
+- The `demo` profile of the hosted demo always loads them. `scripts/crash-demo.mjs` sets this by itself.
+- **A database that already has them keeps them**, and they can still sign in. Starting without the setting deletes nothing.
+  To get rid of them, start with an empty database, or disable them:
+  `UPDATE users SET status = 'DISABLED' WHERE email IN ('admin@demo.local', 'member@demo.local', 'outsider@demo.local');`
+- They cannot be added once other people have registered: the ids collide, the start fails, and nothing is changed.
+  Remove the setting and it starts again.
 
 To run everything in containers instead: `docker compose --profile app up --build`, then open http://localhost:8080.
 
@@ -149,10 +166,10 @@ cd backend
 ./mvnw test                                    # unit tests, no database needed
 ./mvnw verify                                  # unit + integration tests (needs Docker running)
 cd ../frontend && npm install && npm run lint && npm run build
-cd .. && node scripts/smoke-test.mjs           # end-to-end check against a running backend
+cd .. && node scripts/smoke-test.mjs           # end-to-end check against a running backend with the demo accounts
 ```
 
-There are 187 backend tests: 65 unit tests and 122 integration tests on 23 December 2026. Integration tests start
+There are 194 backend tests: 65 unit tests and 129 integration tests on 28 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
 everything on each pull request and on every push to `main`.
