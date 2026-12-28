@@ -14,7 +14,7 @@ existed.
 | 6 | **Approval bypass: run before approval.** | Approval-gated tasks are WAITING_FOR_APPROVAL and not claimable. | `ExecutionEngineIT.approvalGatedTaskCannotRunBeforeApproval` |
 | 7 | **Approval bypass: switch it off in the workflow** (`"requiresApproval": false` on a tool that needs approval). | The gate is the OR of the tool's own flag and the workflow's flag; a workflow can add a gate, never remove one. | `ThreatModelIT.aWorkflowCannotSwitchOffTheApprovalThatAToolRequires` |
 | 8 | **Approval bypass: approve after cancel / approve twice / approve after expiry.** | Cancel marks pending approvals CANCELLED; any decision on a non-PENDING or expired approval is 409. | `ThreatModelIT.approvingAfterCancelDoesNotRunTheTask`, `DeadlineIT.lateDecisionIsRefusedEvenBeforeTheJobRuns`, `ExecutionEngineIT.approvalGatedTaskCannotRunBeforeApproval` |
-| 19 | **Approval bypass: approve your own run.** | The approver must be a different account from the one that started the run, whatever its role (ADR-024). | `ExecutionEngineIT.nobodyCanApproveARunTheyStartedNotEvenAnAdmin` |
+| 19 | **Approval bypass: approve a run you started.** | The approver must be a different account from the one that started the run, whatever its role (ADR-024). This is a limited control; see the gaps below. | `ExecutionEngineIT.nobodyCanApproveARunTheyStartedNotEvenAnAdmin` |
 | 9 | **Lost permission still runs work.** | Requester's role is re-checked on every task attempt. | `ExecutionEngineIT.requesterLosingMembershipStopsTheirTasksFromRunning` |
 | 10 | **Oversized input** (memory / CPU exhaustion). | Request bodies capped at 256 KB before parsing (413); goal ≤ 2,000 chars; workflow ≤ 25 tasks, depth ≤ 10, params ≤ 8 KB per task; tool output ≤ 16 KB. | `ThreatModelIT.oversizedBodiesAndGoalsAreRejectedBeforeAnyWork`, `WorkflowValidatorTest` |
 | 11 | **AI cost / quota abuse.** | Per-workspace AI rate limit and daily budget (429 before any provider call), `max_tokens` cap, circuit breaker on provider failures. The cost is saved in its own transaction, so a proposal that cannot be saved is still counted. | `AiCostRecordIT`, `AiProposalLimitsIT`, `WorkspaceLimitsIT.aiCallsStopWhenTheWorkspaceHasSpentItsDailyBudget`, `ObservabilityIT.circuitOpensAfterRepeatedProviderTimeoutsAndThenFailsFast` |
@@ -54,5 +54,14 @@ existed.
 - Demo accounts in a database seeded by an earlier version stay active until someone disables them (README, "Demo accounts").
 - Token revocation before expiry.
 - Email addresses are not verified, and sign-up reveals whether an address has an account.
-- One person with two accounts can approve their own run.
+- **Approvals are a limited separation-of-duties control** (accepted for this MVP, ADR-024). It refuses the account that
+  started the run, and an operator whose retry overruled someone else's rejection. It does not look at who wrote or changed the content.
+  - The workflow's author can approve a run that someone else started.
+  - An OPERATOR or ADMIN can publish a new version, edit another person's schedule and approve the resulting run, because that
+    run counts as started by the schedule's creator.
+  - Remaining risk: a person may approve the execution of content they wrote or changed. The smoke test uses the first path (an admin
+    approves a run of their own workflow that a member started); no automated test covers the second.
+  - One person with two accounts can approve their own run.
+  - Full list: [known limitations](known-limitations.md#the-approval-rule-is-a-limited-control).
+- **Spring Boot 3.5 gets no free security fixes** since 30 June 2026 ([details](known-limitations.md#spring-boot-35-has-no-free-support-any-more)).
 - `/actuator/prometheus` is public; acceptable locally, should be internal-only in production.

@@ -13,6 +13,7 @@ Each entry: context, decision, alternatives, consequences.
 - **Decision:** Workers poll `task_executions` and claim with `FOR UPDATE SKIP LOCKED`. Every state change also writes an `outbox_events` row in the same transaction; no publisher reads it yet.
 - **Alternatives:** Kafka now; Redis queue.
 - **Consequences:** Exactly one moving part to keep consistent. Polling adds up to `poll-interval-ms` (500 ms) latency. The outbox is ready for a Kafka publisher (Phase 2) without changing the engine. `inbox_events` is not created until there is a consumer that needs it.
+- **Update (28 December 2026):** Partly replaced. ADR-013 added the publisher, the consumer and `inbox_events`. Since ADR-019 a finished task triggers the next claim at once, so the poll interval mostly delays the first task of a run. With Kafka off, still nothing reads the outbox.
 
 ## ADR-003 Atomic claims: conditional UPDATE + SKIP LOCKED, plus a lease
 - **Context:** A task must never run on two workers at once, and a crashed worker must not hold a task forever.
@@ -51,6 +52,7 @@ Each entry: context, decision, alternatives, consequences.
 - **Decision:** `AiGateway` interface; `FakeAiGateway` is the only adapter (deterministic, keyword-based, with triggers that simulate timeouts, malformed JSON, unknown tools and cycles). Output is parsed strictly (unknown fields rejected) and validated by the same `WorkflowValidator` with the caller's role. Valid → `PENDING_REVIEW`; accepting creates a DRAFT workflow that still needs publish + run. Every call is logged in `ai_requests`.
 - **Alternatives:** Spring AI with a real provider now.
 - **Consequences:** CI needs no API key. Real-provider adapter, rate limits and cost tracking are Phase 2.
+- **Update (28 December 2026):** The fake is no longer the only adapter. ADR-014 added the Anthropic adapter, the rate limit and cost tracking. The fake stays the default, and AI is still proposal-only.
 
 ## ADR-011 Tool allowlist compiled into the app
 - **Decision:** Tools are Spring beans implementing `ToolHandler`; `ToolRegistry` is the allowlist. `http.mock` takes an endpoint *name*, never a URL. No shell, code or SQL tool exists. The spec's `tool_definitions` table is not created: definitions live in code, so there is nothing to tamper with at runtime.
@@ -66,7 +68,17 @@ Each entry: context, decision, alternatives, consequences.
 - **Context:** Phase 2 asks for the outbox to be published to Kafka and consumed idempotently, without making the 8 GB laptop run a broker for every demo.
 - **Decision:** `OutboxPublisher` polls unpublished `outbox_events` with `FOR UPDATE SKIP LOCKED`, sends each with key = execution id (per-execution order on one partition), waits for the ack (`acks=all`, idempotent producer) and then sets `published_at`. On failure it bumps `attempts` and stops the batch. `TaskEventConsumer` reacts to "task READY" events and claims that exact task; the `inbox_events (consumer_name, event_id)` insert and the claim share one transaction, so a redelivery is a no-op and a failed claim leaves no inbox row. Everything is behind `ORCHESTRIX_KAFKA_ENABLED` (default false); the PostgreSQL poller stays on as a fallback.
 - **Alternatives:** Debezium CDC (another service to run); Kafka transactions (exactly-once only inside Kafka, the side effects are in PostgreSQL anyway); dropping the poller (a lost event would strand a task).
-- **Consequences:** At-least-once publish, effectively-once processing per consumer. Kafka lowers latency compared with the 500 ms poll but correctness never depends on it. The claim SQL is the same statement for both paths, so the fencing and lease rules are unchanged.
+- **Consequences:** At-least-once publish, effectively-once processing per consumer. Correctness never depends on Kafka. The claim SQL is the same statement for both paths, so the fencing and lease rules are unchanged.
+- **Update (28 December 2026):** This entry used to say that Kafka lowers latency compared with the 500 ms poll. Measurements do not support that as a general claim. Median (95th percentile) run time in ms, 30 runs each, one local machine:
+
+  | Setup | 1 step | 4 steps in a row |
+  |---|---|---|
+  | No Kafka, 500 ms poll (default) | 317 (476) | 348 (432) |
+  | No Kafka, 200 ms poll | 148 (217) | 162 (279) |
+  | Kafka, 500 ms poll | 120 (237) | 364 (783) |
+  | Kafka, 5,000 ms poll | 141 (222) | 769 (858) |
+
+  One-step runs got faster, four-step runs did not. `WorkerPool` looks for the next task as soon as one finishes; a task started by Kafka does not trigger that, so the next step waits for the next publish or poll. A shorter poll helped both cases without a broker. Also changed since: one node publishes at a time (ADR-034, instead of `SKIP LOCKED`), and an unreachable broker holds a database connection ([known defect M-8](docs/known-limitations.md#kafka-an-unreachable-broker-holds-a-database-connection)).
 
 ## ADR-014 Real AI provider: official Anthropic Java SDK behind AiGateway (not Spring AI)
 - **Context:** Phase 2 asks for one real provider adapter "via Spring AI" with timeouts, rate limits and token/cost/latency tracking, tested with the fake. Spring AI 2.x moved its Anthropic module onto the official Anthropic Java SDK but needs Spring Boot 4; Spring AI 1.1.x (Boot 3.5) still uses its own HTTP client, which lags new model parameters (for example effort and server-side fallbacks on current Claude models).
@@ -121,6 +133,7 @@ Each entry: context, decision, alternatives, consequences.
 - **Decision:** `spring.task.scheduling.pool.size: 5`, one thread for each `@Scheduled` job (the cron schedule job from ADR-020 is the fifth). Each job still never overlaps itself (`fixedDelay`).
 - **Alternatives:** Recover leases inside the poll loop (mixes two jobs, and one slow task still delays it); a separate recovery node (one more process to run).
 - **Consequences:** The takeover took 8 to 11 s in four demo runs. A worker now needs a few database connections at once; the smallest configured pool is 4.
+- **Update (28 December 2026):** The pool size is now 8, because three more jobs were added: retention, worker heartbeat and Kafka lag. The rule is still one thread per job.
 
 ## ADR-023 Claim query: ordered partial index and a scalar subquery
 - **Context:** With a long queue, claiming one task could take up to 178 ms (docs/load-test.md). The query joined tasks to runs, and the only index on waiting tasks was ordered by status, so PostgreSQL could compare every waiting task with every running run and sort the matches to return one row. It did this when its table statistics were out of date, which is normal right after a burst.
@@ -129,10 +142,11 @@ Each entry: context, decision, alternatives, consequences.
 - **Consequences:** A claim took 0.11 ms in every test with 2,000 runs queued. Each claim makes one more round trip to the database. The settings also apply to the few lookups by id in the same transaction, which use neither sorts nor bitmap scans. Waiting tasks whose run is past its deadline are skipped one by one, and `DeadlineJob` removes them within seconds.
 
 ## ADR-024 The person who started a run cannot approve it
-- **Context:** Any member could approve a waiting task, including the person who started the run, so an approval did not prove that a second person had looked.
+- **Context:** Any member could approve a waiting task, including the person who started the run, so one person could start a run and approve it alone.
 - **Decision:** `ExecutionEngine.decideApproval` compares the approver with the run's requester under the execution lock and answers 403 when they match, whatever their role. Rejecting your own run is allowed, because it only stops work. For a scheduled run the requester is the schedule's creator.
 - **Alternatives:** Let admins approve their own runs (the exception would become the normal path); a separate APPROVER role (still allows one person to do both); hiding the button only (the API would stay open).
 - **Consequences:** A workspace with one member cannot finish a run that needs approval. The live demo offers a switch to the second public account. Someone with two accounts can still approve for themselves; the check is per account.
+- **Update (28 December 2026):** The owner reviewed the rule and kept it as a **limited separation-of-duties control**. Two paths stay open: a workflow's author can approve a run that someone else started, and an admin or operator who edits another person's schedule can approve the resulting run. A person may therefore approve content they wrote or changed. Refusing authors and editors too was not chosen: it could leave a small team without anyone who may approve, and it needs its own implementation and tests. Details: [known limitations](docs/known-limitations.md#the-approval-rule-is-a-limited-control).
 
 ## ADR-025 A task that is unsafe to repeat is not run again when its outcome is unknown
 - **Context:** Tools declare whether they are idempotent, and a timeout already respected that. Lease recovery and unexpected tool crashes did not, so a non-idempotent tool could act twice after a worker died.

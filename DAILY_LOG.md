@@ -416,3 +416,33 @@ After `SIGKILL`, B was shown as not responding 10.3 s later (it can take up to 1
 - `mvn -B verify` with Docker, in two halves → 79 unit + 174 integration tests, 0 failures, 0 skipped. Frontend lint and build pass.
 - There are no automated browser tests; the page was checked by screenshots of the real nodes.
 - After review: operators of every workspace can see all workers. Accepted as an MVP security limitation and documented (threat model, known limitations). A test now fixes the list to four fields without task data.
+
+## 2026-12-28 (N-1: oversized numbers)
+
+**Done**
+- `math.arithmetic` refuses numbers with more than 1,000 digits or a scale outside -1000 to 1000 (threat model, row 30). Before, one small workflow could keep every worker busy.
+
+**Evidence, and what it does not cover**
+- 87 unit + 175 integration tests, 0 failures, 0 skipped (GitHub checks on `5723110`).
+- The attack with 24 tasks was run only on a local server, not against the live demo.
+- The live demo got two single inputs, `1E1001` and `1E40000000`. Both failed for good after 1 attempt with `maxAttempts` 3, and a normal run completed afterwards.
+
+## 2026-12-28 (N-2, N-3, N-4, N-7: documentation only)
+
+**Done**
+- Documented the limits of the approval rule, the unfixed Kafka defect M-8 and the end of free Spring Boot 3.5 support. Corrected old test counts, the Kafka speed claim and decisions that later ones replaced. No code changed.
+
+**Checked with temporary tests, not committed**
+
+| Approval case | Result |
+|---|---|
+| Member or admin approves a run they started | 403 |
+| Author approves a run an admin started | Allowed |
+| Admin, or operator, changes a member's workflow and schedule, then approves the run | Allowed; the run counts as the member's |
+
+| Kafka broker | One publisher try, always inside one open transaction |
+|---|---|
+| Never reached | 60.0 s, twice |
+| Stopped after a successful send | 5.0 s, three times |
+
+With the whole app running and no broker, a two-step run completed in 0.3 s through the poller.
