@@ -303,3 +303,23 @@ The audit's 1.5 s was measured on another day and machine state, so it is not co
 - The 22 new tests on the old code → 19 fail. With the fix → all pass.
 - `mvn -B verify` with Docker, in two halves → 65 unit + 166 integration tests, 0 failures, 0 skipped.
 - Packaged jar against PostgreSQL 16: NUL in a workflow name and in an AI goal → 400 and no `ai_requests` row; `scripts/smoke-test.mjs` → passed.
+
+## 2026-12-28 (M-4: sign-in and database connections)
+
+**Done**
+- Sign-in no longer holds a database connection while BCrypt checks the password (ADR-038).
+
+**Measured** (one 4-CPU container, packaged jar, local PostgreSQL 16, pool of 8, worker off, login limit raised for the test; 19 clients signing in without pause for 10 s, two alternating runs of three rounds each; ranges are the round medians)
+
+| | Before | After |
+|---|---|---|
+| Connections in use | 7 to 8 of 8 | 1 to 2 of 8 |
+| Requests waiting for a connection | 11 to 12 | 0 |
+| `GET /me` during the sign-ins | 261 to 287 ms | 26 to 53 ms |
+| One sign-in | 386 to 433 ms | 416 to 471 ms |
+
+Sign-ins are not faster: the CPU is the limit. They were slightly slower here, probably because the test's other requests, no longer blocked, took more of the CPU.
+
+**Commands run and results**
+- `LoginConnectionIT` on the old code: with a pool of 2, only 2 of 6 sign-ins reach the password check → fails. With the fix → all 6, no connection in use, and `/me` still answers.
+- `mvn -B verify` with Docker → 65 unit + 169 integration tests, 0 failures, 0 skipped.

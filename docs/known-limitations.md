@@ -21,6 +21,7 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 - **Running tasks are not interrupted on cancel** (by design, ADR-007); tools have no cancellation hook.
 - **DLQ** is the "failed runs" view plus operator retry; unreadable Kafka events have their own dead-letter topic.
 - **Accounts are basic.** Email addresses are not verified, there is no invitation, password reset or account deletion, and registering or adding a member reveals whether an address has an account. Switched off in the demo.
+- **Sign-up still hashes the new password inside its transaction**, so it holds a database connection meanwhile. It is limited to 5 per minute per address and node, and is off in the demo. Sign-in does not do this (ADR-038).
 - **The approval rule is per account.** Someone with two accounts can approve their own run. After a rejection is overruled by a retry, a third person or the one who rejected has to approve.
 - **A failed step that is not safe to repeat needs a person** (`OUTCOME_UNKNOWN`); the engine cannot ask the outside system.
 - **Limits on changes, runs and tool calls are per node and in memory.** A task that waits for a tool limit uses up an attempt.
