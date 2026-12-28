@@ -18,11 +18,20 @@ import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 
-/** Deterministic arithmetic with BigDecimal (no floating-point surprises). */
+/**
+ * Deterministic arithmetic with BigDecimal (no floating-point surprises).
+ *
+ * Supported numbers have at most 1,000 significant digits and a scale from -1000 to 1000. Without a limit, a text as
+ * short as "1E40000000" from an earlier task expands to millions of digits, and the tool's timeout cannot stop that
+ * calculation. Every input and every intermediate result is checked, so each operation and the final formatting
+ * only ever get numbers within the limits, and one operation on two such numbers stays small.
+ */
 @Component
 public class ArithmeticTool implements ToolHandler {
 
     static final Set<String> OPERATIONS = Set.of("ADD", "SUBTRACT", "MULTIPLY", "DIVIDE");
+    private static final int MAX_PRECISION = 1000;
+    private static final int MAX_SCALE = 1000;
 
     private static final ToolDefinition DEFINITION = new ToolDefinition(
             "math.arithmetic", 1, "Add, subtract, multiply or divide a list of numbers.",
@@ -66,7 +75,7 @@ public class ArithmeticTool implements ToolHandler {
         BigDecimal result = values.get(0);
         String operation = (String) context.params().get("operation");
         for (BigDecimal next : values.subList(1, values.size())) {
-            result = switch (operation) {
+            result = withinLimits(switch (operation) {
                 case "ADD" -> result.add(next);
                 case "SUBTRACT" -> result.subtract(next);
                 case "MULTIPLY" -> result.multiply(next);
@@ -77,16 +86,25 @@ public class ArithmeticTool implements ToolHandler {
                     yield result.divide(next, MathContext.DECIMAL64);
                 }
                 default -> throw ToolException.permanent("INVALID_INPUT", "Unsupported operation");
-            };
+            });
         }
         return Map.of("result", result.stripTrailingZeros().toPlainString());
     }
 
     private static BigDecimal toDecimal(Object value) throws ToolException {
         try {
-            return new BigDecimal(value.toString());
+            return withinLimits(new BigDecimal(value.toString()));
         } catch (NumberFormatException e) {
             throw ToolException.permanent("INVALID_INPUT", "Not a number: " + value);
         }
+    }
+
+    /** Never writes the number out, so the check itself is cheap. No Math.abs: it stays negative for Integer.MIN_VALUE. */
+    private static BigDecimal withinLimits(BigDecimal value) throws ToolException {
+        if (value.precision() > MAX_PRECISION || value.scale() < -MAX_SCALE || value.scale() > MAX_SCALE) {
+            throw ToolException.permanent("INVALID_INPUT", "Numeric value exceeds supported limits "
+                    + "(maximum precision: " + MAX_PRECISION + " digits; scale: -" + MAX_SCALE + " to " + MAX_SCALE + ")");
+        }
+        return value;
     }
 }

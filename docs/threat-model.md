@@ -35,6 +35,7 @@ existed.
 | 27 | **Instructions hidden in a document or in a tool's output.** | Output is only ever a value for the next tool's input. It cannot add tasks, change a tool or skip an approval. | `PromptInjectionIT.instructionsInAToolsOutputAreOnlyText` |
 | 28 | **Approval bypass: retry a rejected run, then approve it.** | Whoever retried a run that somebody else rejected cannot approve it (ADR-033). | `ExecutionEngineIT.oneOtherPersonCannotOverruleARejectionAlone` |
 | 29 | **Signing in with the public demo password on a normal installation.** | Demo accounts are created only by the `demo` profile or an explicit setting (ADR-035). | `DefaultStartupIT` |
+| 30 | **A short number that expands to millions of digits** (`1E40000000`) keeps every worker busy, for all workspaces. A timeout cannot stop such a calculation. | `math.arithmetic` supports at most 1,000 significant digits and a scale from -1000 to 1000. Every input and every intermediate result is checked before it is used; anything else is a permanent `INVALID_INPUT`. | `ToolHandlersTest.arithmeticRejectsHugeExponentsFromAnEarlierTask`, `ExecutionEngineIT.aHugeNumberFromAnEarlierTaskFailsAtOnceAndLaterRunsStillWork` |
 
 ## Not covered (known gaps)
 - **Operators of every workspace see all workers** (accepted for this MVP, ADR-042). Workers are shared, and there is
