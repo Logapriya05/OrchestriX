@@ -50,6 +50,10 @@ class ApiOnlyNodeIT extends IntegrationTestBase {
 
     @Test
     void publishesEventsButLeavesTheTaskForAWorkerNode() throws Exception {
+        // The publisher runs before the test's cleanup, so Kafka can already hold events that earlier tests left behind.
+        consumerLag.refresh();
+        double lagBefore = lag();
+
         long wf = workflows.create(ADMIN, "api only", null, mapper.readTree("""
                 {"schemaVersion":1,"tasks":[
                   {"id":"one","type":"text.transform","params":{"operation":"UPPERCASE","text":"hello"}}]}""")).id();
@@ -60,9 +64,9 @@ class ApiOnlyNodeIT extends IntegrationTestBase {
         // A listener would also join the consumer group and hold partitions that worker nodes should read.
         assertThat(listeners.getListenerContainers()).isEmpty();
         await().atMost(Duration.ofSeconds(60)).until(() -> countEvents("WHERE published_at IS NULL") == 0);
-        // Kafka has every event and none was read. The lag also makes an installation without any worker visible.
+        // Kafka has every new event and none was read. The lag also makes an installation without any worker visible.
         consumerLag.refresh();
-        assertThat(meters.get("orchestrix.events.consumer_lag").gauge().value()).isEqualTo(countEvents(""));
+        assertThat(lag() - lagBefore).isEqualTo(countEvents(""));
 
         ExecutionDto waiting = executions.get(ADMIN, ex);
         assertThat(waiting.status()).isEqualTo("RUNNING");
@@ -71,6 +75,10 @@ class ApiOnlyNodeIT extends IntegrationTestBase {
 
         worker.runOnce(); // what a worker node's poller does
         assertThat(executions.get(ADMIN, ex).status()).isEqualTo("COMPLETED");
+    }
+
+    private double lag() {
+        return meters.get("orchestrix.events.consumer_lag").gauge().value();
     }
 
     private long countEvents(String where) {
