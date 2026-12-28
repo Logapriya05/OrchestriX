@@ -13,7 +13,7 @@ Each entry: context, decision, alternatives, consequences.
 - **Decision:** Workers poll `task_executions` and claim with `FOR UPDATE SKIP LOCKED`. Every state change also writes an `outbox_events` row in the same transaction; no publisher reads it yet.
 - **Alternatives:** Kafka now; Redis queue.
 - **Consequences:** Exactly one moving part to keep consistent. Polling adds up to `poll-interval-ms` (500 ms) latency. The outbox is ready for a Kafka publisher (Phase 2) without changing the engine. `inbox_events` is not created until there is a consumer that needs it.
-- **Update (28 December 2026):** Partly replaced. ADR-013 added the publisher, the consumer and `inbox_events`. Since ADR-019 a finished task triggers the next claim at once, so the poll interval mostly delays the first task of a run. With Kafka off, still nothing reads the outbox.
+- **Update (28 December 2026):** Partly replaced. ADR-013 added the publisher, the consumer and `inbox_events`. Since ADR-019 a finished task triggers the next claim at once, so the poll interval mostly delays the first task of a run. With Kafka off, still nothing reads the outbox. "Every state change" above was too strong: some changes share one record or have only an audit row ([what is recorded](docs/architecture.md#what-is-recorded)).
 
 ## ADR-003 Atomic claims: conditional UPDATE + SKIP LOCKED, plus a lease
 - **Context:** A task must never run on two workers at once, and a crashed worker must not hold a task forever.
@@ -23,13 +23,15 @@ Each entry: context, decision, alternatives, consequences.
 
 ## ADR-004 Fencing with (workerId, attempt) and a per-execution row lock
 - **Context:** Two problems: (1) a slow worker reporting after its lease was recovered; (2) two workers finishing two prerequisites at the same moment, each not seeing the other's commit, so the dependent task is never unblocked.
-- **Decision:** (1) `completeTask` only accepts a result if the task is still RUNNING with the same `lease_owner` and `attempt_count`; otherwise it records `STALE_RESULT_DISCARDED`. (2) Every engine operation that changes an execution's tasks first takes `SELECT … FOR UPDATE` on the `workflow_executions` row. `TaskExecution` has an `@Version` column so a claim racing a cancel becomes an optimistic-lock failure that `ConcurrencyRetry` re-runs.
+- **Decision:** (1) `completeTask` only accepts a result if the task is still RUNNING with the same `lease_owner` and `attempt_count`; otherwise it records `STALE_RESULT_DISCARDED`. (2) Every engine operation that changes an execution's tasks first locks the `workflow_executions` row (`FOR NO KEY UPDATE`, see the update). `TaskExecution` has an `@Version` column so a claim racing a cancel becomes an optimistic-lock failure that `ConcurrencyRetry` re-runs.
 - **Alternatives:** SERIALIZABLE isolation for everything (more aborts, harder to reason about).
 - **Consequences:** Per-execution changes are serialized; different executions still run in parallel.
+- **Update (28 December 2026):** This entry used to say `SELECT … FOR UPDATE`. On PostgreSQL, Hibernate 6.6.53 sends `FOR NO KEY UPDATE` for this lock. The code did not change, and two such locks still exclude each other. The weaker lock also lets a claim, which already holds a task row, insert an audit row that refers to the run; with `FOR UPDATE` a claim and a cancel could deadlock ([locks](docs/architecture.md#two-kinds-of-row-lock)). The claim itself is native SQL and does use `FOR UPDATE … SKIP LOCKED` (ADR-003).
 
 ## ADR-005 State machines in the domain, not in controllers
 - **Decision:** `TaskStatus` / `ExecutionStatus` hold the allowed-transition tables; entity methods (`markReady`, `succeed`, `scheduleRetry`…) refuse illegal moves. Only `ExecutionEngine` calls them. Database CHECK constraints back the most important invariants (`attempt_count <= max_attempts`, RUNNING ⇒ lease present, no self-dependency, one PUBLISHED version per workflow, one PENDING approval per task).
 - **Consequences:** Illegal transitions fail loudly in tests; even a bug in service code cannot exceed the retry ceiling.
+- **Update (28 December 2026):** One transition does not go through these methods. The claim (ADR-003) sets RUNNING directly in SQL, and the conditions in that statement decide which tasks qualify ([states](docs/architecture.md#states)).
 
 ## ADR-006 Immutable workflow versions
 - **Decision:** `definition_json` is insert-only (`updatable = false`). Editing creates version n+1. Executions store `workflow_version_id`. Publishing archives the previously published version.
@@ -90,7 +92,7 @@ Each entry: context, decision, alternatives, consequences.
 - **Context:** Phase 2 asks for Resilience4j, OpenTelemetry, Micrometer/Actuator metrics and dashboards, while the laptop has 8 GB.
 - **Decision:** Application metrics via Micrometer (`orchestrix.*`, low-cardinality tags only: tool, outcome, provider, never ids or user text), exported at `/actuator/prometheus`. Tracing through Micrometer's OpenTelemetry bridge: trace ids in logs always, OTLP export only when an endpoint is configured. A Resilience4j count-based circuit breaker around the AI provider (window 10, opens at 50% failures after 5 calls, 30 s open, 2 trial calls); only timeouts, provider errors and provider rate limits count as failures, not refusals or bad output. Prometheus and Grafana (provisioned dashboard) live in an optional compose profile.
 - **Alternatives:** Spring Boot's Resilience4j starter with annotations (less explicit about which outcomes count as failures); a breaker around every tool (tools are mocks today); always-on Grafana/Prometheus (memory).
-- **Consequences:** Operators can see queue depth, failures by category, lease recoveries and AI spend at a glance, and an AI outage fails fast with `CIRCUIT_OPEN` instead of holding requests for 30 s. Breaker state is per node.
+- **Consequences:** Operators can see queue depth, failures by category, expired leases and AI spend at a glance, and an AI outage fails fast with `CIRCUIT_OPEN` instead of holding requests for 30 s. Breaker state is per node.
 
 ## ADR-016 RAG / pgvector: not added
 - **Context:** The spec lists RAG with pgvector as optional, "only if core execution is stable and workspace-level retrieval permissions can be enforced". The user asked to add it only if needed.
@@ -152,7 +154,8 @@ Each entry: context, decision, alternatives, consequences.
 - **Context:** Tools declare whether they are idempotent, and a timeout already respected that. Lease recovery and unexpected tool crashes did not, so a non-idempotent tool could act twice after a worker died.
 - **Decision:** When a lease expires, or a tool crashes or is interrupted, a non-idempotent task fails (`OUTCOME_UNKNOWN`, `HANDLER_ERROR`, `INTERRUPTED`) and so does its run. An operator checks and may retry.
 - **Alternatives:** Always repeat (duplicates a real effect); never repeat anything (every crash would need a person); a delivery ledger per tool, as `email.send` has (best, but it needs a provider that can recognise repeats).
-- **Consequences:** The engine is at least once for idempotent tools. Others start at most once per operator decision, and a person settles unclear cases.
+- **Consequences:** The engine is at least once for idempotent tools. Others are not repeated after a crash, a timeout or a lost lease, and a person settles unclear cases.
+- **Update (28 December 2026):** This entry used to say that others start at most once per operator decision. That is too strong: a tool that throws a `ToolException` marked retryable is retried even if it is not idempotent. No current tool does this, because `notify.mock`, the only non-idempotent one, reports only permanent errors. A future one must not mark an error as retryable once it may have acted.
 
 ## ADR-026 Limits per workspace, tool and AI budget
 - **Context:** Only sign-in and AI calls were limited. One workspace could fill the database or call a real provider without end.
@@ -198,9 +201,10 @@ Each entry: context, decision, alternatives, consequences.
 
 ## ADR-033 Overruling a rejection takes two people
 - **Context:** ADR-024 stops the person who started a run from approving it. But an operator could retry a run that somebody else had rejected and then approve it alone.
-- **Decision:** `ExecutionEngine.retry` remembers who retried a run that another person had rejected, and that person cannot approve it. The one who rejected it may change their mind.
+- **Decision:** `ExecutionEngine.retry` remembers the latest person who retried a run that another person had rejected, and that person cannot approve it. The one who rejected it may change their mind.
 - **Alternatives:** Nobody who retried may approve (blocks a two-person team after an ordinary failure); a rejected run can never be retried (a new run would be needed for a small correction).
 - **Consequences:** Overruling needs an operator and another member who is not the starter. Otherwise, start a new run.
+- **Update (28 December 2026):** Only the latest retrier is stored (`rejection_overruled_by`). If another operator retries the run again, the block moves to them, or is removed if nobody else ever rejected the run, and the earlier retrier may approve. The backend enforces the rule in `decideApproval`. One person alone still cannot overrule a rejection, and the starter stays blocked. The owner kept the code and corrected the documents, which had said that whoever retried is blocked.
 
 ## ADR-034 One node publishes outbox events at a time
 - **Context:** ADR-013 promises order within a run, but `SKIP LOCKED` let a second node take the next batch and send a later event of the same run first.

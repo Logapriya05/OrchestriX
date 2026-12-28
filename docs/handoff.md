@@ -7,7 +7,7 @@ The MVP and Phase 2 are implemented and tested. State of this page: 28 December 
   and a PostgreSQL-backed engine with atomic claims, leases, lease recovery, bounded retries, cancel and operator retry.
 - **Around it:** parallel worker slots and lease renewal (ADR-019), cron schedules (ADR-020), run timeout and approval expiry
   (ADR-017), limits per workspace (ADR-026), retention (ADR-028), sign-up and members (ADR-029), and a React UI.
-- **Approvals:** the person who started a run, or who retried it after someone else's rejection, cannot approve it. This is a limited approval control
+- **Approvals:** the person who started a run, and the latest person who retried it after someone else's rejection, cannot approve it. This is a limited approval control
   ([limits](known-limitations.md#the-approval-rule-is-a-limited-control)).
 - **Off by default:** Kafka events (ADR-013), the Anthropic adapter (ADR-014) and real email through Resend (ADR-021). The last two
   were tested only against local stand-ins.
@@ -60,9 +60,9 @@ holds a database connection (M-8). Full list: [known-limitations.md](known-limit
 
 ## 8. Code walkthrough (read in this order)
 1. `workflow/spec/WorkflowValidator` – every rule a workflow must pass; Kahn's algorithm for cycles and depth.
-2. `execution/domain/TaskStatus` and `TaskExecution` – the state machine and the only methods that change status.
+2. `execution/domain/TaskStatus` and `TaskExecution` – the state machine and the methods that change status. The one exception is the claim (step 4).
 3. `execution/engine/ExecutionEngine` – start, advance (scheduler), completeTask (fencing), recoverExpiredLease, expireApproval, timeOutExecution, approve, cancel, retry, failExecution. Read the class comment on locking first.
-4. `execution/engine/TaskClaimer` – the one-statement atomic claim.
+4. `execution/engine/TaskClaimer` – the one-statement atomic claim, which sets RUNNING in SQL.
 5. `execution/engine/WorkerPool` and `TaskWorker` – slots, then claim → run tool outside a transaction → complete; permission re-check and timeouts.
    `schedule/ScheduleFirer` – one transaction per cron fire time.
 6. `identity/security/WorkspaceContextResolver` + `WorkspaceAccessService` – how every request gets a verified workspace and role.

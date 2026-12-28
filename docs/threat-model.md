@@ -25,7 +25,7 @@ existed.
 | 16 | **Visitors of the public demo send email.** | The `demo` profile never creates the email step, even if the settings enable it. | `DemoProfileIT.visitorsCannotSendEmailEvenIfItIsSwitchedOnByMistake` |
 | 17 | **Email to strangers** (spam, data sent out). | Recipients must be on a list in the server's settings, checked on save, publish and every attempt; each send needs approval, and the approver sees the recipient and text. | `EmailSendIT.onlyListedRecipientsAndSingleLineSubjectsAreAccepted` |
 | 18 | **The same email is sent twice** after a crash, lost answer or operator retry. | Delivery ledger plus the provider's idempotency key (ADR-021). | `EmailSendIT` |
-| 20 | **A step with a real effect runs twice** after a crash. | A tool that is not safe to repeat is never run again automatically (ADR-025). | `ExecutionEngineIT.aToolThatIsUnsafeToRepeatIsNotRunAgainAfterItsWorkerDied` |
+| 20 | **A step with a real effect runs twice** after a crash. | After a crash, a timeout or a lost lease, a tool that is not safe to repeat is not run again automatically (ADR-025). Its own error report is trusted: see the gaps below. | `ExecutionEngineIT.aToolThatIsUnsafeToRepeatIsNotRunAgainAfterItsWorkerDied` |
 | 21 | **One workspace floods the server.** | Limits per workspace on workflow changes, run starts and calls per tool. | `WorkspaceLimitsIT`, `ToolLimitsIT.theThirdCallInAMinuteWaitsForItsTurn` |
 | 22 | **A tool returns data it should not.** | Output with a name or type the tool did not declare is refused and not stored. | `ToolLimitsIT.outputThatIsTooLargeOrNotDeclaredIsRejected` |
 | 23 | **A member gives themself more rights**, or admins lock everyone out. | Only an ADMIN of that workspace can change members; the last admin cannot leave; changes are serialised and audited. | `MembershipIT` |
@@ -33,7 +33,7 @@ existed.
 | 25 | **One tool reads another tool's key.** | Each tool declares its credentials and receives only those. The server does not start if one is missing or was not declared (ADR-030). | `ToolLimitsIT.aToolGetsOnlyTheCredentialsItDeclares`, `ToolCredentialsTest` |
 | 26 | **Private text ends up in the audit trail or in Kafka.** | A tool declares which fields are audited; those stay in the database and are not part of events. | `ExecutionEngineIT.theAuditTrailHoldsWhatEachToolDeclaresAndNothingElse`, `EmailSendIT.sendsTheApprovedMessageOnce` |
 | 27 | **Instructions hidden in a document or in a tool's output.** | Output is only ever a value for the next tool's input. It cannot add tasks, change a tool or skip an approval. | `PromptInjectionIT.instructionsInAToolsOutputAreOnlyText` |
-| 28 | **Approval bypass: retry a rejected run, then approve it.** | Whoever retried a run that somebody else rejected cannot approve it (ADR-033). | `ExecutionEngineIT.oneOtherPersonCannotOverruleARejectionAlone` |
+| 28 | **Approval bypass: retry a rejected run, then approve it.** | The latest person who retried a run after somebody else's rejection cannot approve it (ADR-033). The backend enforces it. Earlier retriers are not remembered; see the gaps below. | `ExecutionEngineIT.oneOtherPersonCannotOverruleARejectionAlone` |
 | 29 | **Signing in with the public demo password on a normal installation.** | Demo accounts are created only by the `demo` profile or an explicit setting (ADR-035). | `DefaultStartupIT` |
 | 30 | **A short number that expands to millions of digits** (`1E40000000`) keeps every worker busy, for all workspaces. A timeout cannot stop such a calculation. | `math.arithmetic` supports at most 1,000 significant digits and a scale from -1000 to 1000. Every input and every intermediate result is checked before it is used; anything else is a permanent `INVALID_INPUT`. | `ToolHandlersTest.arithmeticRejectsHugeExponentsFromAnEarlierTask`, `ExecutionEngineIT.aHugeNumberFromAnEarlierTaskFailsAtOnceAndLaterRunsStillWork` |
 
@@ -55,7 +55,9 @@ existed.
 - Token revocation before expiry.
 - Email addresses are not verified, and sign-up reveals whether an address has an account.
 - **Approvals are a limited approval control** (accepted for this MVP, ADR-024). It refuses the account that
-  started the run, and the account that retried it after someone else's rejection. It does not look at who wrote or changed the content.
+  started the run, and the account that was the latest to retry it after someone else's rejection. It does not look at who wrote or changed the content.
+  - An earlier retrier can approve once another operator has retried the run again, because only the latest one is stored. One person alone
+    cannot get around a rejection this way, and the starter stays blocked.
   - The workflow's author can approve a run that someone else started.
   - An OPERATOR or ADMIN can publish a new version, edit another person's schedule and approve the resulting run, because that
     run counts as started by the schedule's creator.
@@ -63,5 +65,10 @@ existed.
     approves a run of their own workflow that a member started); no automated test covers the second.
   - One person with two accounts can approve their own run.
   - Full list: [known limitations](known-limitations.md#the-approval-rule-is-a-limited-control).
-- **Spring Boot 3.5 gets no free security fixes** since 30 June 2026, and known vulnerabilities in libraries remain ([details](known-limitations.md#spring-boot-35-has-no-free-support-any-more)).
+- **A tool that is not safe to repeat can still ask for a retry.** If it throws a `ToolException` marked retryable, the engine retries the task. No current
+  tool does this: `notify.mock`, the only unsafe one, reports only permanent errors. A future unsafe tool must not mark an error as retryable
+  once it may have acted.
+- **The optional Kafka broker of Docker Compose has no authentication** and is published on the computer's network interfaces, not only on loopback. Use it only on a trusted
+  network ([details](known-limitations.md#the-seven-critical-findings)).
+- **Spring Boot 3.5 gets no free security fixes** since 30 June 2026, and known vulnerabilities in libraries remain, seven of them rated critical ([decisions](known-limitations.md#the-seven-critical-findings), [what was not checked](known-limitations.md#what-was-not-checked)).
 - `/actuator/prometheus` is public; acceptable locally, should be internal-only in production.

@@ -11,10 +11,20 @@ For the person who keeps OrchestriX running. The demo host hides metrics; the re
 | **Operations** page, worker nodes | Every worker you run is `alive`. The list is the same whichever node answers |
 | `orchestrix_workers_alive` | The number of worker nodes you run. 0 means nothing is being processed |
 | `orchestrix_tasks_ready` | Goes back to 0. If it only grows, add slots or nodes |
-| `orchestrix_lease_recovered_total` | Rarely moves. Steady growth means workers are dying |
+| `orchestrix_lease_recovered_total` | Rarely moves. If it grows, look for the cause ([below](#the-lease-counter-grows)) |
 | `orchestrix_outbox_backlog` (Kafka on) | Close to 0. With Kafka off it only counts unsent events, which is normal |
 | `orchestrix_outbox_set_aside_total`, `orchestrix_events_dead_lettered_total` | 0 |
 | `orchestrix_events_consumer_lag` (Kafka on) | Close to 0. `NaN` means Kafka could not be asked |
+
+### The lease counter grows
+
+`orchestrix_lease_recovered_total` counts expired leases that the recovery job **found**, not tasks it recovered. A recovery that fails is
+found and counted again at the next check, every 5 s, and two nodes can count the same lease. The log line `Recovered N expired task lease(s)` has the same limits. So growth
+does not prove that workers are dying. Possible causes are a worker that died, was paused or lost the database, and a recovery that keeps failing. Check:
+
+- `orchestrix_workers_alive` and the worker list on **Operations**: is a worker missing?
+- the log for `Lease recovery failed for task`: is one task failing again and again?
+- the timeline of the run: `TASK_LEASE_EXPIRED`, `TASK_OUTCOME_UNKNOWN` and `TASK_TIMED_OUT` are the recoveries that were really saved.
 
 ## Follow one run through the logs
 
@@ -31,9 +41,9 @@ and its tasks as one trace; search for the tag `orchestrix.execution_id=42`. The
 3. Look up the code in [failure-modes.md](failure-modes.md).
 4. Press **Retry failed tasks** when the cause is gone. Finished tasks are kept. Approvals are asked again.
 
-### `OUTCOME_UNKNOWN`: a worker died during a step that must not run twice
+### `OUTCOME_UNKNOWN`: nobody knows whether a step that must not run twice has happened
 
-The step may or may not have happened. Check the outside system first. If it did **not** happen, retry the
+Its worker died, or could not save the result because the database was down. The step may or may not have happened. Check the outside system first. If it did **not** happen, retry the
 run. If it did, do not retry; start the remaining work as a new run.
 
 ### `DELIVERY_UNKNOWN`: an email with no clear answer
@@ -43,7 +53,8 @@ Look for the message in the Resend dashboard, then decide as above.
 ## Workers
 
 - **Stop one safely:** send `SIGTERM`. It takes no new tasks and gets 10 s to finish the running ones.
-- **It was killed:** nothing to do. Its tasks move after the lease expires (30 s by default), and it
+- **It was killed:** its tasks that are safe to repeat and have attempts left move after the lease expires (30 s by default). The others end as
+  `OUTCOME_UNKNOWN` or `TIMED_OUT` and wait for you under **Operations**. The worker
   leaves `orchestrix_workers_alive` after 15 s. **Operations** then shows it as `not responding` until a
   living worker removes the row, one hour after its last sign of life. A worker that was stopped safely
   disappears at once.
@@ -52,6 +63,8 @@ Look for the message in the Resend dashboard, then decide as above.
   events but does not read them.
 
 ## Kafka
+
+The broker in `docker-compose.yml` has no authentication and is published on the computer's network interfaces, not only on loopback. Use it only on a trusted network.
 
 Kafka is a second way to start a task. PostgreSQL holds the task queue, so tasks can still execute without Kafka. Unsent outbox events remain subject to the documented retention policy. Do not switch it on for
 speed: four-step runs were not faster with it in the local measurements (ADR-013).
@@ -97,7 +110,11 @@ UPDATE outbox_events SET published_at = NULL WHERE id = <eventId from the messag
 - **Backup:** `pg_dump -Fc -d orchestrix -f orchestrix.dump`. **Restore** into an empty database with
   `pg_restore -d orchestrix orchestrix.dump`. All state is in PostgreSQL. Rehearsed on
   23 December 2026: every table was identical after the restore, and the app started on the copy.
-- **It was down:** nothing to do after it is back. Running tasks finish or are recovered.
+- **It was down:** waiting tasks continue when it is back, but look at **Operations** for failed runs. A tool can finish its work outside while its result
+  cannot be saved. If the database is back within about 30 s, the result is usually still saved. Otherwise it is lost, the lease expires, and:
+  - a task that is safe to repeat runs again, if it has attempts left;
+  - a task that is not safe to repeat fails with [`OUTCOME_UNKNOWN`](#outcome_unknown-nobody-knows-whether-a-step-that-must-not-run-twice-has-happened), and a person has to check;
+  - a task on its last attempt ends as `TIMED_OUT`, and its run needs a retry.
 - **Migrations** run at startup. A failed one stops the app and leaves the old schema.
 - **Old data** is deleted automatically: [data-retention.md](data-retention.md).
 

@@ -91,8 +91,8 @@ Execution Time: 0.058 ms
 
 There is no `Sort`. It reads the first entry, checks its run, and stops.
 
-The result is the same as before: the same task is picked, `FOR UPDATE ... SKIP LOCKED` still keeps two workers from taking the
-same one, and `ClaimQueryIT` checks both the choice and the plan.
+The result is the same as before: the same task is picked. The row lock and the status check in the `UPDATE` still keep two workers from
+taking the same one, `SKIP LOCKED` lets the second worker take another task instead of waiting, and `ClaimQueryIT` checks both the choice and the plan.
 
 ## Results
 
