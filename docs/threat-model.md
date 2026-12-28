@@ -63,5 +63,5 @@ existed.
     approves a run of their own workflow that a member started); no automated test covers the second.
   - One person with two accounts can approve their own run.
   - Full list: [known limitations](known-limitations.md#the-approval-rule-is-a-limited-control).
-- **Spring Boot 3.5 gets no free security fixes** since 30 June 2026 ([details](known-limitations.md#spring-boot-35-has-no-free-support-any-more)).
+- **Spring Boot 3.5 gets no free security fixes** since 30 June 2026, and known vulnerabilities in libraries remain ([details](known-limitations.md#spring-boot-35-has-no-free-support-any-more)).
 - `/actuator/prometheus` is public; acceptable locally, should be internal-only in production.

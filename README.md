@@ -69,7 +69,7 @@ How the engine handles the hard parts:
 
 | Problem | Approach |
 |---|---|
-| Two workers want the same task | One `UPDATE` with `FOR UPDATE SKIP LOCKED` claims it, so only one succeeds |
+| Two workers want the same task | One `UPDATE` claims it and checks its status again, so only one succeeds. `FOR UPDATE SKIP LOCKED` lets the other worker take a different task instead of waiting |
 | A worker dies during a task | Its lease expires, and another worker runs the task again, unless the task is unsafe to repeat; then a person decides |
 | The person who started a run tries to approve it | Refused, whatever their role. This is a limited control: it does not check who wrote the workflow ([limits](docs/known-limitations.md#the-approval-rule-is-a-limited-control)) |
 | A slow worker reports after losing its task | The result is refused, because the worker and attempt number no longer match |
@@ -271,8 +271,8 @@ database. Steps: [docs/deployment.md](docs/deployment.md).
 
 ## API
 
-Base path `/api/v1`. Every call except sign-in and sign-up needs `Authorization: Bearer <token>` and
-`X-Workspace-Id: <id>`. Errors are RFC 7807 Problem Details.
+Base path `/api/v1`. Sign-in, sign-up and `/auth/options` are public. Every other call needs `Authorization: Bearer <token>`,
+and all of those except `/me` and `POST /workspaces` also need `X-Workspace-Id: <id>`. Errors are RFC 7807 Problem Details.
 
 | Method | Path | Notes |
 |---|---|---|
@@ -315,7 +315,7 @@ This is a portfolio project, not a production system. The gaps that matter most:
 
 - **Approvals:** a limited separation-of-duties control. Only the person who started a run is stopped from approving it. The author of the workflow, or an operator or
   admin who changed the schedule that started it, can approve the run. Someone with two accounts can also approve their own run.
-- **Spring Boot 3.5:** its free support ended on 30 June 2026, so new security fixes need an upgrade to 4.1, which has not been done.
+- **Spring Boot 3.5:** its free support ended on 30 June 2026, so new security fixes in Spring itself need an upgrade to 4.1, which has not been done. Four other libraries were updated separately, and known vulnerabilities remain ([details](docs/known-limitations.md#spring-boot-35-has-no-free-support-any-more)).
 - **Kafka (optional, off by default):** if the broker cannot be reached, the event publisher keeps a database connection busy for up to 60 s per try.
 - **Real services:** `email.send` is the only real integration, and it has not been tested against the real Resend service.
 - **AI:** no proposal quality has been measured with a real model.

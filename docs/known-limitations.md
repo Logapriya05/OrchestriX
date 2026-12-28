@@ -56,12 +56,28 @@ The project uses Spring Boot 3.5.16. Spring calls it [the last open-source relea
 Open-source support for 3.5 ended on 30 June 2026 ([support dates](https://api.spring.io/projects/spring-boot/generations)), so new vulnerabilities in it are
 fixed only for customers with commercial support.
 
-The way out is an upgrade to 4.1, whose open-source support runs until 31 July 2027. Stopping at 4.0 would not help: its support ends on
-31 December 2026. The upgrade is a major version, has not been started and needs its own change. The dependencies have not
-been scanned for known vulnerabilities.
+The way out for Spring itself is an upgrade to 4.1, whose open-source support runs until 31 July 2027. Stopping at 4.0 would not help:
+its support ends on 31 December 2026. The upgrade is a major version, has not been started and needs its own change.
+
+Other libraries can be updated without it. A scan of the built application with Trivy on 28 December 2026 gave 47 reports. `pom.xml` now
+sets newer versions of Tomcat, Jackson, the PostgreSQL driver and OpenTelemetry, which leaves 24:
+
+| Where | Reports | Why they remain |
+|---|---|---|
+| Spring Boot, Spring Framework, Spring Security | 11 | No free fix for these versions |
+| Kafka client and its compression libraries | 12 | Not updated. Kafka is off by default and in the demo |
+| Log4j API | 1 | Not updated |
+
+Of the 24 remaining reports, 7 are rated critical.
+
+- One fixed report could be used without signing in: a long `tracestate` header kept the CPU busy (CVE-2026-118259 in OpenTelemetry).
+- The remaining Spring reports concern features that a search did not find in this code, such as XSLT views and server-sent events. That is
+  a judgement from the descriptions, not a test.
+- The scan is a snapshot. Nothing repeats it automatically, and it did not cover the Docker base image.
 
 ## Simplifications in the MVP
 - **No fairness between workspaces.** Tasks are claimed oldest first, so one busy workspace can fill all worker slots.
+- **Loading a run costs one extra query per task**, because each task loads its dependencies separately: 25 queries for a run with 25 tasks, the maximum. The run page asks again every 1.5 s while the run is open.
 - **Lease renewal has no long-running tool to serve yet.** Tool timeouts (≤ 12 s) are well below the 30 s lease; renewal is tested with a test-only slow tool.
 - **Kafka-triggered tasks run outside the slot limit**, one at a time on the consumer thread.
 - **Kafka listener concurrency:** Listener concurrency above one is unsupported with the current worker-identity scheme. Multiple listener threads can share a worker name, allowing concurrent claims to have indistinguishable worker identities and attempt numbers. Do not increase Kafka listener concurrency until worker identity and attempt ownership safely distinguish concurrent claims. The fix is deferred together with M-8.
