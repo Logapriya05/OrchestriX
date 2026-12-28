@@ -26,7 +26,9 @@ import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -48,6 +50,7 @@ public class AuthController {
     private final LoginThrottle throttle;
     private final MembershipService memberships;
     private final SlidingWindow registrations;
+    private final TransactionTemplate readOnly;
     private final boolean selfService;
     private final boolean demoAccountsEnabled;
     /** Hash of a random value, checked when the email is unknown so both cases take the same time. */
@@ -56,7 +59,9 @@ public class AuthController {
     public AuthController(UserRepository users, WorkspaceMemberRepository members, WorkspaceRepository workspaces,
                           PasswordEncoder passwordEncoder, TokenService tokens, LoginThrottle throttle,
                           MembershipService memberships, OrchestrixProperties properties, Clock clock,
-                          Environment environment) {
+                          Environment environment, PlatformTransactionManager transactionManager) {
+        this.readOnly = new TransactionTemplate(transactionManager);
+        this.readOnly.setReadOnly(true);
         this.memberships = memberships;
         this.registrations = new SlidingWindow(clock);
         this.selfService = properties.security().selfService();
@@ -114,8 +119,11 @@ public class AuthController {
     public record LoginResponse(String token, Instant expiresAt, UserDto user) {
     }
 
+    /**
+     * Not @Transactional on purpose: the password check is slow by design and must not hold a DB connection.
+     * The user is read before it and the workspaces after it, each with a connection of its own.
+     */
     @PostMapping("/auth/login")
-    @Transactional(readOnly = true)
     public LoginResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
         String email = request.email().trim();
         // Remote address, not X-Forwarded-For: a client could forge that header. Behind a trusted proxy,
@@ -136,7 +144,7 @@ public class AuthController {
         }
         throttle.recordSuccess(email, ip);
         TokenService.IssuedToken token = tokens.issue(user);
-        return new LoginResponse(token.value(), token.expiresAt(), toDto(user));
+        return new LoginResponse(token.value(), token.expiresAt(), readOnly.execute(tx -> toDto(user)));
     }
 
     @GetMapping("/me")
