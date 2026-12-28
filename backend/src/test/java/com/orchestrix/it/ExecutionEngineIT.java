@@ -22,6 +22,7 @@ import com.orchestrix.workflow.WorkflowService;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -30,6 +31,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Pageable;
 
@@ -217,6 +220,70 @@ class ExecutionEngineIT extends IntegrationTestBase {
         assertThat(done.status()).isEqualTo("SUCCEEDED");
         assertThat(done.attemptCount()).isEqualTo(2);
         assertThat(done.output().path("result").asText()).isEqualTo("HI");
+    }
+
+    static List<TaskOutcome> everyOutcomeAWorkerCanReport() {
+        return List.of(
+                new TaskOutcome.Success("{\"result\":\"from the old attempt\"}"),
+                new TaskOutcome.Failure(true, "OLD_ATTEMPT", "retryable"),
+                new TaskOutcome.Failure(false, "OLD_ATTEMPT", "final"));
+    }
+
+    /**
+     * Both attempts have the same lease owner on purpose, so only the attempt number tells them
+     * apart. WorkerPool never does this: a slot starts nothing new until its old attempt has ended.
+     */
+    @ParameterizedTest
+    @MethodSource("everyOutcomeAWorkerCanReport")
+    void anOldAttemptCannotReportOverANewerOneWithTheSameLeaseOwner(TaskOutcome late) throws Exception {
+        long ex = runWithADependentTask();
+        ClaimedTask older = claimer.claimNext("same-owner", 60_000).orElseThrow();
+        ClaimedTask newer = loseTheLeaseAndClaimAgain(older);
+
+        List<Map<String, Object>> before = storedState(ex);
+        assertThat(engine.completeTask(older, late)).isFalse();
+        assertThat(storedState(ex)).isEqualTo(before);
+        assertThat(actions(ex, "a")).containsOnlyOnce("STALE_RESULT_DISCARDED");
+
+        assertThat(engine.completeTask(newer, new TaskOutcome.Success("{\"result\":\"from the new attempt\"}"))).isTrue();
+        assertThat(task(load(ex), "a").output().path("result").asText()).isEqualTo("from the new attempt");
+        assertThat(task(load(ex), "b").status()).isEqualTo("READY");
+    }
+
+    @Test
+    void anOldAttemptCannotRenewTheLeaseOfANewerOneWithTheSameLeaseOwner() throws Exception {
+        long ex = runWithADependentTask();
+        ClaimedTask older = claimer.claimNext("same-owner", 60_000).orElseThrow();
+        ClaimedTask newer = loseTheLeaseAndClaimAgain(older);
+
+        List<Map<String, Object>> before = storedState(ex);
+        assertThat(claimer.renewLease(older, 600_000)).isFalse();
+        assertThat(storedState(ex)).isEqualTo(before);
+        assertThat(claimer.renewLease(newer, 600_000)).isTrue();
+    }
+
+    private long runWithADependentTask() throws Exception {
+        return run(publish("two attempts", """
+                [{"id":"a","type":"text.transform","params":{"operation":"TRIM","text":"x"},"maxAttempts":3},
+                 {"id":"b","type":"text.transform","params":{"operation":"TRIM","inputFrom":"a"},"dependsOn":["a"]}]"""));
+    }
+
+    private ClaimedTask loseTheLeaseAndClaimAgain(ClaimedTask older) {
+        jdbc.update("UPDATE task_executions SET lease_expires_at = now() - interval '1 second' WHERE id = ?", older.taskId());
+        assertThat(recovery.recoverExpired()).isEqualTo(1);
+        ClaimedTask newer = claimer.claimNext(older.workerId(), 60_000).orElseThrow();
+        assertThat(newer.taskId()).isEqualTo(older.taskId());
+        assertThat(newer.workerId()).isEqualTo(older.workerId());
+        assertThat(List.of(older.attempt(), newer.attempt())).containsExactly(1, 2);
+        return newer;
+    }
+
+    /** Every column of the run and its tasks, so any write by the old attempt shows up. */
+    private List<Map<String, Object>> storedState(long executionId) {
+        List<Map<String, Object>> rows = new ArrayList<>(
+                jdbc.queryForList("SELECT * FROM workflow_executions WHERE id = ?", executionId));
+        rows.addAll(jdbc.queryForList("SELECT * FROM task_executions WHERE execution_id = ? ORDER BY id", executionId));
+        return rows;
     }
 
     @Test
