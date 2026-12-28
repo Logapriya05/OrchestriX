@@ -10,7 +10,7 @@ existed.
 | 2 | **Unknown or extra fields in model output** (e.g. `"status":"PUBLISHED"`). | Strict parser rejects unknown fields; a proposal can only ever create a DRAFT. | `ProposalOutputLimitsIT.extraFieldsInTheWorkflowAreRejectedNotIgnored`, `ApiIT.validProposalIsOnlyADraftUntilAHumanPublishesIt` |
 | 3 | **Malformed or oversized model output.** | Output over 32,000 chars is rejected before parsing; non-JSON or wrong shapes become a FAILED proposal, never an exception. | `ProposalOutputLimitsIT.oversizedOutputIsRejectedWithoutParsing`, `...nonJsonAndWrongShapesAreMalformed` |
 | 4 | **Unknown tool at run time** (e.g. a tool removed after publish). | Worker looks up the tool on every attempt; unknown → permanent failure, no retry. | `ToolLimitsIT.aToolRemovedAfterPublishingIsNotRun`, `WorkflowValidatorTest` |
-| 5 | **Cross-workspace access by guessing ids.** | Every query is scoped by the workspace from `X-Workspace-Id`, and membership is checked in the database on each request. Other workspaces' objects return 404 (no existence leak); claiming a workspace you are not in returns 403. | `ThreatModelIT.anotherWorkspaceCannotReadCancelOrApproveByGuessingIds`, `ApiIT.workspaceHeaderAndMembershipAreEnforced`, `ExecutionEngineIT.workflowsAreInvisibleAcrossWorkspaces` |
+| 5 | **Cross-workspace access by guessing ids.** | Every query for workspace data is scoped by the workspace from `X-Workspace-Id` (the worker list is shared on purpose, see the gaps below), and membership is checked in the database on each request. Other workspaces' objects return 404 (no existence leak); claiming a workspace you are not in returns 403. | `ThreatModelIT.anotherWorkspaceCannotReadCancelOrApproveByGuessingIds`, `ApiIT.workspaceHeaderAndMembershipAreEnforced`, `ExecutionEngineIT.workflowsAreInvisibleAcrossWorkspaces` |
 | 6 | **Approval bypass: run before approval.** | Approval-gated tasks are WAITING_FOR_APPROVAL and not claimable. | `ExecutionEngineIT.approvalGatedTaskCannotRunBeforeApproval` |
 | 7 | **Approval bypass: switch it off in the workflow** (`"requiresApproval": false` on a tool that needs approval). | The gate is the OR of the tool's own flag and the workflow's flag; a workflow can add a gate, never remove one. | `ThreatModelIT.aWorkflowCannotSwitchOffTheApprovalThatAToolRequires` |
 | 8 | **Approval bypass: approve after cancel / approve twice / approve after expiry.** | Cancel marks pending approvals CANCELLED; any decision on a non-PENDING or expired approval is 409. | `ThreatModelIT.approvingAfterCancelDoesNotRunTheTask`, `DeadlineIT.lateDecisionIsRefusedEvenBeforeTheJobRuns`, `ExecutionEngineIT.approvalGatedTaskCannotRunBeforeApproval` |
@@ -37,6 +37,19 @@ existed.
 | 29 | **Signing in with the public demo password on a normal installation.** | Demo accounts are created only by the `demo` profile or an explicit setting (ADR-035). | `DefaultStartupIT` |
 
 ## Not covered (known gaps)
+- **Operators of every workspace see all workers** (accepted for this MVP, ADR-042). Workers are shared, and there is
+  no platform-level role: OPERATOR and ADMIN exist only inside a workspace. This application does not isolate
+  infrastructure data between tenants.
+  - `GET /admin/workers/health` returns the id, slots, last heartbeat and liveness of every worker. Ids are random, without
+    host name or address, but the list still shows how many workers run, their capacity and when one crashes.
+  - The same answer already gave the last poll, busy slots and total tasks processed of the node that answers. Those two
+    counts include the work of other workspaces.
+  - `/actuator/prometheus` gives the number of living workers and their slots without a sign-in, where it is exposed.
+  - With self-service sign-up on (the default), anyone who registers and creates a workspace is its ADMIN and sees this.
+    Switching sign-up off reduces who can see it; it is not an authorization boundary. The public demo has sign-up and
+    Prometheus off, but its admin password is public, so any visitor can see its worker list.
+  - Not exposed: other workspaces' tasks per worker (`WorkerNodesIT.otherWorkspacesSeeTheWorkersButNotWhatTheyRun`).
+  - Before tenants who do not trust each other share an installation, add a platform role that covers all three.
 - Demo accounts in a database seeded by an earlier version stay active until someone disables them (README, "Demo accounts").
 - Token revocation before expiry.
 - Email addresses are not verified, and sign-up reveals whether an address has an account.

@@ -74,6 +74,9 @@ class WorkerNodesIT extends IntegrationTestBase {
         assertThat(admin.health(ADMIN).leaseHolders()).containsExactly(new LeaseHolder("another-node", 1));
         WorkerHealth outsider = admin.health(OUTSIDER);
         assertThat(outsider.workers()).extracting(WorkerNode::workerId).containsExactly("another-node");
+        // Exactly these fields: anything added here would be visible to every workspace.
+        assertThat(mapper.valueToTree(outsider.workers().getFirst()).fieldNames()).toIterable()
+                .containsExactlyInAnyOrder("workerId", "slots", "lastSeenAt", "alive");
         assertThat(outsider.leaseHolders()).isEmpty();
         assertThat(outsider.workspaceTaskCounts()).isEmpty();
     }

@@ -415,3 +415,4 @@ After `SIGKILL`, B was shown as not responding 10.3 s later (it can take up to 1
 - With a query that returns only the node's own row, 3 of the 4 tests in `WorkerNodesIT` fail.
 - `mvn -B verify` with Docker, in two halves → 79 unit + 174 integration tests, 0 failures, 0 skipped. Frontend lint and build pass.
 - There are no automated browser tests; the page was checked by screenshots of the real nodes.
+- After review: operators of every workspace can see all workers. Accepted as an MVP security limitation and documented (threat model, known limitations). A test now fixes the list to four fields without task data.
