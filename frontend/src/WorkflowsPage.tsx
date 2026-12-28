@@ -3,6 +3,8 @@ import { api, errorText, formatTime, type ValidationError } from './api.ts'
 import { ErrorList, StatusBadge } from './common.tsx'
 import { navigate, useLoad } from './hooks.ts'
 
+const PAGE_SIZE = 50
+
 const SAMPLE_DEFINITION = JSON.stringify({
   schemaVersion: 1,
   tasks: [
@@ -14,7 +16,8 @@ const SAMPLE_DEFINITION = JSON.stringify({
 }, null, 2)
 
 export function WorkflowsPage() {
-  const { data, error, loading, reload } = useLoad(() => api.workflows(), [])
+  const [page, setPage] = useState(0)
+  const { data, error, loading, reload } = useLoad(() => api.workflowsPage(page, PAGE_SIZE), [page])
   const [showForm, setShowForm] = useState(false)
 
   return (
@@ -26,12 +29,12 @@ export function WorkflowsPage() {
       {showForm && <CreateWorkflowForm onCreated={(id) => { reload(); navigate(`#/workflows/${id}`) }} />}
       {loading && <p className="muted">Loading…</p>}
       {error && <p className="error">{error}</p>}
-      {data && data.length === 0 && <p className="muted">No workflows yet. Create one, or ask the AI for a proposal.</p>}
-      {data && data.length > 0 && (
+      {data && data.total === 0 && <p className="muted">No workflows yet. Create one, or ask the AI for a proposal.</p>}
+      {data && data.items.length > 0 && (
         <table className="card">
           <thead><tr><th>Name</th><th>Latest version</th><th>Published</th><th>Updated</th></tr></thead>
           <tbody>
-            {data.map((w) => (
+            {data.items.map((w) => (
               <tr key={w.id} className="clickable" onClick={() => navigate(`#/workflows/${w.id}`)}>
                 <td><strong>{w.name}</strong>{w.description && <div className="muted">{w.description}</div>}</td>
                 <td>v{w.latestVersion}</td>
@@ -42,6 +45,15 @@ export function WorkflowsPage() {
             ))}
           </tbody>
         </table>
+      )}
+      {data && data.total > PAGE_SIZE && (
+        <div className="row between pager">
+          <span className="muted">Page {page + 1} of {Math.ceil(data.total / PAGE_SIZE)} ({data.total} workflows)</span>
+          <div className="row">
+            <button className="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button>
+            <button className="secondary" disabled={(page + 1) * PAGE_SIZE >= data.total} onClick={() => setPage(page + 1)}>Next</button>
+          </div>
+        </div>
       )}
     </section>
   )

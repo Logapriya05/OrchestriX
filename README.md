@@ -274,7 +274,7 @@ Base path `/api/v1`. Every call except sign-in and sign-up needs `Authorization:
 | PATCH/DELETE | `/members/{userId}` | change role / remove (ADMIN) |
 | GET | `/me` | current user and memberships |
 | GET | `/tools` | the tool allowlist with parameter docs |
-| POST/GET | `/workflows` | create (DRAFT v1) / list |
+| POST/GET | `/workflows` | create (DRAFT v1) / list; `?page=0&size=50` for one page (size up to 100), total in `X-Total-Count` |
 | GET | `/workflows/{id}` | with all versions |
 | POST | `/workflows/{id}/versions` | new immutable DRAFT version |
 | POST | `/workflows/{id}/validate?version=n` | 200 with `valid` + error list |

@@ -30,6 +30,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Pageable;
 
 class ExecutionEngineIT extends IntegrationTestBase {
 
@@ -415,7 +416,7 @@ class ExecutionEngineIT extends IntegrationTestBase {
         assertThatThrownBy(() -> executions.start(OUTSIDER, wf, null)).hasMessageContaining("not found");
         assertThatThrownBy(() -> executions.get(OUTSIDER, ex)).hasMessageContaining("not found");
         assertThatThrownBy(() -> executions.timeline(OUTSIDER, ex)).hasMessageContaining("not found");
-        assertThat(workflows.list(OUTSIDER)).isEmpty();
+        assertThat(workflows.list(OUTSIDER, Pageable.unpaged())).isEmpty();
         assertThat(executions.timeline(ADMIN, ex).stream().map(TimelineEntry::action).collect(Collectors.toList()))
                 .startsWith("EXECUTION_STARTED");
     }

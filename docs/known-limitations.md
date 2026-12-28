@@ -33,7 +33,7 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 - **Mixed clocks.** Lease expiry is set with the database clock and checked with both clocks; run deadlines are set with the application clock and also checked by the database when a task is claimed; they must not drift much (same machine locally).
 - **One real integration.** Only `email.send` touches the network; `http.mock` and `notify.mock` are mocks.
 - **An unclear email is not resolved automatically.** If a send had no clear answer and is not retried within 23 hours, the step fails with `DELIVERY_UNKNOWN` and a person checks the provider's log. "Sent" means Resend accepted it, not that it reached the inbox; bounces are not tracked.
-- **Pagination** is fixed (latest 50/100) on list endpoints.
+- **Pagination** is fixed (latest 50/100) on most list endpoints; only the workflow list has real pages. Without `page` or `size` it still returns every workflow (ADR-036), and the schedule form uses that for its dropdown.
 - **Kafka is optional and off by default.** The outbox publisher marks a row published only after the broker acks it, so a crash between send and mark can publish twice; the consumer's inbox table absorbs that. Publishing stops at the first failure to keep per-execution order, except for an event Kafka can never accept, which is set aside. One node publishes at a time, so more nodes do not publish faster. One topic, no schema registry; events are JSON with a version number.
 - **Testcontainers needs Docker.** Without Docker the integration tests are skipped (reported, not failed).
 - **`/actuator/prometheus` is unauthenticated** (no ids or user data in it). In production serve actuator on an internal port or network.
