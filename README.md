@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/logapriya05/orchestrix/actions/workflows/ci.yml/badge.svg)](https://github.com/logapriya05/orchestrix/actions/workflows/ci.yml)
 
-A workflow engine that keeps its state in PostgreSQL, so a run survives when a worker process dies.
+A workflow engine that keeps its state in PostgreSQL, so the progress of a run is not lost when a worker process dies.
 You define a workflow as a graph of tasks. Workers claim tasks with a lease, retry failures, and wait for a
 person before sensitive steps. AI can draft a workflow, but only a person can publish and run it.
 
@@ -37,6 +37,7 @@ Run it yourself with `node scripts/crash-demo.mjs`; [how it works](docs/crash-de
 - **What changed in the query:** with a long queue, it could compare every waiting task with every running workflow to pick one.
   [How it was found and fixed](docs/claim-query.md).
 
+Measured on 22 and 23 December 2026, before the later fixes, and not repeated on the current version.
 Method and all results: [docs/load-test.md](docs/load-test.md).
 
 ## Architecture
@@ -45,13 +46,14 @@ Method and all results: [docs/load-test.md](docs/load-test.md).
 flowchart TB
     UI["React UI"] -->|"REST + JWT"| API
 
-    subgraph node["Spring Boot node (run one or several)"]
+    subgraph node["Spring Boot node (one process)"]
         API["API<br/>login, roles, workspaces"]
         AI["AI proposals<br/>drafts only"]
         ENGINE["Execution engine<br/>validation and state changes"]
         WORKER["Worker<br/>4 parallel slots"]
         JOBS["Background jobs<br/>expired leases, time limits, cron"]
         TOOLS["Allowlisted tools"]
+        OUTBOX["Outbox publisher<br/>only with Kafka on"]
     end
 
     API --> AI
@@ -61,9 +63,18 @@ flowchart TB
     WORKER -->|"run"| TOOLS
     WORKER -->|"claim with lease<br/>SKIP LOCKED"| DB
     ENGINE -->|"state, audit and outbox<br/>in one transaction"| DB[("PostgreSQL<br/>source of truth")]
-    DB -.->|"outbox events, optional"| KAFKA["Kafka"]
+    DB -.->|"outbox events"| OUTBOX
+    OUTBOX -.->|"optional"| KAFKA["Kafka"]
     KAFKA -.->|"task ready events"| WORKER
 ```
+
+A **node** is one Spring Boot process. What has actually been run:
+
+| Setup | Evidence |
+|---|---|
+| One process with API, worker and UI | The hosted demo |
+| One API process and three worker processes, on one machine, sharing one PostgreSQL | The [crash demo](docs/crash-demo.md), also in CI |
+| Several machines, a load balancer, or failover of PostgreSQL | **Not tested.** If PostgreSQL is down, nothing runs |
 
 How the engine handles the hard parts:
 
@@ -71,10 +82,10 @@ How the engine handles the hard parts:
 |---|---|
 | Two workers want the same task | One `UPDATE` claims it and checks its status again, so only one succeeds. `FOR UPDATE SKIP LOCKED` lets the other worker take a different task instead of waiting |
 | A worker dies during a task | Its lease expires, and another worker runs the task again, unless the task is unsafe to repeat; then a person decides |
-| The person who started a run tries to approve it | Refused, whatever their role. This is a limited control: it does not check who wrote the workflow ([limits](docs/known-limitations.md#the-approval-rule-is-a-limited-control)) |
+| The person who started a run, or who retried it after someone else's rejection, tries to approve it | Refused, whatever their role. This is a limited control: it does not check who wrote the workflow ([limits](docs/known-limitations.md#the-approval-rule-is-a-limited-control)) |
 | A slow worker reports after losing its task | The result is refused, because the worker and attempt number no longer match |
 | The process dies between saving state and publishing an event | Both are written in one transaction (outbox), and consumers ignore repeated events (inbox) |
-| An email could be sent twice after a crash | A delivery record and the provider's idempotency key stop the second send |
+| An email could be sent twice after a crash | A delivery record and the provider's idempotency key stop the second send. Tested against a stand-in for Resend, not the real service |
 | AI suggests something unsafe | It passes the same validation as a hand-written workflow, and becomes a draft that a person must publish |
 
 Tasks that are safe to repeat run **at least once**, not exactly once: one interrupted by a crash starts again, but only one result is recorded.
@@ -103,10 +114,10 @@ The demo is shared, so please do not enter anything private.
 | Workflows | Create, list, get; immutable versions (DRAFT → VALIDATED → PUBLISHED → ARCHIVED); one published version per workflow (DB-enforced) |
 | Validation | Strict JSON schema, unique ids, allowlisted task types, per-tool parameter schemas, dependency references, cycle detection (Kahn), max 25 tasks / depth 10, role check per tool |
 | Execution | Deterministic scheduler, `SELECT … FOR UPDATE SKIP LOCKED` task claims with leases, data passing between tasks (`inputFrom`), output size limit |
-| Parallelism | Each node runs up to 4 tasks at once (configurable) and claims a task only when a slot is free; add nodes to scale out |
+| Parallelism | Each node runs up to 4 tasks at once (configurable) and claims a task only when a slot is free. More worker processes can share the queue; throughput was measured with one |
 | Schedules | Five-field cron with a time zone; one run per fire time even with several nodes; after downtime, one catch-up run |
 | Failure handling | Retryable vs permanent errors, bounded exponential backoff with jitter, lease renewal while a tool runs, lease-expiry recovery, stale-result fencing, cooperative cancel, operator retry, overall run timeout |
-| Approvals | Tool-level (`notify.mock`) or task-level approval gates; approve/reject API and UI; nobody can approve a run they started; unanswered approvals expire |
+| Approvals | Tool-level (`notify.mock`) or task-level approval gates; approve/reject API and UI; any member of the workspace can approve, except the person who started the run or who retried it after someone else's rejection ([limits](docs/known-limitations.md#the-approval-rule-is-a-limited-control)); unanswered approvals expire |
 | Audit | Every transition writes an audit row and an outbox row in the same transaction; per-execution timeline API |
 | AI | Provider-neutral `AiGateway`, deterministic fake provider, versioned prompt, call log (model, tokens, latency, outcome), proposal review (accept as draft / reject) |
 | UI | React + TypeScript: workflows, versions, live run view with tasks / approvals / timeline, AI proposals, operations page |
@@ -245,7 +256,10 @@ docker compose --profile observability up -d   # Prometheus :9090, Grafana :3000
 
 Open http://localhost:3000 and pick the "OrchestriX operations" dashboard.
 
-![Grafana](docs/screenshots/grafana-operations.png)
+![Grafana dashboard with task runs, durations, runs per minute, AI calls and HTTP requests](docs/screenshots/grafana-operations.png)
+
+*Five and a half minutes on a local server: a script started 103 runs of the sample workflows, approved the ones that asked for it, and
+requested AI drafts from the fake provider. The lease panel is empty because no worker died, and the outbox backlog grows because Kafka was off.*
 
 ### AI proposal evaluation
 
@@ -284,7 +298,8 @@ and all of those except `/me` and `POST /workspaces` also need `X-Workspace-Id: 
 | GET | `/me` | current user and memberships |
 | GET | `/tools` | the tool allowlist with parameter docs |
 | POST/GET | `/workflows` | create (DRAFT v1) / list; `?page=0&size=50` for one page (size up to 100), total in `X-Total-Count` |
-| GET | `/workflows/{id}` | with all versions |
+| GET | `/workflows/{id}` | with all versions, without their definitions |
+| GET | `/workflows/{id}/versions/{n}` | one version with its definition |
 | POST | `/workflows/{id}/versions` | new immutable DRAFT version |
 | POST | `/workflows/{id}/validate?version=n` | 200 with `valid` + error list |
 | POST | `/workflows/{id}/publish?version=n` | 422 with errors if invalid |
@@ -292,7 +307,7 @@ and all of those except `/me` and `POST /workspaces` also need `X-Workspace-Id: 
 | GET | `/executions/{id}` , `/executions/{id}/timeline` | status, tasks, approvals / audit timeline |
 | POST | `/executions/{id}/cancel` | requester or OPERATOR+ |
 | POST | `/executions/{id}/retry` | OPERATOR+, FAILED/TIMED_OUT only |
-| POST | `/approvals/{id}/approve` , `/approvals/{id}/reject` | optional comment; 403 if you approve a run you started |
+| POST | `/approvals/{id}/approve` , `/approvals/{id}/reject` | optional comment; 403 on approve if you started the run or retried it after someone else's rejection |
 | POST/GET | `/schedules` | create a cron schedule / list |
 | PATCH/DELETE | `/schedules/{id}` | change, pause or delete |
 | POST/GET | `/workflow-proposals` | AI proposal from a goal / list |
@@ -313,12 +328,29 @@ Full request/response examples: [docs/api-examples.md](docs/api-examples.md).
 
 This is a portfolio project, not a production system. The gaps that matter most:
 
-- **Approvals:** a limited separation-of-duties control. Only the person who started a run is stopped from approving it. The author of the workflow, or an operator or
+- **Approvals:** a limited approval control. Only the person who started a run, or who retried it after someone else's rejection, is stopped from approving it. The author of the workflow, or an operator or
   admin who changed the schedule that started it, can approve the run. Someone with two accounts can also approve their own run.
-- **Spring Boot 3.5:** its free support ended on 30 June 2026, so new security fixes in Spring itself need an upgrade to 4.1, which has not been done. Four other libraries were updated separately, and known vulnerabilities remain ([details](docs/known-limitations.md#spring-boot-35-has-no-free-support-any-more)).
+- **Spring Boot 3.5:** its free support ended on 30 June 2026 ([announcement](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/), [support dates](https://api.spring.io/projects/spring-boot/generations)). This project has not been upgraded to a currently supported Spring Boot release. Four other libraries were updated separately, and known vulnerabilities remain ([details](docs/known-limitations.md#spring-boot-35-has-no-free-support-any-more)).
 - **Kafka (optional, off by default):** if the broker cannot be reached, the event publisher keeps a database connection busy for up to 60 s per try.
 - **Real services:** `email.send` is the only real integration, and it has not been tested against the real Resend service.
-- **AI:** no proposal quality has been measured with a real model.
+- **AI:** the Claude adapter was tested against a local mock, never the real API, and no proposal quality has been measured with a real model.
 - **Accounts:** email addresses are not verified, there is no password reset, and a login token cannot be revoked before it expires.
 
+- **Several machines:** never tested. Several worker processes were tested on one machine only.
+
 The full list is in [docs/known-limitations.md](docs/known-limitations.md).
+
+## About this project
+
+Built with AI assistance (Claude Code). The design decisions and their trade-offs are in [DECISIONS.md](DECISIONS.md),
+and what changed in each version is on the [releases page](https://github.com/Logapriya05/OrchestriX/releases).
+
+## License
+
+The [MIT License](LICENSE) applies to the project's original source code and documentation. It does not grant permission to use the
+OrchestriX name, logo or other branding assets. Third-party components and assets remain subject to their respective licenses.
+
+Notices for the code inside the web page are in [third-party-notices.txt](frontend/public/assets/third-party-notices.txt), which the application
+also serves at `/assets/third-party-notices.txt`.
+The Maven wrapper (`backend/mvnw`, `backend/mvnw.cmd`, `backend/.mvn/`) belongs to the Apache Software Foundation and is under the
+Apache License 2.0. Libraries are downloaded when you build and keep their own licenses.

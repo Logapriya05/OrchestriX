@@ -54,8 +54,8 @@ existed.
 - Demo accounts in a database seeded by an earlier version stay active until someone disables them (README, "Demo accounts").
 - Token revocation before expiry.
 - Email addresses are not verified, and sign-up reveals whether an address has an account.
-- **Approvals are a limited separation-of-duties control** (accepted for this MVP, ADR-024). It refuses the account that
-  started the run, and an operator whose retry overruled someone else's rejection. It does not look at who wrote or changed the content.
+- **Approvals are a limited approval control** (accepted for this MVP, ADR-024). It refuses the account that
+  started the run, and the account that retried it after someone else's rejection. It does not look at who wrote or changed the content.
   - The workflow's author can approve a run that someone else started.
   - An OPERATOR or ADMIN can publish a new version, edit another person's schedule and approve the resulting run, because that
     run counts as started by the schedule's creator.

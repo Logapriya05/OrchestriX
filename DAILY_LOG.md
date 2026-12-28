@@ -491,3 +491,15 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 - Local server: validate and publish at the same moment, 150 times → 0 publishes lost (126 before). 80 creations in groups of four with one name → 20 times 201, 60 times 409.
 - 256 MB heap, 240 stored versions of 250 KB, 20 detail requests at once → all 200 with 35 KB each, no memory error.
 - Workflow page checked in Chromium: switching, editing, saving, validating and publishing versions, and the message for a definition that is too large. There is no automated browser test.
+
+## 2026-12-28 (GitHub presentation)
+
+**Done**
+- Documentation and images only, no application code. The README and the architecture page now say what was run as one process, as several processes on one machine, and what was never tested (several machines, load balancer, PostgreSQL failover).
+- Corrected the README: progress of a run is kept, not every run; who can approve; the API rows changed by #29; the outbox publisher in the diagram; the date of the measurements; what was tested only against stand-ins.
+- Added the MIT License after a check of the libraries, the bundled files and the frontend packages. The license notices of the code inside the web page (React and others) are served at `/assets/third-party-notices.txt`.
+- Removed private preparation notes from `docs/`. New screenshots of the workflow, AI proposals, schedules and Grafana pages from the current version.
+
+**Commands run and results**
+- Local server with the sample workflows, Prometheus and Grafana, 5.5 minutes: 103 runs started, 83 approvals, no `ERROR` in the log.
+- Links between the Markdown files checked with a script → none broken.

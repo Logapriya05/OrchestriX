@@ -12,12 +12,13 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 
 ## The approval rule is a limited control
 
-An approval is a **limited separation-of-duties control**. It refuses the person who started the run, and an
-operator whose retry overruled someone else's rejection (ADR-033). It checks nothing else (`ExecutionEngine.decideApproval`, ADR-024).
+An approval is a **limited approval control**. It refuses the person who started the run, and the person who retried it
+after someone else's rejection (ADR-033). It checks nothing else (`ExecutionEngine.decideApproval`, ADR-024).
 
 | Scenario | Current behaviour |
 |---|---|
 | The person who started a run approves it | Blocked, whatever their role |
+| The person who retried a run after someone else's rejection approves it | Blocked, whatever their role |
 | The workflow's author approves a run that someone else started | Allowed |
 | An admin edits another person's schedule and approves the resulting run | Allowed. An operator can do the same |
 
@@ -76,6 +77,7 @@ Of the 24 remaining reports, 7 are rated critical.
 - The scan is a snapshot. Nothing repeats it automatically, and it did not cover the Docker base image.
 
 ## Simplifications in the MVP
+- **Several nodes were tested on one machine only** (one API process and three workers, in the crash demo). Several machines, a load balancer and PostgreSQL failover were not tested.
 - **No fairness between workspaces.** Tasks are claimed oldest first, so one busy workspace can fill all worker slots.
 - **Loading a run costs one extra query per task**, because each task loads its dependencies separately: 25 queries for a run with 25 tasks, the maximum. The run page asks again every 1.5 s while the run is open.
 - **Lease renewal has no long-running tool to serve yet.** Tool timeouts (≤ 12 s) are well below the 30 s lease; renewal is tested with a test-only slow tool.
