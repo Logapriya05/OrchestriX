@@ -462,3 +462,17 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 - Review before merging: the crossing check now follows the drawn Bézier curves (before, it compared only the end points). Its first version missed a symmetric crossing, which its own test caught. Node 22.17.1 cannot run the TypeScript tests and 22.18.0 can, so `package.json` and CI now ask for 22.18 or newer.
 - Page width at 390 px, main and this change: the same on every page checked, except a run waiting for approval, which went from 661 px to 500 px. The run, workflow and Operations pages are still wider than the phone because of their tables, as before.
 - After merging main (`a0ef23f`): `frontend/test/polling.test.ts` covers the refresh fix. With the old rule (stop as soon as the run is over) it fails. It tests when the page keeps asking and when it stops, not the rendered page, which would need a browser or a DOM library.
+
+## 2026-12-28 (Library updates after the closing audit)
+
+**Done**
+- `pom.xml` sets newer versions than Spring Boot 3.5.16 for four libraries: Tomcat 10.1.55 to 10.1.62, Jackson 2.21.4 to 2.21.7, PostgreSQL driver 42.7.11 to 42.7.12, OpenTelemetry 1.49.0 to 1.67.0. No Java code changed.
+- Documented the vulnerabilities that remain and the extra query per task when a run is loaded (N-6). Corrected the README (which calls need a workspace, what `SKIP LOCKED` does), the Kafka poll advice in `application.yml` and the test table in `docs/handoff.md`.
+
+**Commands run and results**
+- All backend tests, in two parts at the same time → 87 unit + 179 integration tests, 0 failures, 0 skipped. `node scripts/smoke-test.mjs` → 31 of 31.
+- Trivy scan of the built jar → 47 reports before, 24 after.
+- Request with 7,000 spaces in the `tracestate` header (CVE-2026-118259), local server, median of 40 → 277 ms before, 1.4 ms after.
+
+**Not verified**
+- The header was not tried on the live demo. No automated test covers it, and nothing repeats the scan.

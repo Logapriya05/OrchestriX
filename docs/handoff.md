@@ -23,11 +23,11 @@ cd frontend && npm install && npm run dev   # :5173
 docker compose stop db
 ```
 
-## 3. Build and test commands (GitHub checks on commit `5723110`, 2026-12-28)
+## 3. Build and test commands (GitHub checks on commit `dd6bb93`, 2026-12-28)
 | Command | Result |
 |---|---|
-| `./mvnw -B verify` (needs Docker) | 87 unit + 175 integration tests, 0 failures, 0 skipped (`./mvnw -B test` runs only the unit tests) |
-| `npm run lint` / `npm run build` | passed. There are no browser tests |
+| `./mvnw -B verify` (needs Docker) | 87 unit + 179 integration tests, 0 failures, 0 skipped (`./mvnw -B test` runs only the unit tests) |
+| `npm run lint` / `npm test` / `npm run build` | passed, 13 tests. There are no browser tests |
 | `node scripts/smoke-test.mjs` against the demo image, limited to 512 MB | 31 of 31 checks passed |
 | `node scripts/crash-demo.mjs --auto` | passed |
 
@@ -94,6 +94,6 @@ No. The worker renews the lease every third of its duration while it waits for t
 More questions, on approvals, unsafe steps, limits, events, retention and members: [study-notes.md](study-notes.md).
 
 ## 10. Acceptance smoke test
-**Passed, 31 of 31 checks**, in the GitHub checks on commit `5723110` (2026-12-28), against the demo image. The script covers a manual workflow
+**Passed, 31 of 31 checks**, in the GitHub checks on commit `dd6bb93` (2026-12-28), against the demo image. The script covers a manual workflow
 from validation to a finished run, retry, the approval gate, data flow, the timeline, rejection of cyclic and unknown-tool workflows,
 workspace isolation and the AI proposal boundary.

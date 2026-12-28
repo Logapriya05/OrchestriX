@@ -150,7 +150,8 @@ orchestrix:
   kafka:
     # Off by default: the PostgreSQL poller alone runs everything. When on, the outbox publisher
     # sends every event to Kafka and a consumer on worker nodes claims READY tasks as soon as their event arrives;
-    # the poller keeps running as a safety net (raise ORCHESTRIX_WORKER_POLL_MS, e.g. 5000).
+    # the poller keeps running as a safety net. Do not raise ORCHESTRIX_WORKER_POLL_MS because Kafka is on: in the
+    # local measurements a 5,000 ms poll made four-step runs slower (ADR-013).
     enabled: ${ORCHESTRIX_KAFKA_ENABLED:false}
     topic: ${ORCHESTRIX_KAFKA_TOPIC:orchestrix.events}
     partitions: 3
