@@ -424,7 +424,8 @@ After `SIGKILL`, B was shown as not responding 10.3 s later (it can take up to 1
 - Fixed on the same page: it stopped refreshing as soon as a run was cancelled or failed, although a running task still finishes. With one 4-second task and a cancelled run, the old page still said "running" 8 s later; the new one says "succeeded".
 
 **Commands run and results**
-- `npm test` (new, Node's own test runner) → 8 passed. One test lays out 200 random workflows of 25 tasks and checks that no boxes overlap, no arrow crosses a box and every dependency has exactly one arrow.
+- `npm test` (new, Node's own test runner) → 9 passed. One test lays out 200 random workflows of 25 tasks and checks that no boxes overlap, no arrow crosses a box and every dependency has exactly one arrow.
 - `npm run lint`, `npm run build` → pass. `node scripts/smoke-test.mjs` → passed.
 - Checked in Chromium against a real backend and PostgreSQL: running, queued, retry, approval, last step, complete, failed, cancelled with a task still running, and a 25-task workflow. The timed-out state is covered only by a unit test.
 - On a 390 px phone the page is wider than the screen, as before this change; the flow itself scrolls inside its card.
+- After the owner's first review: straight rows, no crossing arrows in the sample shapes, a spinner and stronger color on running tasks, amber for tasks that wait, "Next" in the text always matches the boxes marked "Next", the flow above the approval box, approval settings as a list instead of JSON, the menu on one row at 1280 px, and red only for danger on every page. The seven other pages, sign-in included, were compared before and after. The README screenshots of the other pages still show the old button color.

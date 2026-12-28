@@ -177,7 +177,7 @@ node scripts/smoke-test.mjs                    # end-to-end check against a runn
 There are 238 backend tests: 68 unit tests and 170 integration tests on 28 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
-everything on each pull request and on every push to `main`. The frontend has 8 unit tests for the flow picture on the
+everything on each pull request and on every push to `main`. The frontend has 9 unit tests for the flow picture on the
 run page (which task is next, and where boxes and arrows go), and no automated browser tests.
 
 ## Optional features

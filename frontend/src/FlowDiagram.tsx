@@ -16,7 +16,7 @@ export function FlowDiagram({ execution }: { execution: Execution }) {
     <div className="card stack">
       <div className="row between"><h3>Flow</h3><span className="muted">{done} of {tasks.length} tasks done</span></div>
       <dl className="flow-summary" role="status">
-        <dt>Now</dt><dd>{now}</dd>
+        <dt>Now</dt><dd><strong>{now}</strong></dd>
         <dt>Next</dt><dd>{next}</dd>
       </dl>
       <div className="scroll" tabIndex={0} role="region" aria-label="Flow of tasks">
@@ -30,7 +30,7 @@ export function FlowDiagram({ execution }: { execution: Execution }) {
               return (
                 <li key={box.taskKey} className={`flow-box ${phase.get(box.taskKey)!.toLowerCase()}`}
                     style={{ left: box.x, top: box.y, width: BOX.width, height: BOX.height }}>
-                  <span className="flow-label">{label(task, phase.get(box.taskKey)!)}</span>
+                  <span className="flow-label">{task.status === 'RUNNING' && <i className="spinner" />}{label(task, phase.get(box.taskKey)!)}</span>
                   <strong title={task.taskKey}>{task.taskKey}</strong>
                   <span className="flow-note">{note(task)}</span>
                 </li>
@@ -43,12 +43,12 @@ export function FlowDiagram({ execution }: { execution: Execution }) {
   )
 }
 
-/** Coloured by the task it leaves: green once that task succeeded, moving while it is in progress. */
+/** Coloured by the task it leaves: green once that task succeeded, moving while it runs, amber while it waits. */
 function Arrow({ line, phase }: { line: Line; phase: Phase }) {
   const { x1, y1, x2, y2, to } = line
   const end = to ? x2 - 7 : x2
   const bend = (end - x1) / 2
-  const state = phase === 'DONE' ? 'done' : phase === 'NOW' ? 'now' : 'idle'
+  const state = phase === 'DONE' || phase === 'RUNNING' || phase === 'WAITING' ? phase.toLowerCase() : 'idle'
   return (
     <g className={`flow-arrow ${state}`}>
       <path d={`M${x1} ${y1} C${x1 + bend} ${y1} ${end - bend} ${y2} ${end} ${y2}`} />
@@ -60,8 +60,8 @@ function Arrow({ line, phase }: { line: Line; phase: Phase }) {
 function label(task: Task, phase: Phase): string {
   switch (task.status) {
     case 'SUCCEEDED': return '✓ Done'
-    case 'RUNNING': return '● Running now'
-    case 'WAITING_FOR_APPROVAL': return '● Needs approval'
+    case 'RUNNING': return 'Running now'
+    case 'WAITING_FOR_APPROVAL': return '! Needs approval'
     case 'RETRY_WAIT': return '↻ Will retry'
     case 'READY': return '→ Next, in queue'
     case 'FAILED': return '✕ Failed'

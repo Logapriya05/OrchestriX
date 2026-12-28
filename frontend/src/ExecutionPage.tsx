@@ -84,29 +84,30 @@ export function ExecutionPage({ id, role, user, onSwitchUser }: { id: number; ro
       </div>
       {message && <p className="notice">{message}</p>}
 
+      <FlowDiagram execution={e} />
+
       {pending.length > 0 && (
         <div className="card approval stack">
-          <h3>Approval needed</h3>
           {pending.map((a) => (
-            <div key={a.id} className="row between">
-              <span>Task <strong>{a.taskKey}</strong> is waiting for a human decision before it can run.
-                {a.expiresAt && <span className="muted"> Expires {formatTime(a.expiresAt)}.</span>}
-                <Json value={approvalInput(e, a.taskKey)} />
-                {a.requestedBy === user.id && (
-                  <span className="row wrap">You started this run, so another member has to approve it.
-                    {demoPartner && <button className="link" disabled={busy} onClick={() => switchTo(demoPartner)}>Continue as {demoPartner}</button>}</span>
-                )}</span>
-              <div className="row">
-                <input placeholder="Comment (optional)" value={comment} onChange={(ev) => setComment(ev.target.value)} maxLength={500} />
-                <button className="confirm" disabled={busy || a.requestedBy === user.id} onClick={() => act(() => api.approve(a.id, comment), 'Approved.')}>Approve</button>
+            <div key={a.id} className="stack">
+              <div className="row between wrap">
+                <h3>Approve {a.taskKey}?</h3>
+                {a.expiresAt && <span className="muted">Expires {formatTime(a.expiresAt)}</span>}
+              </div>
+              <Fields value={approvalInput(e, a.taskKey)} />
+              <div className="row wrap">
+                <input className="grow" placeholder="Comment (optional)" value={comment} onChange={(ev) => setComment(ev.target.value)} maxLength={500} />
+                <button disabled={busy || a.requestedBy === user.id} onClick={() => act(() => api.approve(a.id, comment), 'Approved.')}>Approve</button>
                 <button className="danger" disabled={busy} onClick={() => act(() => api.reject(a.id, comment), 'Rejected.')}>Reject</button>
               </div>
+              {a.requestedBy === user.id && (
+                <span className="row wrap">You started this run, so another member has to approve it.
+                  {demoPartner && <button className="link" disabled={busy} onClick={() => switchTo(demoPartner)}>Continue as {demoPartner}</button>}</span>
+              )}
             </div>
           ))}
         </div>
       )}
-
-      <FlowDiagram execution={e} />
 
       <div className="card">
         <h3>Tasks</h3>
@@ -155,6 +156,17 @@ function AttemptList({ attempts }: { attempts: Attempt[] }) {
         ))}
       </ol>
     </details>
+  )
+}
+
+/** Every setting by name, so the approver reads values instead of JSON. */
+function Fields({ value }: { value: Record<string, unknown> }) {
+  return (
+    <dl className="fields">
+      {Object.entries(value).map(([name, v]) => (
+        <div key={name}><dt>{name}</dt><dd>{typeof v === 'string' ? v : JSON.stringify(v)}</dd></div>
+      ))}
+    </dl>
   )
 }
 

@@ -14,27 +14,27 @@ function weather(fetch: string, shout: string, flaky: string, notify: string) {
 const phaseList = (tasks: FlowTask[]) => [...phases(tasks).values()]
 
 test('only a task whose unfinished dependencies are all in progress is next', () => {
-  assert.deepEqual(phaseList(weather('RUNNING', 'BLOCKED', 'RUNNING', 'BLOCKED')), ['NOW', 'NEXT', 'NOW', 'LATER'])
-  assert.deepEqual(phaseList(weather('SUCCEEDED', 'SUCCEEDED', 'RETRY_WAIT', 'BLOCKED')), ['DONE', 'DONE', 'NOW', 'NEXT'])
+  assert.deepEqual(phaseList(weather('RUNNING', 'BLOCKED', 'RUNNING', 'BLOCKED')), ['RUNNING', 'NEXT', 'RUNNING', 'LATER'])
+  assert.deepEqual(phaseList(weather('SUCCEEDED', 'SUCCEEDED', 'RETRY_WAIT', 'BLOCKED')), ['DONE', 'DONE', 'WAITING', 'NEXT'])
 })
 
 test('a queued task is next, and what depends on it is later', () => {
   assert.deepEqual(phaseList(weather('READY', 'BLOCKED', 'READY', 'BLOCKED')), ['NEXT', 'LATER', 'NEXT', 'LATER'])
 })
 
-test('failed, timed out and cancelled tasks are neither now nor next', () => {
+test('failed, timed out and cancelled tasks are neither in progress nor next', () => {
   assert.deepEqual(phaseList(weather('SUCCEEDED', 'TIMED_OUT', 'FAILED', 'CANCELLED')), ['DONE', 'FAILED', 'FAILED', 'CANCELLED'])
 })
 
 test('the summary names what runs now and what follows', () => {
   assert.deepEqual(describe({ status: 'RUNNING', tasks: weather('SUCCEEDED', 'RUNNING', 'RETRY_WAIT', 'BLOCKED') }),
-    { now: 'Running shout. Waiting to retry flaky.', next: 'notify, once the current work succeeds.' })
+    { now: 'Running shout. Waiting to retry flaky.', next: 'notify (after shout and flaky)' })
   assert.deepEqual(describe({ status: 'RUNNING', tasks: weather('READY', 'BLOCKED', 'READY', 'BLOCKED') }),
-    { now: 'Waiting for a worker.', next: 'fetch, flaky, as soon as a worker is free.' })
+    { now: 'Waiting for a worker.', next: 'fetch (waiting for a worker), flaky (waiting for a worker)' })
   assert.deepEqual(describe({ status: 'WAITING_FOR_APPROVAL', tasks: weather('SUCCEEDED', 'SUCCEEDED', 'SUCCEEDED', 'WAITING_FOR_APPROVAL') }),
-    { now: 'Waiting for approval of notify.', next: 'notify, once approved.' })
+    { now: 'Waiting for approval to run notify.', next: 'Nothing after this.' })
   assert.deepEqual(describe({ status: 'RUNNING', tasks: weather('SUCCEEDED', 'WAITING_FOR_APPROVAL', 'RUNNING', 'BLOCKED') }),
-    { now: 'Running flaky. Waiting for approval of shout.', next: 'shout, once approved. Then notify, once the current work succeeds.' })
+    { now: 'Running flaky. Waiting for approval to run shout.', next: 'notify (after shout and flaky)' })
   assert.deepEqual(describe({ status: 'RUNNING', tasks: weather('SUCCEEDED', 'SUCCEEDED', 'SUCCEEDED', 'RUNNING') }),
     { now: 'Running notify.', next: 'Nothing after this.' })
 })
@@ -61,6 +61,16 @@ test('a straight chain is one row, and crossed pairs are untangled', () => {
   // Drawn in the given order, a-d and b-c would cross.
   const pairs = layout([task('a', 'READY'), task('b', 'READY'), task('c', 'BLOCKED', ['b']), task('d', 'BLOCKED', ['a'])])
   assert.ok(pairs.lines.every((l) => l.y1 === l.y2))
+})
+
+test('the main path is a straight line, and arrows that skip a task do not cross', () => {
+  const { boxes, lines } = layout([task('load', 'READY'), task('bank', 'READY'), task('totals', 'BLOCKED', ['load']),
+    task('send', 'BLOCKED', ['totals', 'bank']), task('archive', 'BLOCKED', ['send', 'load'])])
+  const y = new Map(boxes.map((b) => [b.taskKey, b.y]))
+  assert.equal(new Set(['load', 'totals', 'send', 'archive'].map((key) => y.get(key))).size, 1)
+  for (const a of lines) {
+    for (const b of lines) assert.ok(a.x1 !== b.x1 || (a.y1 - b.y1) * (a.y2 - b.y2) >= 0, `${a.from} crosses ${b.from}`)
+  }
 })
 
 test('the largest allowed workflows: no overlap, no arrow through a box, every dependency has one arrow', () => {
