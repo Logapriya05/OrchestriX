@@ -170,7 +170,7 @@ async function request<T>(method: string, path: string, body?: unknown, extraHea
 
 export const api = {
   login: (email: string, password: string) => request<LoginResponse>('POST', '/api/v1/auth/login', { email, password }),
-  authOptions: () => request<{ selfService: boolean }>('GET', '/api/v1/auth/options'),
+  authOptions: () => request<{ selfService: boolean; demoAccountsEnabled: boolean }>('GET', '/api/v1/auth/options'),
   register: (email: string, password: string, displayName: string) =>
     request<void>('POST', '/api/v1/auth/register', { email, password, displayName }),
   createWorkspace: (name: string) => request<{ id: number }>('POST', '/api/v1/workspaces', { name }),

@@ -53,6 +53,8 @@ class DefaultStartupIT {
         for (String email : new String[] {"admin@demo.local", "member@demo.local", "outsider@demo.local"}) {
             mvc.perform(login(email, "orchestrix-demo")).andExpect(status().isUnauthorized());
         }
+        mvc.perform(get("/api/v1/auth/options")).andExpect(jsonPath("$.selfService").value(true))
+                .andExpect(jsonPath("$.demoAccountsEnabled").value(false));
     }
 
     @Test

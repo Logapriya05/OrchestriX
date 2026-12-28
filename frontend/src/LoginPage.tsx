@@ -15,9 +15,8 @@ export function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
   useEffect(() => {
     api.authOptions().then((o) => {
       setCanRegister(o.selfService)
-      // The demo profile turns sign-up off. Any other server has no demo accounts by default, so do not advertise them.
-      setDemo(!o.selfService)
-      if (!o.selfService) setEmail((typed) => typed || 'admin@demo.local')
+      setDemo(o.demoAccountsEnabled)
+      if (o.demoAccountsEnabled) setEmail((typed) => typed || 'admin@demo.local')
     }).catch(() => setCanRegister(false))
   }, [])
 

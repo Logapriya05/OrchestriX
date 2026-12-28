@@ -267,7 +267,7 @@
 ## 2026-12-28 (M-1: demo accounts are opt-in)
 
 **Done**
-- A default start no longer creates the demo accounts; the `demo` profile and `ORCHESTRIX_FLYWAY_LOCATIONS` still do (ADR-035). Existing databases keep theirs. The sign-in page shows them only when sign-up is off.
+- A default start no longer creates the demo accounts; the `demo` profile and `ORCHESTRIX_FLYWAY_LOCATIONS` still do (ADR-035). Existing databases keep theirs. The sign-in page shows them only in the `demo` profile (`demoAccountsEnabled` in `/auth/options`).
 
 **Commands run and results**
 - `mvn -B verify` with Docker → 65 unit + 127 integration tests, 0 failures, 0 skipped; one more integration test was added afterwards and passed. `npm run lint`, `npm run build` → clean.

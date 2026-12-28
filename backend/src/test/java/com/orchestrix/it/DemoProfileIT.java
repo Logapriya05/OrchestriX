@@ -75,7 +75,8 @@ class DemoProfileIT {
 
     @Test
     void visitorsCannotRegisterOrChangeMembers() throws Exception {
-        mvc.perform(get("/api/v1/auth/options")).andExpect(status().isOk()).andExpect(jsonPath("$.selfService").value(false));
+        mvc.perform(get("/api/v1/auth/options")).andExpect(status().isOk()).andExpect(jsonPath("$.selfService").value(false))
+                .andExpect(jsonPath("$.demoAccountsEnabled").value(true));
         mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content("""
                 {"email":"visitor@example.com","password":"a long enough password","displayName":"Visitor"}"""))
                 .andExpect(status().isForbidden());

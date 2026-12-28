@@ -196,6 +196,6 @@ Each entry: context, decision, alternatives, consequences.
 
 ## ADR-035 Demo accounts are opt-in
 - **Context:** The default Flyway locations included `db/seed`, so every start on an empty database created an ADMIN account whose password is in the README.
-- **Decision:** The default is `db/migration` only. The `demo` profile still loads the seed, and `ORCHESTRIX_FLYWAY_LOCATIONS` adds it locally. The sign-in page shows the demo accounts only when sign-up is off, as in the demo.
+- **Decision:** The default is `db/migration` only. The `demo` profile still loads the seed, and `ORCHESTRIX_FLYWAY_LOCATIONS` adds it locally. The sign-in page shows the demo accounts only when `/auth/options` says `demoAccountsEnabled`, which is true only in the `demo` profile.
 - **Alternatives:** A migration that deletes the accounts (would change existing databases, including the live demo, without asking); a new `dev` profile (a second way to do what the setting already does); editing V100 (Flyway would refuse every database that has run it).
 - **Consequences:** A database seeded earlier keeps the accounts until its owner disables them. The seed uses fixed ids, so it works only on a database without users.
