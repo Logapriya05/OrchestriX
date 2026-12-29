@@ -1,4 +1,6 @@
 # Scrapes the backend running on the host (mvnw spring-boot:run on port 8080).
+# If the backend runs in the Compose app container, change the target to app:8080. On Linux, containers cannot reach
+# a port published on 127.0.0.1 through host.docker.internal.
 global:
   scrape_interval: 10s
 scrape_configs:

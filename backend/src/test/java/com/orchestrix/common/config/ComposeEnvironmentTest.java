@@ -17,8 +17,8 @@ import org.yaml.snakeyaml.Yaml;
 
 /**
  * A setting that docker-compose.yml does not pass to the app container is ignored there without any message.
- * This compares the variables application.yml reads with the ones Compose passes. It also keeps the database and
- * the broker off the network, and the database without a default password.
+ * This compares the variables application.yml reads with the ones Compose passes. It also keeps every
+ * published port on this computer, and the database and Grafana without a default password.
  */
 class ComposeEnvironmentTest {
 
@@ -76,11 +76,23 @@ class ComposeEnvironmentTest {
 
     /** Without an address in front, Docker publishes a port on every network interface of the computer. */
     @Test
-    void databaseAndKafkaPortsArePublishedOnLoopbackOnly() {
-        for (String service : List.of("db", "kafka")) {
-            assertThat((List<?>) services.get(service).get("ports")).as(service).isNotEmpty()
-                    .allSatisfy(port -> assertThat(port).asString().startsWith("127.0.0.1:"));
-        }
+    void everyPortIsPublishedOnLoopbackOnly() {
+        List<String> ports = services.values().stream()
+                .flatMap(service -> ((List<?>) service.getOrDefault("ports", List.of())).stream())
+                .map(String::valueOf).toList();
+
+        assertThat(ports).hasSize(7).allSatisfy(port -> assertThat(port).startsWith("127.0.0.1:"));
+    }
+
+    /** Without an admin account and without any way to sign in, there is no password to protect. */
+    @Test
+    void grafanaHasNoAdminAccountAndNoSignIn() {
+        assertThat(environmentOf("grafana"))
+                .containsEntry("GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION", "true")
+                .containsEntry("GF_AUTH_DISABLE_LOGIN_FORM", "true")
+                .containsEntry("GF_AUTH_BASIC_ENABLED", "false")
+                .containsEntry("GF_AUTH_ANONYMOUS_ORG_ROLE", "Viewer")
+                .doesNotContainKey("GF_SECURITY_ADMIN_PASSWORD");
     }
 
     /** ":?" makes Compose stop when the password is missing or empty. A default would be public. */

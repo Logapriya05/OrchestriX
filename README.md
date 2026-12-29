@@ -151,7 +151,7 @@ npm install
 npm run dev                          # -> http://localhost:5173
 ```
 
-PostgreSQL is published on `127.0.0.1` only, so other computers cannot connect to it ([limits](docs/known-limitations.md#the-compose-database-and-broker-are-for-this-computer-only)).
+Docker Compose publishes every port on `127.0.0.1` only, so other computers cannot connect to them ([limits](docs/known-limitations.md#the-compose-services-are-for-this-computer-only)).
 
 **Did you use this project before 29 December 2026?** Your database volume still has the old password `orchestrix`, and a new value in `.env` does not
 change it: the backend stops with `password authentication failed`. Follow [the two ways to fix it](docs/runbook.md#a-database-volume-with-the-old-password).
@@ -200,7 +200,7 @@ cd .. && node scripts/compose-env-test.mjs     # settings that reach the Compose
 node scripts/smoke-test.mjs                    # end-to-end check against a running backend with the demo accounts
 ```
 
-There are 314 backend tests: 93 unit tests and 221 integration tests on 29 December 2026. Integration tests start
+There are 315 backend tests: 94 unit tests and 221 integration tests on 29 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
 everything on each pull request and on every push to `main`. The frontend has 13 separate unit tests for the run
@@ -272,7 +272,8 @@ one trace in Jaeger.
 docker compose --profile observability up -d   # Prometheus :9090, Grafana :3000, Jaeger :16686 (~770 MB)
 ```
 
-Open http://localhost:3000 and pick the "OrchestriX operations" dashboard.
+Open http://localhost:3000 and pick the "OrchestriX operations" dashboard. Grafana is read-only and has no accounts; to change the dashboard, edit its file in `observability/grafana/dashboards`.
+Prometheus reads the metrics of a backend started with Maven. For the Compose app container, change the target in `observability/prometheus.yml` to `app:8080`.
 
 ![Grafana dashboard with task runs, durations, runs per minute, AI calls and HTTP requests](docs/screenshots/grafana-operations.png)
 

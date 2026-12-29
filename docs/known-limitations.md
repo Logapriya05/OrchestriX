@@ -137,7 +137,7 @@ because one is reported for two libraries. The library versions really are affec
 - Before Kafka is switched on with a broker that is publicly reachable or not trusted, both advisories must be assessed again. In any
   deployment, use a trusted broker and restrict network access to it.
 - The optional broker in `docker-compose.yml` is Kafka 3.9.2 as well. It has no authentication, so it is published on `127.0.0.1` only
-  ([limits](#the-compose-database-and-broker-are-for-this-computer-only)). Use it only for local development.
+  ([limits](#the-compose-services-are-for-this-computer-only)). Use it only for local development.
 
 ### The other reports
 
@@ -165,19 +165,20 @@ This is not a clean security scan and not a complete security audit.
 
 Review the decisions again if an affected feature comes into use, if Kafka is switched on in an untrusted environment, or if a new assessment finds a way to exploit one.
 
-## The Compose database and broker are for this computer only
+## The Compose services are for this computer only
 
-Until 29 December 2026, `docker-compose.yml` published PostgreSQL and Kafka on all network interfaces, and the PostgreSQL superuser had the public
-default password `orchestrix`. Release `v0.1.0` still does. Now both ports are published on `127.0.0.1`, and there is no default password (ADR-047). What remains:
+Until 29 December 2026, `docker-compose.yml` published every port on all network interfaces. The PostgreSQL superuser and the Grafana admin had public default
+passwords. Release `v0.1.0` still does this. Now every port is published on `127.0.0.1`, the database password has no default, and Grafana has no accounts (ADR-047). What remains:
 
-- **Every program on this computer can connect to Kafka.** It has no authentication and no encryption. PostgreSQL asks for the password.
-- **An older database volume keeps the old password** until you change it ([how](runbook.md#a-database-volume-with-the-old-password)). A container
-  created before the change also keeps the open port until `docker compose up -d` creates it again.
+- **Every program on this computer can connect to Kafka, Prometheus, Grafana (read-only) and Jaeger.** They ask for no sign-in and use no encryption. PostgreSQL asks for the password.
+- **A backend started with Maven listens on all network interfaces**, because that is Spring Boot's default and Compose has no part in it. Its API asks for a
+  sign-in, but `/actuator/prometheus` does not. On an untrusted network, set `SERVER_ADDRESS=127.0.0.1`. On Linux, Prometheus in Docker then cannot read its metrics.
+- **An older database volume keeps the old password** until you change it ([how](runbook.md#a-database-volume-with-the-old-password)). Containers
+  created before the change also keep their open ports until `docker compose up -d` creates them again.
 - **Docker Engine older than 28.0.0** let computers on the same local network reach ports published on `127.0.0.1`
   ([Docker's warning](https://docs.docker.com/engine/network/port-publishing/)). Use 28.0.0 or newer.
 - **The application and the Flyway migrations use the superuser account.** There is no separate account with fewer rights.
-- **The other Compose ports are still published on all network interfaces:** the app (8080), Prometheus (9090), Grafana (3000) and Jaeger (4318, 16686).
-  Prometheus and Jaeger have no sign-in, and Grafana's admin password has a public default. Start those profiles only on a trusted network.
+- **Prometheus does not find the Compose app container by itself on Linux.** Change the target in `observability/prometheus.yml` to `app:8080`.
 
 The hosted demo does not use Compose.
 
@@ -256,4 +257,4 @@ The hosted demo does not use Compose.
 - **An AI call is not counted if the database is down when it returns** or the server stops during the call. The cost is saved right after the call, but not before it.
 - **The daily AI budget uses the same estimate** and is checked before each call, but nothing is reserved for calls that are still running. **Calls made at the same moment can go far over it.** In a test with a fake provider and a budget of USD 0.15, five proposals were sent in parallel: three were accepted, and the application recorded an estimated cost of about USD 0.60, four times the budget. Later calls were refused. That amount is the application's own estimate, not a bill: no real provider was called and no money was spent. What a real provider would charge was not tested. Treat the budget as a check before each call, not as a hard limit, and set a spending limit at the provider as well. A call that timed out is counted at its highest possible price, because nobody knows whether it was billed.
 - **The public demo is shared.** Its accounts are public, visitors see each other's data and nothing resets it automatically. The free host sleeps when idle, so the first visit is slow.
-- **Docker Compose**: the `db` and `kafka` services were run on Linux with a backend on the host, and the `db` service with the app in a container ([ports and limits](#the-compose-database-and-broker-are-for-this-computer-only)). The `app` container cannot use the `kafka` service, because the broker tells its clients to connect to `localhost:9092`. That is why Compose does not pass the Kafka settings to that container (ADR-040). The settings check (`scripts/compose-env-test.mjs`) is evidence for the tested cases, not proof of production readiness; Docker Desktop on Windows was not tested.
+- **Docker Compose**: the `db` and `kafka` services were run on Linux with a backend on the host, and the `db` service with the app in a container ([ports and limits](#the-compose-services-are-for-this-computer-only)). The `app` container cannot use the `kafka` service, because the broker tells its clients to connect to `localhost:9092`. That is why Compose does not pass the Kafka settings to that container (ADR-040). The settings check (`scripts/compose-env-test.mjs`) is evidence for the tested cases, not proof of production readiness; Docker Desktop on Windows was not tested.

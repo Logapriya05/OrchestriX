@@ -45,13 +45,14 @@ function compose(project, shell, ...args) {
     { cwd: dir, env: { ...cleanEnv, ...shell } })
 }
 
-/** The published ports of the database and the broker that are not limited to this computer. */
+/** Every published port, in all profiles, that is not limited to this computer. */
 async function openPorts() {
   const { stdout } = await compose('orchestrix-env-ports', { ORCHESTRIX_DB_PASSWORD: DB_PASSWORD },
-    '--profile', 'kafka', 'config', '--format', 'json')
-  const { services } = JSON.parse(stdout)
-  return ['db', 'kafka'].flatMap((name) => services[name].ports.length === 0 ? [`${name} has no port`]
-    : services[name].ports.filter((port) => port.host_ip !== '127.0.0.1').map((port) => `${name} ${port.host_ip ?? '*'}:${port.published}`))
+    '--profile', 'app', '--profile', 'kafka', '--profile', 'observability', 'config', '--format', 'json')
+  const ports = Object.entries(JSON.parse(stdout).services)
+    .flatMap(([name, service]) => (service.ports ?? []).map((port) => ({ name, ...port })))
+  if (ports.length === 0) return ['no ports found']
+  return ports.filter((port) => port.host_ip !== '127.0.0.1').map((port) => `${port.name} ${port.host_ip ?? '*'}:${port.published}`)
 }
 
 /** Compose must stop and name the setting, not start a database without a password or with a known one. */
@@ -87,11 +88,12 @@ try {
   writeFileSync(join(dir, 'image.yml'),
     `services:\n  app:\n    image: ${image}\n    build: !reset null\n    container_name: !reset null\n`)
 
-  check('database and Kafka ports are published on 127.0.0.1 only', await openPorts())
+  check('every port is published on 127.0.0.1 only', await openPorts())
   check('no database password: refused', await refusesWithout(undefined))
   check('empty database password: refused', await refusesWithout(''))
 
-  // 1. Set nowhere (except the required database password): the variable must not exist at all. An empty one would replace the default in application.yml.
+  // 1. Set nowhere (except the required database password): the variable must not exist at all.
+  // An empty one would replace the default in application.yml.
   const none = await resolve('none', { ORCHESTRIX_DB_PASSWORD: DB_PASSWORD })
   const passed = Object.keys(none.config).filter((name) => !SET_BY_COMPOSE.includes(name))
   const settings = passed.filter((name) => !SECRETS.includes(name))
