@@ -7,7 +7,7 @@
 │ React + TS                      │  served by the app, or by Vite in development (/api proxied to :8080)
 └───────────────┬─────────────────┘
                 │ JSON + Bearer JWT + X-Workspace-Id
-┌───────────────▼──────────────────────────────────────────────────────────┐
+┌───────────────▼───────────────────────────────────────────────────────────┐
 │ Spring Boot node: one process (see "What runs where")                     │
 │                                                                           │
 │  identity   SecurityConfig (JWT), AuthController, WorkspaceController,    │
@@ -16,20 +16,29 @@
 │             spec/: WorkflowSpecParser (strict JSON), WorkflowValidator    │
 │  execution  ExecutionController, ApprovalController, AdminController      │
 │             ExecutionService (facade, DTOs, lock-conflict retry)          │
-│             engine/: ExecutionEngine (all state transitions)              │
-│                      TaskClaimer (SKIP LOCKED claim + lease)              │
+│             engine/: ExecutionEngine (every transition except the claim)  │
+│                      TaskClaimer (claim to RUNNING in SQL + lease)        │
 │                      TaskWorker (runs tools, no transaction held)         │
 │                      WorkerPool (N slots per node)                        │
-│                      LeaseRecoveryJob, WorkerScheduler, RetryPolicy       │
+│                      RetryPolicy, ConcurrencyRetry                        │
+│                      WorkerScheduler starts the worker node's timed jobs: │
+│                        LeaseRecoveryJob, DeadlineJob, WorkerHeartbeat,    │
+│                        and RetentionJob, ScheduleJob from their packages  │
+│             RetentionJob (deletes old finished runs and events)           │
 │  schedule   ScheduleController -> ScheduleService; ScheduleJob (cron)     │
 │  tool       ToolRegistry (allowlist) + 4 ToolHandlers, email.send if on   │
-│  ai         AiGateway <- FakeAiGateway, PromptTemplates, ProposalService  │
-│  audit      EventRecorder -> audit_events + outbox_events (same tx)       │
-└───────────────┬──────────────────────────────────────────────────────────┘
-                │ JDBC (Hikari, 8 connections)
-┌───────────────▼────────────┐
-│ PostgreSQL 16, Flyway V1-11│
-└────────────────────────────┘
+│  ai         ProposalService, PromptTemplates, AiGateway <- one of:        │
+│               FakeAiGateway (default) or AnthropicAiGateway (if chosen)   │
+│  audit      EventRecorder -> audit_events, and outbox_events for run and  │
+│               task events (same tx as the change)                         │
+│  events     Kafka, off by default: OutboxPublisher, TaskEventConsumer     │
+│               (worker nodes only), ConsumerLag, InboxService              │
+└───────────────┬───────────────────────────────────┬───────────────────────┘
+                │ JDBC (Hikari, 8 connections)      │ only what is switched on
+┌───────────────▼────────────┐      ┌───────────────▼───────────────────────┐
+│ PostgreSQL 16, Flyway V1-11│      │ Kafka (events), Anthropic API (ai),   │
+└────────────────────────────┘      │ Resend (email.send)                   │
+                                    └───────────────────────────────────────┘
 ```
 
 ### What runs where
@@ -46,14 +55,20 @@ Every node runs the same application. `ORCHESTRIX_WORKER_ENABLED=false` makes it
 
 ## States
 
-A task. Every change goes through `TaskStatus.canTransitionTo`, so any other jump throws.
+A task. Changes made in Java go through `TaskStatus.canTransitionTo`, so any other jump throws. The claim does not: `TaskClaimer` sets RUNNING
+directly in SQL. There the conditions of the statement do the same job:
+
+- the task is READY, or RETRY_WAIT with `next_attempt_at <= now()`;
+- its run is RUNNING and before its deadline;
+- the row is not locked by someone else (`FOR UPDATE ... SKIP LOCKED`);
+- the `UPDATE` checks once more that the status is READY or RETRY_WAIT.
 
 ```mermaid
 stateDiagram-v2
     [*] --> BLOCKED
     BLOCKED --> READY: dependencies succeeded
     BLOCKED --> WAITING_FOR_APPROVAL: dependencies succeeded, approval needed
-    WAITING_FOR_APPROVAL --> READY: approved by someone who neither started the run nor retried it after someone else's rejection
+    WAITING_FOR_APPROVAL --> READY: approved by someone who is neither the starter nor the latest retrier after someone else's rejection
     WAITING_FOR_APPROVAL --> FAILED: rejected or expired
     READY --> RUNNING: claimed with a lease
     RUNNING --> SUCCEEDED
@@ -120,11 +135,12 @@ sequenceDiagram
 |---|---|---|
 | `identity` | users, workspaces, memberships, tokens, per-request authorization | business state |
 | `workflow` | definitions, immutable versions, validation, publishing | executions |
-| `execution` | executions, tasks, dependencies, approvals, scheduling, claiming, recovery | tool logic |
+| `execution` | executions, tasks, dependencies, approvals, scheduling, claiming, recovery, time limits, worker heartbeats, retention | tool logic |
 | `schedule` | cron schedules, fire times | task state (it calls `ExecutionEngine.startScheduled`) |
-| `tool` | the allowlist and each tool's parameter schema and behaviour | DB access |
+| `tool` | the allowlist and each tool's parameter schema and behaviour | DB access, with one exception: `email.send` keeps its delivery record in `email_deliveries` through `EmailDeliveryLedger`. No tool reads or writes runs or tasks |
 | `ai` | model calls, prompt versions, call log, proposals | publishing or running workflows |
 | `audit` | audit rows and outbox rows | decisions |
+| `events` | optional Kafka integration: sending outbox rows, reading task events, the inbox, consumer lag | state changes (it hands a task id to `TaskWorker`, which claims it like the poller does) |
 
 ## Key flows
 
@@ -136,7 +152,7 @@ sequenceDiagram
 2. Load the PUBLISHED version, validate again for the caller's role.
 3. Insert `workflow_executions` (PENDING → RUNNING), one `task_executions` row per task (BLOCKED, `requires_approval` = task flag OR tool policy), then the `task_dependencies` rows.
 4. `advance()`: every BLOCKED task whose prerequisites all SUCCEEDED becomes READY (or WAITING_FOR_APPROVAL + an `approval_requests` row). Recompute the execution status.
-5. Each change writes audit + outbox rows. Commit. A unique-constraint race on the idempotency key is caught and the winner is returned.
+5. The start and each task that becomes READY or WAITING_FOR_APPROVAL write audit + outbox rows ([what is recorded](#what-is-recorded)). Commit. A unique-constraint race on the idempotency key is caught and the winner is returned.
 
 ### Worker loop (`WorkerPool` + `TaskWorker`)
 `WorkerPool.fill()` takes a free slot, claims a task for it and runs it on a virtual thread, until no slot is free or nothing is claimable. It runs on every poll (500 ms) and again whenever a task finishes, so dependents start without waiting for the poll. Each slot is its own lease owner (`worker-ab12cd34#2`). For each task:
@@ -158,13 +174,23 @@ Every 5 s, on each worker node: find PENDING approvals with `expires_at` in the 
 Between two runs of the job the limits still hold: the claim query skips runs past their deadline, and a late decision gets a 409. An operator retry gives the run a new deadline and the task a new approval.
 
 ### Approval
-Approve: lock execution → the approver must not be the person who started the run or who retried it over someone else's rejection (403) → approval must be PENDING → task WAITING_FOR_APPROVAL → READY → `advance()` (execution back to RUNNING). Who wrote the workflow or edited the schedule is not checked ([limits](known-limitations.md#the-approval-rule-is-a-limited-control)). Reject: task FAILED (`APPROVAL_REJECTED`) → execution FAILED.
+Approve: lock execution → approval must be PENDING and not expired (409) → the approver must not be the person who started the run, or the latest person who retried it after someone else's rejection (403) → task WAITING_FOR_APPROVAL → READY → `advance()` (execution back to RUNNING). The service checks this, not only the page. The run remembers one retrier (`rejection_overruled_by`), and each operator retry replaces or clears it, so an earlier retrier can approve again. Who wrote the workflow or edited the schedule is not checked ([limits](known-limitations.md#the-approval-rule-is-a-limited-control)). Reject: task FAILED (`APPROVAL_REJECTED`) → execution FAILED.
 
 ### AI proposal
 `POST /workflow-proposals` (no tx while the model runs) → `PromptTemplates.workflowProposal` (versioned; goal passed as data) → `AiGateway.complete` with a timeout → short tx: save `ai_requests` with the cost → strict parse `{name, workflow}` → `WorkflowValidator.validateForRole` → second short tx: save `workflow_proposals` (PENDING_REVIEW / INVALID / FAILED). Accept re-validates with the reviewer's role and creates a DRAFT workflow.
 
 ### Kafka events
 `OutboxPublisher` sends `{schemaVersion: 1, eventId, eventType, aggregateType, executionId, resourceId, data}` in id order, with the trace in a `traceparent` header. An advisory lock lets one node publish at a time. If Kafka is unreachable it stops and tries again; each try can hold its transaction for up to 60 s ([known defect](known-limitations.md#kafka-an-unreachable-broker-holds-a-database-connection)). An event Kafka can never accept gets `failed_at` and is skipped. `TaskEventConsumer` checks the envelope; an unreadable event goes to `<topic>.dlt` at once, any other failure after three more tries. The publisher runs on every node with Kafka on, the consumer only on worker nodes (ADR-039).
+
+### What is recorded
+`EventRecorder` writes in the transaction of the change, so a change and its record are saved together or not at all. Not every single row
+change has its own record:
+
+- **Runs and tasks:** an audit row and an outbox row per recorded change. An operator retry writes one `EXECUTION_RETRIED` with the number of
+  tasks it reset, not one per task. Tasks created as BLOCKED have no record of their own.
+- **Approvals:** a request, a decision and an expiry are recorded with their task. A pending approval that is closed because the run was
+  cancelled, failed or timed out has no record of its own; its task's `TASK_CANCELLED` and the run's event show it.
+- **Audit row only, no outbox row:** workflow and version changes, schedules, members, AI proposals, and discarded late results.
 
 ### Retention (`RetentionJob`)
 Every hour, in small transactions: delete finished runs older than 90 days with everything that belongs to them, and old outbox and inbox rows. See [data-retention.md](data-retention.md).
@@ -173,15 +199,25 @@ Every hour, in small transactions: delete finished runs older than 90 days with 
 
 | Operation | Transaction | Locks |
 |---|---|---|
-| claim | one statement + audit insert | row lock on the claimed task (SKIP LOCKED) |
-| tool run | none | none |
-| complete / approve / cancel / retry / lease recovery / time limits | one per call, re-run on optimistic conflict (max 3) | `workflow_executions` row FOR UPDATE |
+| claim | one statement + audit and outbox insert | claimed task row FOR UPDATE SKIP LOCKED |
+| tool run | none held; `email.send` updates its delivery record in short statements of its own | none held |
+| complete / approve / cancel / retry / lease recovery / time limits | one per call, re-run on a lock conflict (max 3) | `workflow_executions` row FOR NO KEY UPDATE |
 | renew lease | one statement | row lock on the task |
 | fire a schedule | one (a second one if the run cannot start) | `workflow_schedules` row FOR UPDATE SKIP LOCKED |
-| edit / delete a schedule | one | `workflow_schedules` row FOR UPDATE |
-| new version / validate / publish | one | `workflow_definitions` row FOR UPDATE |
+| edit / delete a schedule | one | `workflow_schedules` row FOR NO KEY UPDATE |
+| new version / validate / publish | one | `workflow_definitions` row FOR NO KEY UPDATE |
 | sign-in | none during the password check; one read of the user before it, one short read-only tx for the workspaces after it | none |
 | AI call | none during the call; one short tx for the call and its cost, then one for the proposal | none |
+
+### Two kinds of row lock
+
+- **Written by Hibernate** (`@Lock(PESSIMISTIC_WRITE)`: runs, workflows, schedule edits, member changes, proposals): on PostgreSQL, Hibernate 6.6.53 sends
+  `FOR NO KEY UPDATE`. Two of these still wait for each other, so changes to one run happen one after the other.
+- **Written by hand** (claiming a task, firing a schedule, retention, outbox publishing): these really use `FOR UPDATE`, most with `SKIP LOCKED`.
+
+The weaker lock matters. A claim holds a task row and then inserts an audit row that refers to the run. For that foreign key PostgreSQL takes a
+`FOR KEY SHARE` lock on the run row, which `FOR UPDATE` would block and `FOR NO KEY UPDATE` does not. With `FOR UPDATE` on the run, a cancel
+could hold the run and wait for the task while a claim holds the task and waits for the run: a deadlock. Do not "correct" it to `FOR UPDATE`.
 
 ## Data model (Flyway)
 

@@ -503,3 +503,16 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 **Commands run and results**
 - Local server with the sample workflows, Prometheus and Grafana, 5.5 minutes: 103 runs started, 83 approvals, no `ERROR` in the log.
 - Links between the Markdown files checked with a script → none broken.
+
+## 2026-12-28 (Documentation corrections after the architecture check)
+
+**Done**
+- Documentation only; no code, migration, dependency, configuration, Docker or CI change. The code freeze stays in effect. A read-only check of the source at `87437c7` had found statements that were too strong or wrong.
+- Corrected: only the latest overruling retrier is blocked from approving; the claim sets RUNNING in SQL; the run lock is `FOR NO KEY UPDATE`; not every row change has its own audit and outbox row; a result can be lost while PostgreSQL is down; an unsafe tool can still ask for a retry; the lease counter counts leases found; the architecture diagram and module table; which clock sets and checks each time.
+- The Compose Kafka broker is published on the computer's network interfaces and has no authentication. The README had said that it is reachable only from the local machine.
+- Added the decisions on the seven critical scan findings, and what was not checked.
+
+**Commands run and results**
+- From a scratch copy of `87437c7`, with SQL logging on: the locks on runs, workflows, schedule edits and workspaces were sent as `for no key update`, firing a schedule as `FOR UPDATE SKIP LOCKED`.
+- A throwaway test in that copy, not committed: after a second operator retried, the first retrier could approve; after the only rejecter retried, the stored retrier was cleared; the starter stayed blocked; cancelling a run closed its pending approval without a record of its own.
+- The full test suite was not run by hand for this change.

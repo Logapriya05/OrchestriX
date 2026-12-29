@@ -12,13 +12,15 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 
 ## The approval rule is a limited control
 
-An approval is a **limited approval control**. It refuses the person who started the run, and the person who retried it
-after someone else's rejection (ADR-033). It checks nothing else (`ExecutionEngine.decideApproval`, ADR-024).
+An approval is a **limited approval control**. It refuses the person who started the run, and the latest person who retried it
+after someone else's rejection (ADR-033). It checks nothing else about the approver, except that they are a member of the workspace. The
+backend enforces this (`ExecutionEngine.decideApproval`, ADR-024), not only the page.
 
 | Scenario | Current behaviour |
 |---|---|
 | The person who started a run approves it | Blocked, whatever their role |
-| The person who retried a run after someone else's rejection approves it | Blocked, whatever their role |
+| The latest person who retried a run after someone else's rejection approves it | Blocked, whatever their role |
+| An earlier retrier approves it, after another operator has retried the run again | Allowed. Only the latest retrier is remembered |
 | The workflow's author approves a run that someone else started | Allowed |
 | An admin edits another person's schedule and approves the resulting run | Allowed. An operator can do the same |
 
@@ -27,7 +29,9 @@ after someone else's rejection (ADR-033). It checks nothing else (`ExecutionEngi
 - A scheduled run counts as started by the schedule's creator, whoever edited the schedule or published the version it runs.
 - A schedule edit changes only the time, the time zone and on/off. The content comes from the published workflow version, and any
   member can publish a new version of any workflow in the workspace.
-- An operator who retries a failed run may approve it, unless the retry overruled someone else's rejection (ADR-033).
+- An operator who retries a failed run may approve it, unless the run has a rejection by someone else and theirs is the latest retry (ADR-033).
+- The run stores one retrier. Each operator retry replaces it, or clears it if nobody else ever rejected the run. So two operators together can
+  lift the block on the first one. One person alone cannot, and the starter stays blocked.
 - The check is per account. Someone with two accounts can approve their own run.
 - The audit table records who published a version, who changed a schedule and who approved. The approval box and the run's
   timeline do not show the first two, so the approver gets no warning.
@@ -69,12 +73,51 @@ sets newer versions of Tomcat, Jackson, the PostgreSQL driver and OpenTelemetry,
 | Kafka client and its compression libraries | 12 | Not updated. Kafka is off by default and in the demo |
 | Log4j API | 1 | Not updated |
 
-Of the 24 remaining reports, 7 are rated critical.
+One of the reports fixed this way could be used without signing in: a long `tracestate` header kept the CPU busy (CVE-2026-118259 in OpenTelemetry).
 
-- One fixed report could be used without signing in: a long `tracestate` header kept the CPU busy (CVE-2026-118259 in OpenTelemetry).
-- The remaining Spring reports concern features that a search did not find in this code, such as XSLT views and server-sent events. That is
-  a judgement from the descriptions, not a test.
-- The scan is a snapshot. Nothing repeats it automatically, and it did not cover the Docker base image.
+### The seven critical findings
+
+Of the 24 remaining reports, 7 are rated critical. They were reviewed on 28 December 2026 for release `87437c7`. They are six different advisories,
+because one is reported for two libraries. The library versions really are affected, so none of them is a false positive:
+
+| # | Library | Advisory | About | Decision |
+|---|---|---|---|---|
+| 1 | spring-webmvc 6.2.19 | CVE-2026-47884 | XSLT views | Accepted as not applicable |
+| 2 | spring-webmvc 6.2.19 | CVE-2026-47890 | View fragments sent as server-sent events (SSE) | Accepted as not applicable |
+| 3 | spring-webmvc 6.2.19 | CVE-2026-59313 | SSE in functional routes | Accepted as not applicable |
+| 4 | spring-boot-autoconfigure 3.5.16 | CVE-2026-59414 | A trailing slash can avoid a security rule | Accepted as not applicable |
+| 5 | spring-boot-actuator-autoconfigure 3.5.16 | CVE-2026-59414 | The same advisory, second library | Accepted as not applicable |
+| 6 | kafka-clients 3.9.2 | CVE-2026-111108 | Memory exhaustion from a false array length | Accepted residual risk |
+| 7 | kafka-clients 3.9.2 | CVE-2026-111115 | Memory exhaustion from too many tagged fields | Accepted residual risk |
+
+**Spring (1 to 5).** "Not applicable" means that the inspection did not find the affected feature in use:
+
+- No XSLT view, no route that streams server-sent events and no functional route was found in the application.
+- `SecurityConfig` does not use the affected rule builders `EndpointRequest` and `PathRequest`. It lists the public paths and requires sign-in for
+  everything else. Requests without a token to protected paths with a trailing slash, such as `/actuator/env/` and `/api/v1/workflows/`, answered 401.
+
+**Kafka (6 and 7).** These are accepted risks in a library that the application ships:
+
+- The Kafka client is part of the built application, although Kafka is off by default and in the demo.
+- With Kafka off, the affected classes were not loaded in a local run. With Kafka on they were, so the affected code is then in use.
+- Before Kafka is switched on with a broker that is publicly reachable or not trusted, both advisories must be assessed again. In any
+  deployment, use a trusted broker and restrict network access to it.
+- The optional broker in `docker-compose.yml` is Kafka 3.9.2 as well. It has no authentication and is published on the computer's network interfaces, not
+  only on loopback. Use it only for local development on a trusted network.
+
+### What was not checked
+
+This is not a clean security scan and not a complete security audit.
+
+- The other 17 of the 24 reports (6 high, 10 medium, 1 low) were not fully assessed.
+- A separate scan of the Java base image gave 11 high reports and no critical ones. They were not fully assessed.
+- The image running on Render was not scanned. The scanned file was built from the released source.
+- The review read source code and configuration and checked in two local runs which classes were loaded. No exploit was tried. This
+  does not prove that no other path exists.
+- No dependency was upgraded during the review.
+- The scan is a snapshot. Nothing repeats it automatically.
+
+Review the decisions again if an affected feature comes into use, if Kafka is switched on in an untrusted environment, or if a new assessment finds a way to exploit one.
 
 ## Simplifications in the MVP
 - **Several nodes were tested on one machine only** (one API process and three workers, in the crash demo). Several machines, a load balancer and PostgreSQL failover were not tested.
@@ -98,8 +141,13 @@ Of the 24 remaining reports, 7 are rated critical.
 - **Worker information is not separated by workspace.** An OPERATOR or ADMIN of any workspace sees the id, slots, last heartbeat and liveness of every worker, and the load of the node that answers. Self-service sign-up is on by default and makes whoever creates a workspace its ADMIN, so on such an installation any registered user can see this. There is no platform-level role. Accepted for this MVP; details in the [threat model](threat-model.md#not-covered-known-gaps).
 - **Accounts are basic.** Email addresses are not verified, there is no invitation, password reset or account deletion, and registering or adding a member reveals whether an address has an account. Switched off in the demo.
 - **Sign-up still hashes the new password inside its transaction**, so it holds a database connection meanwhile. It is limited to 5 per minute per address and node, and is off in the demo. Sign-in does not do this (ADR-038).
-- **Overruling a rejection needs another person.** After an operator retries a run that someone else rejected, a third person or the one who rejected has to approve.
+- **Overruling a rejection needs another person.** After an operator retries a run that someone else rejected, that operator cannot approve it. Another member who did not start the run has to. If another operator retries it later, the block moves to them ([details](#the-approval-rule-is-a-limited-control)).
 - **A failed step that is not safe to repeat needs a person** (`OUTCOME_UNKNOWN`); the engine cannot ask the outside system.
+- **An unsafe tool must not report a temporary error after it may have acted.** After a crash, a timeout or a lost lease the engine does not repeat a tool that is
+  marked unsafe. But if the tool itself throws a `ToolException` marked retryable, the task is retried, whatever the mark says. No current tool
+  does this: `notify.mock`, the only unsafe one, reports only permanent errors. It is a trap for future tools.
+- **A finished result can be lost while PostgreSQL is down.** The tool may already have acted. The task is then recovered like that of a dead worker: it runs again, or
+  ends as `OUTCOME_UNKNOWN` or `TIMED_OUT` ([failure modes](failure-modes.md)).
 - **Limits on changes, runs and tool calls are per node and in memory.** A task that waits for a tool limit uses up an attempt.
 - **Retention deletes for good.** There is no archive or export.
 - **Tool credentials are per tool, not per workspace.** All workspaces use the same key for the same tool. The keys come from environment variables; there is no secrets manager.
@@ -107,7 +155,18 @@ Of the 24 remaining reports, 7 are rated critical.
 - **The audit trail does not record message texts**, only the fields each tool declares.
 - **Tokens cannot be revoked** before they expire (8 h). Disabling a user or removing a membership does take effect immediately for all workspace calls.
 - **JWT in sessionStorage** in the UI: simple, but readable by any script on the page if an XSS bug existed. The UI renders server data only as text.
-- **Mixed clocks.** Lease expiry is set with the database clock and checked with both clocks; run deadlines are set with the application clock and also checked by the database when a task is claimed; they must not drift much (same machine locally).
+- **Mixed clocks.** Some times come from the database clock, others from the clock of the node that does the work. These clocks must not drift
+  apart much. Everything ran on one machine in the tests; clocks on several machines were never tested.
+
+  | Time | Set with | Checked with |
+  |---|---|---|
+  | Lease expiry, also on renewal | Database | Database when expired leases are searched, then application before the task is recovered |
+  | Next retry | Application | Database, when a task is claimed |
+  | Run deadline | Application | Application (`DeadlineJob`) and database (when a task is claimed) |
+  | Approval expiry | Application | Application |
+  | Cron fire time | Application | Application |
+
+  A wrong clock can make a retry, an expiry or a cron run early or late. For approvals and schedules, two nodes with different clocks can disagree about what is due.
 - **One real integration.** Only `email.send` touches the network; `http.mock` and `notify.mock` are mocks.
 - **An unclear email is not resolved automatically.** If a send had no clear answer and is not retried within 23 hours, the step fails with `DELIVERY_UNKNOWN` and a person checks the provider's log. "Sent" means Resend accepted it, not that it reached the inbox; bounces are not tracked.
 - **Pagination** is fixed (latest 50/100) on most list endpoints; only the workflow list has real pages. Without `page` or `size` it still returns every workflow (ADR-036), and the schedule form uses that for its dropdown.
@@ -124,4 +183,4 @@ Of the 24 remaining reports, 7 are rated critical.
 - **An AI call is not counted if the database is down when it returns** or the server stops during the call. The cost is saved right after the call, but not before it.
 - **The daily AI budget uses the same estimate** and is checked before each call, so calls made at the same moment can go slightly over it. A call that timed out is counted at its highest possible price, because nobody knows whether it was billed.
 - **The public demo is shared.** Its accounts are public, visitors see each other's data and nothing resets it automatically. The free host sleeps when idle, so the first visit is slow.
-- **Docker Compose**: the `db` service was run in the build environment; the `kafka` profile was validated (`docker compose config`) and the same image ran under Testcontainers, but the compose service itself was not started there. The `app` container cannot use the `kafka` service, which advertises `localhost:9092`, so Compose does not pass the Kafka settings to it (ADR-040). The settings check (`scripts/compose-env-test.mjs`) is evidence for the tested cases, not proof of production readiness; Docker Desktop on Windows was not tested.
+- **Docker Compose**: the `db` service was run in the build environment; the `kafka` profile was validated (`docker compose config`) and the same image ran under Testcontainers, but the compose service itself was not started there. The `kafka` service has no authentication and is published on the computer's network interfaces, not only on loopback, so use it only on a trusted network. The `app` container cannot use it, because the broker tells its clients to connect to `localhost:9092`. That is why Compose does not pass the Kafka settings to that container (ADR-040). The settings check (`scripts/compose-env-test.mjs`) is evidence for the tested cases, not proof of production readiness; Docker Desktop on Windows was not tested.
