@@ -15,6 +15,6 @@ public interface AiGateway {
 
     AiCompletion complete(AiPrompt prompt) throws AiProviderException;
 
-    /** The most one call can cost. Used when a call times out: it may still be billed, but nobody knows how much. */
+    /** The estimated highest price of one call. Reserved before the call, and kept if nobody knows what was billed. */
     BigDecimal maxCostUsd(AiPrompt prompt);
 }

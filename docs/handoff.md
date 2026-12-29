@@ -38,7 +38,7 @@ See the table in README.md and full examples in api-examples.md.
 ## 5. Tables / migrations
 V1 users, workspaces, workspace_members · V2 workflow_definitions, workflow_versions ·
 V3 workflow_executions, task_executions, task_dependencies, approval_requests, audit_events,
-outbox_events · V4 ai_requests, workflow_proposals · V5 inbox_events · V6 run deadline and approval expiry · V7 workflow_schedules · V8 email_deliveries · V9 claim order index · V10 outbox failures and retention indexes · V11 run traces, worker nodes, overruled rejections ·
+outbox_events · V4 ai_requests, workflow_proposals · V5 inbox_events · V6 run deadline and approval expiry · V7 workflow_schedules · V8 email_deliveries · V9 claim order index · V10 outbox failures and retention indexes · V11 run traces, worker nodes, overruled rejections · V12 PENDING AI calls ·
 seed V100 demo users (opt-in, ADR-035) · demo V101 sample workflows (`demo` profile only).
 
 ## 6. Environment variables

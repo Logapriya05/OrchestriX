@@ -39,6 +39,7 @@ class PromptInjectionIT extends IntegrationTestBase {
     void aModelThatObeysTheText() throws Exception {
         when(gateway.providerName()).thenReturn("obedient");
         when(gateway.modelName()).thenReturn("obedient-model");
+        when(gateway.maxCostUsd(any())).thenReturn(BigDecimal.ZERO);
         when(gateway.complete(any())).thenAnswer(call -> {
             String text = call.<AiPrompt>getArgument(0).userContent();
             String answer = text.substring(text.indexOf(MARKER) + MARKER.length());

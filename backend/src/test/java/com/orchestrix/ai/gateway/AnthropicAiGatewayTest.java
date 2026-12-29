@@ -9,10 +9,20 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orchestrix.common.config.OrchestrixProperties;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigDecimal;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -166,6 +176,47 @@ class AnthropicAiGatewayTest {
         assertThatThrownBy(() -> gateway.complete(PROMPT))
                 .isInstanceOfSatisfying(AiProviderException.class,
                         e -> assertThat(e.getCategory()).isEqualTo(AiProviderException.Category.TIMEOUT));
+    }
+
+    /**
+     * How ProposalService gives up on a call: the client closes its connection at once and does not try again.
+     * This depends on the virtual thread. It says nothing about whether the provider stops working or billing.
+     */
+    @Test
+    void interruptingACallOnAVirtualThreadClosesTheConnectionWithoutARetry() throws Exception {
+        try (var silent = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+             var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var patient = new AnthropicAiGateway(AnthropicOkHttpClient.builder()
+                    .baseUrl("http://127.0.0.1:" + silent.getLocalPort())
+                    .apiKey("test-key-not-real").maxRetries(1).timeout(Duration.ofSeconds(60)).build(), SETTINGS);
+            CountDownLatch ended = new CountDownLatch(1);
+            Future<?> call = executor.submit(() -> {
+                try {
+                    return patient.complete(PROMPT);
+                } finally {
+                    ended.countDown();
+                }
+            });
+            try (Socket connection = silent.accept()) {
+                connection.setSoTimeout(20_000);
+                InputStream request = connection.getInputStream();
+                assertThat(request.read()).as("the request has started to arrive").isNotNegative();
+
+                call.cancel(true);
+
+                assertThat(ended.await(20, TimeUnit.SECONDS)).isTrue();
+                try {
+                    request.readAllBytes(); // returns only when the client has closed the connection
+                } catch (SocketTimeoutException e) {
+                    throw new AssertionError("the connection stayed open", e);
+                } catch (SocketException e) {
+                    // closed with a reset: also closed
+                }
+            }
+            silent.setSoTimeout(1);
+            assertThatThrownBy(silent::accept).as("no second connection").isInstanceOf(SocketTimeoutException.class);
+            patient.close();
+        }
     }
 
     @Test

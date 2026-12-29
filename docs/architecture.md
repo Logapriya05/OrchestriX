@@ -207,11 +207,11 @@ Every hour, in small transactions: delete finished runs older than 90 days with 
 | edit / delete a schedule | one | `workflow_schedules` row FOR NO KEY UPDATE |
 | new version / validate / publish | one | `workflow_definitions` row FOR NO KEY UPDATE |
 | sign-in | none during the password check; one read of the user before it, one short read-only tx for the workspaces after it | none |
-| AI call | none during the call; one short tx for the call and its cost, then one for the proposal | none |
+| AI call | none during the call; one short tx before it to reserve the highest price, one after it for the real cost, then one for the proposal | reserving: `workspaces` row FOR NO KEY UPDATE, only if a budget is set; settling: the `ai_requests` row |
 
 ### Two kinds of row lock
 
-- **Written by Hibernate** (`@Lock(PESSIMISTIC_WRITE)`: runs, the waiting tasks of a run that is being stopped, workflows, schedule edits, member changes, proposals): on PostgreSQL, Hibernate 6.6.53 sends
+- **Written by Hibernate** (`@Lock(PESSIMISTIC_WRITE)`: runs, the waiting tasks of a run that is being stopped, workflows, schedule edits, member changes, proposals, AI budget): on PostgreSQL, Hibernate 6.6.53 sends
   `FOR NO KEY UPDATE`. Two of these still wait for each other, so changes to one run happen one after the other.
 - **Written by hand** (claiming a task, firing a schedule, retention, outbox publishing): these really use `FOR UPDATE`, most with `SKIP LOCKED`.
 
@@ -242,4 +242,5 @@ therefore lock the waiting tasks (BLOCKED, READY, RETRY_WAIT, WAITING_FOR_APPROV
 - V9 claim order index: waiting tasks in id order (ADR-023)
 - V10 `outbox_events.failed_at`, `last_error`; indexes for retention, the AI budget and lookups by run
 - V11 `trace_parent` on runs and events, `worker_nodes`, `workflow_executions.rejection_overruled_by`
+- V12 `ai_requests.status` may be PENDING: reserved, not settled (ADR-048)
 - Seed (`db/seed/V100`): three demo users in two workspaces; only in the `demo` profile or when switched on (ADR-035)

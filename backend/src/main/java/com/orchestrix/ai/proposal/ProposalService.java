@@ -28,9 +28,6 @@ import com.orchestrix.workflow.spec.WorkflowValidator;
 import jakarta.annotation.PreDestroy;
 import java.math.BigDecimal;
 import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -67,7 +64,7 @@ public class ProposalService {
     private final ObjectMapper mapper;
     private final Clock clock;
     private final long timeoutMs;
-    private final BigDecimal dailyBudget;
+    private final AiBudget budget;
     private final TransactionTemplate transactions;
     private final AiRateLimiter rateLimiter;
     private final CircuitBreaker breaker;
@@ -78,7 +75,7 @@ public class ProposalService {
                            WorkflowValidator validator, WorkflowService workflows, WorkflowProposalRepository proposals,
                            AiRequestLogRepository aiRequests, EventRecorder events, ObjectMapper mapper, Clock clock,
                            OrchestrixProperties properties, PlatformTransactionManager transactionManager,
-                           AiRateLimiter rateLimiter, AiCircuitBreaker aiCircuitBreaker, OrchestrixMetrics metrics) {
+                           AiRateLimiter rateLimiter, AiBudget budget, AiCircuitBreaker aiCircuitBreaker, OrchestrixMetrics metrics) {
         this.gateway = gateway;
         this.prompts = prompts;
         this.parser = parser;
@@ -90,7 +87,7 @@ public class ProposalService {
         this.mapper = mapper;
         this.clock = clock;
         this.timeoutMs = properties.ai().timeoutMs();
-        this.dailyBudget = properties.ai().dailyBudgetUsd();
+        this.budget = budget;
         this.transactions = new TransactionTemplate(transactionManager);
         this.rateLimiter = rateLimiter;
         this.breaker = aiCircuitBreaker.get();
@@ -99,21 +96,18 @@ public class ProposalService {
 
     /**
      * Not @Transactional on purpose: the model call can take seconds and must not hold a DB
-     * connection. Two short transactions follow: first the call and its cost, then the proposal.
+     * connection. Three short transactions: reserve the highest price, settle the real cost, save the proposal.
      */
     public ProposalDto create(WorkspaceContext ctx, String goal) {
         if (!rateLimiter.tryAcquire(ctx.workspaceId())) {
             throw ApiException.tooManyRequests("AI proposal limit for this workspace reached; try again in a minute").retryAfter(60);
         }
-        Instant today = clock.instant().truncatedTo(ChronoUnit.DAYS);
-        if (dailyBudget.signum() > 0 && aiRequests.costSince(ctx.workspaceId(), today).compareTo(dailyBudget) >= 0) {
-            throw ApiException.tooManyRequests("This workspace has used its AI budget for today; it resets at 00:00 UTC")
-                    .retryAfter(Duration.between(clock.instant(), today.plus(1, ChronoUnit.DAYS)).toSeconds() + 1);
-        }
         AiPrompt prompt = prompts.workflowProposal(goal.strip());
+        Long reservation = budget.reserve(ctx, prompt);
         long started = System.nanoTime();
         AiCompletion completion = null;
         String errorCategory = null;
+        boolean mayHaveBeenBilled = false;
         if (!breaker.tryAcquirePermission()) {
             // Provider has been failing: fail fast instead of making every user wait for the timeout.
             errorCategory = "CIRCUIT_OPEN";
@@ -124,11 +118,16 @@ public class ProposalService {
             } catch (TimeoutException e) {
                 future.cancel(true); // nobody will read the answer
                 errorCategory = "TIMEOUT";
+                mayHaveBeenBilled = true;
             } catch (ExecutionException e) {
-                errorCategory = e.getCause() instanceof AiProviderException ape ? ape.getCategory().name() : "PROVIDER_ERROR";
+                AiProviderException.Category known = e.getCause() instanceof AiProviderException ape ? ape.getCategory() : null;
+                errorCategory = known == null ? "PROVIDER_ERROR" : known.name();
+                mayHaveBeenBilled = known == null || known.mayHaveBeenBilled(); // unknown: perhaps an answer we could not read
             } catch (InterruptedException e) {
+                future.cancel(true); // closes our connection; the provider may still finish and bill the call
                 Thread.currentThread().interrupt();
                 errorCategory = "PROVIDER_ERROR";
+                mayHaveBeenBilled = true;
             }
             long elapsed = System.nanoTime() - started;
             if (completion != null) {
@@ -140,21 +139,15 @@ public class ProposalService {
             }
         }
         long latencyMs = (System.nanoTime() - started) / 1_000_000;
-        // A call that timed out may still be billed, so it counts against the budget at its highest price.
+        // If nobody knows what was billed, the call keeps its reserved, highest price.
         BigDecimal cost = completion != null ? completion.estimatedCostUsd()
-                : "TIMEOUT".equals(errorCategory) ? gateway.maxCostUsd(prompt) : BigDecimal.ZERO;
+                : mayHaveBeenBilled ? gateway.maxCostUsd(prompt) : BigDecimal.ZERO;
         metrics.aiCall(gateway.providerName(), completion == null ? errorCategory : "SUCCESS",
                 java.time.Duration.ofMillis(latencyMs),
                 completion == null ? null : completion.inputTokens(), completion == null ? null : completion.outputTokens(),
                 cost);
-        // Saved in a transaction of its own, before the answer is even read: the money is spent, so the daily
-        // budget must count it even if the proposal cannot be saved.
-        AiRequestLog call = aiRequests.save(new AiRequestLog(ctx.workspaceId(), ctx.userId(), gateway.providerName(),
-                completion == null || completion.servedModel() == null ? gateway.modelName() : completion.servedModel(),
-                prompt.promptVersion(),
-                completion == null ? null : completion.inputTokens(),
-                completion == null ? null : completion.outputTokens(),
-                latencyMs, cost, errorCategory, clock.instant()));
+        // Before the answer is even read: the budget must count the cost even if the proposal cannot be saved.
+        AiRequestLog call = budget.settle(reservation, completion, errorCategory, cost, latencyMs);
         Outcome outcome = completion == null ? Outcome.failed(errorCategory) : interpret(ctx, completion.text());
         // Short transaction for the writes only (a self-call to a @Transactional method would bypass the proxy).
         return transactions.execute(status -> save(ctx, goal.strip(), prompt, call, outcome));

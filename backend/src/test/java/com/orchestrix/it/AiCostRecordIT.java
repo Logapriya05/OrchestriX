@@ -41,6 +41,7 @@ class AiCostRecordIT extends IntegrationTestBase {
     void provider() {
         when(gateway.providerName()).thenReturn("test");
         when(gateway.modelName()).thenReturn("test-model");
+        when(gateway.maxCostUsd(any())).thenReturn(new BigDecimal("0.50"));
     }
 
     private void modelAnswers(String text) throws Exception {
