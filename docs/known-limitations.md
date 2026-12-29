@@ -178,7 +178,9 @@ passwords. Release `v0.1.0` still does this. Now every port is published on `127
 - **Docker Engine older than 28.0.0** let computers on the same local network reach ports published on `127.0.0.1`
   ([Docker's warning](https://docs.docker.com/engine/network/port-publishing/)). Use 28.0.0 or newer.
 - **The application and the Flyway migrations use the superuser account.** There is no separate account with fewer rights.
-- **Prometheus does not find the Compose app container by itself on Linux.** Change the target in `observability/prometheus.yml` to `app:8080`.
+- **Prometheus does not find the Compose app container by itself on Linux.** Change the target in `observability/prometheus.yml` to `app:8080`, restart Prometheus with
+  `docker compose --profile observability restart prometheus`, and check on http://localhost:9090/targets that the target becomes UP.
+- **The networking between containers, and between containers and the host, was tested on Linux only.** Docker Desktop on Windows was not tested, so nothing here says that it works there.
 
 The hosted demo does not use Compose.
 

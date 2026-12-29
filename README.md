@@ -140,7 +140,7 @@ First choose a database password. There is no default, and Docker Compose stops 
 docker compose up -d db              # PostgreSQL only (256 MB limit)
 
 # The backend does not read .env, so give its shell the same password (from the repository folder).
-export ORCHESTRIX_DB_PASSWORD="$(sed -n 's/^ORCHESTRIX_DB_PASSWORD=//p' .env)"
+export ORCHESTRIX_DB_PASSWORD="$(sed -n 's/^ORCHESTRIX_DB_PASSWORD=//p' .env | tr -d '\r')"
 # PowerShell: $env:ORCHESTRIX_DB_PASSWORD = (Select-String '^ORCHESTRIX_DB_PASSWORD=(.*)' .env).Matches[0].Groups[1].Value
 
 cd backend
@@ -273,7 +273,12 @@ docker compose --profile observability up -d   # Prometheus :9090, Grafana :3000
 ```
 
 Open http://localhost:3000 and pick the "OrchestriX operations" dashboard. Grafana is read-only and has no accounts; to change the dashboard, edit its file in `observability/grafana/dashboards`.
-Prometheus reads the metrics of a backend started with Maven. For the Compose app container, change the target in `observability/prometheus.yml` to `app:8080`.
+
+Prometheus reads the metrics of a backend started with Maven. For the Compose app container:
+
+1. Change the target in `observability/prometheus.yml` to `app:8080`.
+2. Restart Prometheus, because it reads the file only when it starts: `docker compose --profile observability restart prometheus`
+3. Open http://localhost:9090/targets and check that the target becomes **UP**. This can take about 15 seconds.
 
 ![Grafana dashboard with task runs, durations, runs per minute, AI calls and HTTP requests](docs/screenshots/grafana-operations.png)
 
