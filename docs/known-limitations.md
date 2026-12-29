@@ -38,6 +38,39 @@ backend enforces this (`ExecutionEngine.decideApproval`, ADR-024), not only the 
 
 This is accepted for this MVP. Blocking authors and editors as well could leave a small team with nobody who may approve.
 
+## Cancelling can fail while many short tasks are being claimed
+
+This is a confirmed reliability defect of release `87437c7`, found on 28 December 2026. It is not fixed. No unauthorized access and no corrupted data
+were seen in these tests.
+
+**Cause.** To cancel a run, the engine locks the run, loads its tasks and marks the waiting ones CANCELLED. Workers claim tasks without taking the run lock. A
+claim in that moment changes the version of a task, so the whole cancel is rolled back as an optimistic-lock conflict. `ConcurrencyRetry` tries three
+times in total, without waiting in between. If tasks are claimed fast enough, all three tries fail.
+
+**Effect 1: the cancel is refused.** The API answers `409` ("The resource was changed by another request. Retry the operation.") and the run continues. Measured over HTTP
+with the default settings on one machine, with the cancel sent right after the first task started:
+
+| Workers | Tasks ready at the same time | First cancel refused with this 409 |
+|---|---|---|
+| 1 | 2, 5 or 10 `text.transform` tasks | 0 of 150 |
+| 1 | 15 `text.transform` tasks | 49 of 50 |
+| 1 | 25 `text.transform` tasks | 50 of 50, and 99 of 100 in a second series |
+| 3 | 25 `text.transform` tasks | 1 of 40 |
+| 1 | 25 test tasks of 5 ms | 12 of 100 |
+| 1 | 25 test tasks of 20 ms or 100 ms | 0 of 80 |
+
+Sending the cancel again can work, but the run may finish first: in the second series 50 repeated requests cancelled the run, and 49 found it already completed.
+
+**Effect 2: a permanent failure can be lost.** When a task fails for good, the engine also has to stop the rest of the run, and the same conflict can
+discard that failure. The task then stays RUNNING until its lease expires and is recovered (30 s by default, about 33 s measured). After that, a task that
+is safe to repeat runs again if it has attempts left, and one that is not safe is marked `OUTCOME_UNKNOWN` although it had clearly failed. This happened in 27 of 150 and 10 of 125 rounds with
+24 other tasks of 5 to 20 ms, and in 0 of 35 rounds with tasks of 100 ms. It was measured with test tools, not with the tools that ship with the application.
+
+**What was not affected or not tested.** The run timeout did not fail in 300 rounds. Rejecting an approval, approval expiry and lease recovery use the same code to
+stop a run, but were not tested for this. These numbers describe the tested cases only; they are not general failure rates. The automated tests do not cover this defect.
+
+**What to do.** After a `409`, look at the run. If it is still running, send the cancel again.
+
 ## Kafka: an unreachable broker holds a database connection
 
 Known defect M-8, not fixed. It matters only with `ORCHESTRIX_KAFKA_ENABLED=true`; Kafka is off by default and in the demo.
@@ -119,6 +152,20 @@ This is not a clean security scan and not a complete security audit.
 
 Review the decisions again if an affected feature comes into use, if Kafka is switched on in an untrusted environment, or if a new assessment finds a way to exploit one.
 
+## The Compose database is open to the network with a known password
+
+**Do not run the default Compose configuration on an untrusted network.** `docker-compose.yml` is meant for local development:
+
+- It publishes PostgreSQL as `5432:5432` (the first number can be changed with `ORCHESTRIX_DB_PORT`) and sets no loopback address. The port is therefore published on all network interfaces of the
+  computer. Whether another computer can really reach it depends on the network and the firewall.
+- The default user name and password are both `orchestrix`. They are in this public repository. That account is a PostgreSQL superuser.
+- The application and the Flyway migrations use the same account. There is no separate account with fewer rights.
+
+Someone who can reach the port and knows these defaults could read, change and delete everything in the database. This was found by reading the resolved Compose
+configuration and checking the account's rights; a connection from a second computer was not tried. The hosted demo does not use this Compose database.
+
+The configuration has not been changed. A future correction should publish the port on `127.0.0.1` only.
+
 ## Simplifications in the MVP
 - **Several nodes were tested on one machine only** (one API process and three workers, in the crash demo). Several machines, a load balancer and PostgreSQL failover were not tested.
 - **No fairness between workspaces.** Tasks are claimed oldest first, so one busy workspace can fill all worker slots.
@@ -181,6 +228,6 @@ Review the decisions again if an affected feature comes into use, if Kafka is sw
 - **AI rate limit is per node and in memory.** With several nodes a workspace gets the limit on each node; a restart resets it.
 - **AI cost is an estimate** from token counts and configured list prices. If a server-side fallback answers with another model, the configured (primary) prices are still used.
 - **An AI call is not counted if the database is down when it returns** or the server stops during the call. The cost is saved right after the call, but not before it.
-- **The daily AI budget uses the same estimate** and is checked before each call, so calls made at the same moment can go slightly over it. A call that timed out is counted at its highest possible price, because nobody knows whether it was billed.
+- **The daily AI budget uses the same estimate** and is checked before each call, but nothing is reserved for calls that are still running. **Calls made at the same moment can go far over it.** In a test with a fake provider and a budget of USD 0.15, five proposals were sent in parallel: three were accepted and were recorded with an estimated cost of about USD 0.60, four times the budget. Later calls were refused. Treat the budget as a check before each call, not as a hard limit, and set a spending limit at the provider as well. A call that timed out is counted at its highest possible price, because nobody knows whether it was billed.
 - **The public demo is shared.** Its accounts are public, visitors see each other's data and nothing resets it automatically. The free host sleeps when idle, so the first visit is slow.
-- **Docker Compose**: the `db` service was run in the build environment; the `kafka` profile was validated (`docker compose config`) and the same image ran under Testcontainers, but the compose service itself was not started there. The `kafka` service has no authentication and is published on the computer's network interfaces, not only on loopback, so use it only on a trusted network. The `app` container cannot use it, because the broker tells its clients to connect to `localhost:9092`. That is why Compose does not pass the Kafka settings to that container (ADR-040). The settings check (`scripts/compose-env-test.mjs`) is evidence for the tested cases, not proof of production readiness; Docker Desktop on Windows was not tested.
+- **Docker Compose**: the `db` service was run in the build environment, and its port is open to the network ([details](#the-compose-database-is-open-to-the-network-with-a-known-password)); the `kafka` profile was validated (`docker compose config`) and the same image ran under Testcontainers, but the compose service itself was not started there. The `kafka` service has no authentication and is published on the computer's network interfaces, not only on loopback, so use it only on a trusted network. The `app` container cannot use it, because the broker tells its clients to connect to `localhost:9092`. That is why Compose does not pass the Kafka settings to that container (ADR-040). The settings check (`scripts/compose-env-test.mjs`) is evidence for the tested cases, not proof of production readiness; Docker Desktop on Windows was not tested.

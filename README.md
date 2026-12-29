@@ -142,6 +142,9 @@ npm install
 npm run dev                          # -> http://localhost:5173
 ```
 
+**Do not run the default Compose setup on an untrusted network.** It publishes PostgreSQL on all network interfaces of your computer (`5432:5432`), and the default
+user and password are both `orchestrix`, for a superuser account ([details](docs/known-limitations.md#the-compose-database-is-open-to-the-network-with-a-known-password)).
+
 The defaults work without any setup and are for local use only. The settings are listed in `.env.example`. Docker
 Compose reads them from `.env`, but a backend started with Maven does not, so export the ones you change in your shell. Anywhere other
 people can reach it, set `ORCHESTRIX_JWT_SECRET` to your own long random string.
@@ -337,6 +340,7 @@ This is a portfolio project, not a production system. The gaps that matter most:
   admin who changed the schedule that started it, can approve the run. Someone with two accounts can also approve their own run.
 - **Spring Boot 3.5:** its free support ended on 30 June 2026 ([announcement](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/), [support dates](https://api.spring.io/projects/spring-boot/generations)). This project has not been upgraded to a currently supported Spring Boot release. Four other libraries were updated separately, and known vulnerabilities remain, seven of them rated critical ([decisions and what was not checked](docs/known-limitations.md#the-seven-critical-findings)).
 - **Kafka (optional, off by default):** if the broker cannot be reached, the event publisher keeps a database connection busy for up to 60 s per try.
+- **Cancelling a run:** while many short tasks of the run are being claimed, a cancel can be refused with 409 and the run continues. This is a known defect ([tested cases](docs/known-limitations.md#cancelling-can-fail-while-many-short-tasks-are-being-claimed)).
 - **Real services:** `email.send` is the only real integration, and it has not been tested against the real Resend service.
 - **AI:** the Claude adapter was tested against a local mock, never the real API, and no proposal quality has been measured with a real model.
 - **Accounts:** email addresses are not verified, there is no password reset, and a login token cannot be revoked before it expires.

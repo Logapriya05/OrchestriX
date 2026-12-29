@@ -27,6 +27,7 @@ Each entry: context, decision, alternatives, consequences.
 - **Alternatives:** SERIALIZABLE isolation for everything (more aborts, harder to reason about).
 - **Consequences:** Per-execution changes are serialized; different executions still run in parallel.
 - **Update (28 December 2026):** This entry used to say `SELECT … FOR UPDATE`. On PostgreSQL, Hibernate 6.6.53 sends `FOR NO KEY UPDATE` for this lock. The code did not change, and two such locks still exclude each other. The weaker lock also lets a claim, which already holds a task row, insert an audit row that refers to the run; with `FOR UPDATE` a claim and a cancel could deadlock ([locks](docs/architecture.md#two-kinds-of-row-lock)). The claim itself is native SQL and does use `FOR UPDATE … SKIP LOCKED` (ADR-003).
+- **Update (29 December 2026):** Re-running is limited to three tries without a wait. While many short tasks are being claimed, all three can fail, and the cancel is refused with 409. This is a known defect that is not fixed ([details](docs/known-limitations.md#cancelling-can-fail-while-many-short-tasks-are-being-claimed)).
 
 ## ADR-005 State machines in the domain, not in controllers
 - **Decision:** `TaskStatus` / `ExecutionStatus` hold the allowed-transition tables; entity methods (`markReady`, `succeed`, `scheduleRetry`…) refuse illegal moves. Only `ExecutionEngine` calls them. Database CHECK constraints back the most important invariants (`attempt_count <= max_attempts`, RUNNING ⇒ lease present, no self-dependency, one PUBLISHED version per workflow, one PENDING approval per task).
@@ -161,7 +162,8 @@ Each entry: context, decision, alternatives, consequences.
 - **Context:** Only sign-in and AI calls were limited. One workspace could fill the database or call a real provider without end.
 - **Decision:** Sliding one-minute windows in memory for workflow changes, run starts and calls per tool, and a daily AI budget per workspace, summed from `ai_requests`. API limits answer 429 with `Retry-After`. A task over its tool's limit goes back to RETRY_WAIT until the window has room. A tool result must contain `result` and only outputs the tool declared.
 - **Alternatives:** Redis (another service to run); limits at a gateway (does not see tool calls).
-- **Consequences:** Limits are per node and reset on restart. A rate-limited try uses an attempt, so a very busy tool can use them all up. The AI budget is checked before a call, so concurrent calls can go slightly over.
+- **Consequences:** Limits are per node and reset on restart. A rate-limited try uses an attempt, so a very busy tool can use them all up. The AI budget is checked before a call and nothing is reserved, so concurrent calls can go far over it.
+- **Update (29 December 2026):** This entry used to say "slightly over". In a test with a fake provider, parallel calls reached about four times the budget ([limits](docs/known-limitations.md#simplifications-in-the-mvp)). The code did not change.
 
 ## ADR-027 Events: a version, a dead-letter topic, and setting aside what can never be sent
 - **Context:** One event that Kafka refused blocked all later ones, a bad message blocked its partition while it was retried, and consumers could not tell event formats apart.
