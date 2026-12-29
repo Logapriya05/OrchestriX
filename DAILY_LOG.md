@@ -529,3 +529,17 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 - All backend tests, in two parts at the same time: 87 unit + 212 integration tests, 0 failures, 0 skipped. `npm run lint`, `npm test` (13), `npm run build`: pass.
 - The same HTTP script against the old and the new build: first cancel refused in 99 of 100 rounds before and 0 of 100 after (1 worker, 25 short tasks); a permanent failure lost in 44 of 60 rounds before and 0 of 60 after. 0 deadlocks.
 - Speed without cancels, 100 runs of 25 tasks, 4 repetitions, each build measured twice in turn: 160 to 191 tasks per second before, 161 to 193 after.
+
+## 2026-12-29 (P3-03 and P3-04: ports and default passwords of Docker Compose)
+
+**Done**
+- Compose publishes every port on `127.0.0.1` only: PostgreSQL, Kafka, the app, Prometheus, Grafana and Jaeger. The database password has no default, and Grafana has no accounts (ADR-047). No migration, dependency or API change. Kafka's listener settings did not change.
+- The crash demo reads the password from `.env` when the shell does not have it. CI uses its own throwaway password.
+
+**Commands run and results** (Linux, Docker Engine 29.10.2; Docker Desktop on Windows was not tested)
+- From a container on another Docker network, through the computer's own address: before, a sign-in as superuser with the public password and an answer from the broker; after, both connections refused. The same for the app, Prometheus, Grafana and both Jaeger ports: all answered before, and `admin` with the public password had full Grafana admin rights; after, all refused.
+- Grafana on the computer itself: the dashboard is found, a query returns data, there are 0 users, and signing in with `admin` and either `admin` or the old password is refused.
+- Old volume with a new password in `.env`: the backend stops with `password authentication failed`. After `\password` it accepts only the new one, and the data is still there.
+- New volume, backend on the host with Kafka on: `scripts/smoke-test.mjs` passed, 21 of 21 outbox events published, consumer lag 0. App in a container: smoke test passed, traces arrived in Jaeger. Prometheus on Linux then needs the target `app:8080`; with it, and with a backend on the host and the normal target, the scrape worked. `scripts/crash-demo.mjs --auto`: passed.
+- `scripts/compose-env-test.mjs`: passed, with new checks for the ports and the missing password. The same rules, and the one for Grafana, are in `ComposeEnvironmentTest` (3 new tests), which needs no Docker.
+- All backend tests, in two parts at the same time: 93 unit + 221 integration tests, 1 failure (before the Grafana test was added, which makes 94). `ThreatModelIT` compared its output with the configured password, which was now empty. The tests now configure a distinctive one, and the check covers four outputs instead of one. `ThreatModelIT` then passed.

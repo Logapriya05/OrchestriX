@@ -15,6 +15,7 @@ The MVP and Phase 2 are implemented and tested. State of this page: 28 December 
 - **Not added:** RAG (ADR-016).
 
 ## 2. Start and stop
+Needs `ORCHESTRIX_DB_PASSWORD` in `.env` and in the shell of the backend ([README](../README.md#run-it-locally)).
 ```bash
 docker compose up -d db
 cd backend && ./mvnw spring-boot:run        # :8080   (Windows: mvnw.cmd spring-boot:run)
@@ -41,7 +42,7 @@ outbox_events · V4 ai_requests, workflow_proposals · V5 inbox_events · V6 run
 seed V100 demo users (opt-in, ADR-035) · demo V101 sample workflows (`demo` profile only).
 
 ## 6. Environment variables
-See `.env.example` (all safe local values): `ORCHESTRIX_DB_URL/USER/PASSWORD/POOL_SIZE`,
+See `.env.example` (local values; `ORCHESTRIX_DB_PASSWORD` has no default and must be set): `ORCHESTRIX_DB_URL/USER/PASSWORD/POOL_SIZE`,
 `ORCHESTRIX_SERVER_PORT`, `ORCHESTRIX_FLYWAY_LOCATIONS`, `ORCHESTRIX_JWT_SECRET` (≥ 32 chars),
 `ORCHESTRIX_TOKEN_TTL_MINUTES`, `ORCHESTRIX_WORKER_ENABLED/POLL_MS/LEASE_MS/CONCURRENCY/SHUTDOWN_GRACE_MS`,
 `ORCHESTRIX_SCHEDULE_POLL_MS`, `ORCHESTRIX_SCHEDULES_PER_WORKSPACE`,

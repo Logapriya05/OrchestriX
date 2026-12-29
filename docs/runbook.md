@@ -65,7 +65,7 @@ Look for the message in the Resend dashboard, then decide as above.
 
 ## Kafka
 
-The broker in `docker-compose.yml` has no authentication and is published on the computer's network interfaces, not only on loopback. Use it only on a trusted network.
+The broker in `docker-compose.yml` has no authentication. It is published on `127.0.0.1` only, so it is reachable only from the same computer.
 
 Kafka is a second way to start a task. PostgreSQL holds the task queue, so tasks can still execute without Kafka. Unsent outbox events remain subject to the documented retention policy. Do not switch it on for
 speed: four-step runs were not faster with it in the local measurements (ADR-013).
@@ -116,8 +116,25 @@ UPDATE outbox_events SET published_at = NULL WHERE id = <eventId from the messag
   - a task that is safe to repeat runs again, if it has attempts left;
   - a task that is not safe to repeat fails with [`OUTCOME_UNKNOWN`](#outcome_unknown-nobody-knows-whether-a-step-that-must-not-run-twice-has-happened), and a person has to check;
   - a task on its last attempt ends as `TIMED_OUT`, and its run needs a retry.
+- **`password authentication failed`:** the password of the backend is not the one in the database. For the local Compose database see [below](#a-database-volume-with-the-old-password).
+  `no password was provided` means that `ORCHESTRIX_DB_PASSWORD` is not set in the shell of the backend.
 - **Migrations** run at startup. A failed one stops the app and leaves the old schema.
 - **Old data** is deleted automatically: [data-retention.md](data-retention.md).
+
+### A database volume with the old password
+
+Docker sets the password only when it creates the volume. A volume from before 29 December 2026 has the old public password `orchestrix`. First set
+`ORCHESTRIX_DB_PASSWORD` in `.env`, then choose one:
+
+- **Keep the data:** change the password inside the database. No old password is needed, because the connection is made inside the container.
+
+  ```bash
+  docker compose up -d db
+  docker compose exec db psql -U orchestrix -d orchestrix
+  ```
+
+  Type `\password`, enter the value from `.env` twice (nothing is shown while you type), then `\q`.
+- **Delete the data:** `docker compose down -v` deletes the local database for good. `docker compose up -d db` then creates an empty one with the new password.
 
 ## Someone must lose access now
 

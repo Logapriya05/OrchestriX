@@ -1,5 +1,6 @@
 # Local development dependencies. The MVP needs PostgreSQL only; the backend and frontend run
 # from Maven/npm so an 8 GB laptop does not pay for extra containers.
+# Every command needs a database password first: copy .env.example to .env and set ORCHESTRIX_DB_PASSWORD (README).
 #   docker compose up -d db      start
 #   docker compose stop db       stop (keeps data)
 #   docker compose down -v       remove container AND data volume (destructive)
@@ -7,6 +8,7 @@
 # then run the backend with ORCHESTRIX_KAFKA_ENABLED=true (see README).
 # Dashboards are optional (profile "observability"): docker compose --profile observability up -d
 # then open Grafana at http://localhost:3000 (dashboard "OrchestriX operations").
+# Every port is published on 127.0.0.1, so only programs on this computer can connect. ComposeEnvironmentTest checks it.
 services:
   db:
     image: postgres:16-alpine
@@ -14,9 +16,11 @@ services:
     environment:
       POSTGRES_DB: ${ORCHESTRIX_DB_NAME:-orchestrix}
       POSTGRES_USER: ${ORCHESTRIX_DB_USER:-orchestrix}
-      POSTGRES_PASSWORD: ${ORCHESTRIX_DB_PASSWORD:-orchestrix}
+      # No default: a password in this public repository protects nothing. Used only when the volume is created.
+      POSTGRES_PASSWORD: ${ORCHESTRIX_DB_PASSWORD:?copy .env.example to .env and set ORCHESTRIX_DB_PASSWORD in it}
     ports:
-      - "${ORCHESTRIX_DB_PORT:-5432}:5432"
+      # Containers use db:5432 and do not need this port.
+      - "127.0.0.1:${ORCHESTRIX_DB_PORT:-5432}:5432"
     volumes:
       - orchestrix-db-data:/var/lib/postgresql/data
       - ./scripts/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
@@ -37,7 +41,7 @@ services:
     environment:
       ORCHESTRIX_DB_URL: jdbc:postgresql://db:5432/${ORCHESTRIX_DB_NAME:-orchestrix}
       ORCHESTRIX_DB_USER: ${ORCHESTRIX_DB_USER:-orchestrix}
-      ORCHESTRIX_DB_PASSWORD: ${ORCHESTRIX_DB_PASSWORD:-orchestrix}
+      ORCHESTRIX_DB_PASSWORD: ${ORCHESTRIX_DB_PASSWORD:?copy .env.example to .env and set ORCHESTRIX_DB_PASSWORD in it}
       # Demo accounts are opt-in, see .env.example.
       ORCHESTRIX_FLYWAY_LOCATIONS: ${ORCHESTRIX_FLYWAY_LOCATIONS:-classpath:db/migration}
       # A name without a value is passed on from your shell or .env (the shell wins). If it is set in neither, the
@@ -89,7 +93,7 @@ services:
       # Left out on purpose: ORCHESTRIX_KAFKA_* and ORCHESTRIX_OUTBOX_PUBLISH_MS. The kafka service below tells
       # clients to connect to localhost:9092, which works for a backend on the host but not from this container.
     ports:
-      - "${ORCHESTRIX_SERVER_PORT:-8080}:8080"
+      - "127.0.0.1:${ORCHESTRIX_SERVER_PORT:-8080}:8080"
     depends_on:
       db:
         condition: service_healthy
@@ -107,7 +111,8 @@ services:
     image: apache/kafka:3.9.2   # single-node KRaft, no ZooKeeper
     container_name: orchestrix-kafka
     ports:
-      - "9092:9092"
+      # The broker has no authentication.
+      - "127.0.0.1:9092:9092"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -134,7 +139,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"   # reach the backend on the host (Linux; built in on Docker Desktop)
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     mem_limit: 256m
     restart: unless-stopped
 
@@ -143,16 +148,19 @@ services:
     image: grafana/grafana:12.1.1
     container_name: orchestrix-grafana
     environment:
-      # Local only: anonymous read-only access, so no password is needed to view the dashboard.
+      # Anonymous read-only access is the only way in: no admin account is created and nobody can sign in.
+      # Datasource and dashboard come from the files below; to change a dashboard, edit its file.
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me-locally}
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
     volumes:
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on: [prometheus]
     mem_limit: 256m
     restart: unless-stopped
@@ -163,8 +171,8 @@ services:
     container_name: orchestrix-jaeger
     command: ["--memory.max-traces=5000"]
     ports:
-      - "4318:4318"     # the backend sends spans here (OTLP over HTTP)
-      - "16686:16686"   # web page
+      - "127.0.0.1:4318:4318"     # the backend sends spans here (OTLP over HTTP)
+      - "127.0.0.1:16686:16686"   # web page
     mem_limit: 256m
     restart: unless-stopped
 

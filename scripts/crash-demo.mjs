@@ -5,7 +5,8 @@
 //   node scripts/crash-demo.mjs          opens a page with the live view and a Kill button
 //   node scripts/crash-demo.mjs --auto   no page needed: kills worker 2 by itself, exits 1 if a check fails
 //
-// Needs JDK 21, Node 20+ and Docker (or any PostgreSQL that ORCHESTRIX_DB_URL points to).
+// Needs JDK 21, Node 20.12+ and Docker (or any PostgreSQL that ORCHESTRIX_DB_URL points to).
+// The database password comes from ORCHESTRIX_DB_PASSWORD in your shell or, like in Docker Compose, from .env.
 // It keeps its data in a separate "crash_demo" schema, so your development data is not touched.
 // Nothing here is simulated: the kill ends an operating system process with no chance to clean up,
 // and every number on the page is read back through the OrchestriX API. See docs/crash-demo.md.
@@ -17,6 +18,7 @@ import { createServer } from 'node:http'
 import { connect } from 'node:net'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseEnv } from 'node:util'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const backend = join(root, 'backend')
@@ -31,6 +33,7 @@ const RUNS = 8
 const TASK_SECONDS = 3
 const LEASE_MS = 8000 // the normal setting is 30 s; shorter here so nobody has to wait for it
 const DB_URL = process.env.ORCHESTRIX_DB_URL ?? 'jdbc:postgresql://localhost:5432/orchestrix'
+const DB_PASSWORD = process.env.ORCHESTRIX_DB_PASSWORD || passwordFromEnvFile()
 const PASSWORD = process.env.ORCHESTRIX_DEMO_PASSWORD ?? 'orchestrix-demo'
 
 const DEFINITION = {
@@ -83,6 +86,11 @@ function buildJar() {
   return findJar()
 }
 
+function passwordFromEnvFile() {
+  const file = join(root, '.env')
+  return existsSync(file) ? parseEnv(readFileSync(file, 'utf8')).ORCHESTRIX_DB_PASSWORD : undefined
+}
+
 function portOpen(host, port) {
   return new Promise((resolve) => {
     const socket = connect({ host, port, timeout: 1500 })
@@ -92,6 +100,7 @@ function portOpen(host, port) {
 }
 
 async function ensureDatabase() {
+  if (!DB_PASSWORD) throw new Error('No database password. Copy .env.example to .env and set ORCHESTRIX_DB_PASSWORD in it.')
   const { hostname, port } = new URL(DB_URL.replace(/^jdbc:/, ''))
   if (await portOpen(hostname, Number(port || 5432))) return
   console.log('Starting PostgreSQL with Docker Compose...')
@@ -109,6 +118,7 @@ function startNode(name, port, jar, jwtSecret) {
       SERVER_ADDRESS: '127.0.0.1',
       ORCHESTRIX_SERVER_PORT: String(port),
       ORCHESTRIX_DB_URL: `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}currentSchema=crash_demo`,
+      ORCHESTRIX_DB_PASSWORD: DB_PASSWORD,
       SPRING_FLYWAY_DEFAULT_SCHEMA: 'crash_demo',
       ORCHESTRIX_FLYWAY_LOCATIONS: 'classpath:db/migration,classpath:db/seed', // this script signs in as a demo user
       ORCHESTRIX_DB_POOL_SIZE: '4',

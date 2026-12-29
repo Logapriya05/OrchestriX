@@ -70,9 +70,8 @@ existed.
   once it may have acted.
 - **The daily AI budget is not a hard limit.** It is checked before each call, but nothing is reserved for calls that are still running, so parallel calls can go far
   over it ([limits](known-limitations.md#simplifications-in-the-mvp)).
-- **The PostgreSQL port of Docker Compose is published on all network interfaces** with a default password that is public, for an account that is a superuser. Do not run
-  the default Compose configuration on an untrusted network ([details](known-limitations.md#the-compose-database-is-open-to-the-network-with-a-known-password)).
-- **The optional Kafka broker of Docker Compose has no authentication** and is published on the computer's network interfaces, not only on loopback. Use it only on a trusted
-  network ([details](known-limitations.md#the-seven-critical-findings)).
+- **The optional Kafka broker, Prometheus, Grafana and Jaeger of Docker Compose ask for no sign-in.** Every Compose port is published on `127.0.0.1` only, so programs on the same
+  computer can use them and other computers cannot. Grafana is read-only and has no accounts. PostgreSQL has no default password, but the application uses its
+  superuser account. A backend started with Maven is not covered: it listens on all network interfaces ([details](known-limitations.md#the-compose-services-are-for-this-computer-only)).
 - **Spring Boot 3.5 gets no free security fixes** since 30 June 2026, and known vulnerabilities in libraries remain, seven of them rated critical ([decisions](known-limitations.md#the-seven-critical-findings), [what was not checked](known-limitations.md#what-was-not-checked)).
 - `/actuator/prometheus` is public; acceptable locally, should be internal-only in production.

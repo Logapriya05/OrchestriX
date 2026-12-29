@@ -1,4 +1,9 @@
 # Scrapes the backend running on the host (mvnw spring-boot:run on port 8080).
+# If the backend runs in the Compose app container (on Linux, containers cannot reach a port published on 127.0.0.1
+# through host.docker.internal; Docker Desktop on Windows was not tested):
+#   1. Change the target below to app:8080.
+#   2. Restart Prometheus: docker compose --profile observability restart prometheus
+#   3. Check on http://localhost:9090/targets that the target becomes UP.
 global:
   scrape_interval: 10s
 scrape_configs:

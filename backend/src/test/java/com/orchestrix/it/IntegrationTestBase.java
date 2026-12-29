@@ -24,6 +24,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @TestPropertySource(properties = {
         // Demo accounts are opt-in; these tests sign in with them.
         "ORCHESTRIX_FLYWAY_LOCATIONS=classpath:db/migration,classpath:db/seed",
+        // Not the real one (@ServiceConnection supplies that). ThreatModelIT checks that it does not leak.
+        "ORCHESTRIX_DB_PASSWORD=it-configured-db-password",
         "orchestrix.worker.enabled=false",
         "orchestrix.retry.base-delay-ms=0",
         "orchestrix.retry.max-delay-ms=0",
