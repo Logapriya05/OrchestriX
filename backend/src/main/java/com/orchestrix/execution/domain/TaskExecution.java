@@ -20,9 +20,9 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 /**
- * One task inside one execution. The @Version column gives optimistic locking: if a worker's
- * claim (a conditional SQL update that bumps "version") races with a cancel, one of them fails
- * instead of silently overwriting the other.
+ * One task inside one execution. The @Version column gives optimistic locking: a claim and a
+ * lease renewal are plain SQL updates that bump "version", so a transaction that read the task
+ * before them fails instead of silently overwriting them.
  */
 @Entity
 @Table(name = "task_executions")

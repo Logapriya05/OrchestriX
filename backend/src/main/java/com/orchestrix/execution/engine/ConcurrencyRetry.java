@@ -8,8 +8,8 @@ import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 
 /**
- * Re-runs a whole transaction when it lost an optimistic-lock race (e.g. a cancel that raced
- * with a worker claim) or hit a lock timeout/deadlock. The action must be a call to a
+ * Re-runs a whole transaction when it lost an optimistic-lock race (e.g. a lease recovery
+ * that raced with a lease renewal) or hit a lock timeout/deadlock. The action must be a call to a
  * @Transactional method, so each attempt starts a fresh transaction with fresh data.
  */
 @Component
