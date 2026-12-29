@@ -36,7 +36,7 @@ import org.springframework.stereotype.Component;
  *   <li>Credentials come from the environment (ANTHROPIC_API_KEY or an `ant auth login` profile);
  *       nothing secret is stored in config or logged.</li>
  *   <li>The goal is sent as delimited data inside &lt;goal&gt; tags, never merged into the system text.</li>
- *   <li>HTTP timeout = the configured AI timeout, one SDK retry; ProposalService enforces the overall deadline.</li>
+ *   <li>HTTP timeout = the configured AI timeout, no automatic retry; ProposalService enforces the overall deadline.</li>
  *   <li>Server-side fallbacks are on by default, so a refusal by the primary model can be answered by
  *       another model; the model that answered is recorded.</li>
  *   <li>The reply is still untrusted text: ProposalService parses and validates it like any other input.</li>
@@ -57,7 +57,7 @@ public class AnthropicAiGateway implements AiGateway {
         this(AnthropicOkHttpClient.builder()
                 .fromEnv()
                 .timeout(Duration.ofMillis(properties.ai().timeoutMs()))
-                .maxRetries(1)
+                .maxRetries(0) // a second try could hide that the first one was billed (ADR-048)
                 .build(), properties.ai().anthropic());
     }
 

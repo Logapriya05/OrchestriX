@@ -136,6 +136,19 @@ Docker sets the password only when it creates the volume. A volume from before 2
   Type `\password`, enter the value from `.env` twice (nothing is shown while you type), then `\q`.
 - **Delete the data:** `docker compose down -v` deletes the local database for good. `docker compose up -d db` then creates an empty one with the new password.
 
+## Going back to an older version
+
+The older version keeps working with a newer schema, but Flyway may refuse to start it. If the demo accounts are configured
+(`db/seed`, always so in the `demo` profile), their migrations have high numbers (V100, V101). A newer schema migration such as
+V12 then looks like a missing file: `Detected applied migration not resolved locally: 12`. Start the older version with
+
+```
+SPRING_FLYWAY_IGNOREMIGRATIONPATTERNS=*:future,*:missing
+```
+
+and remove the setting when you update again. Do not edit `flyway_schema_history`. With the default settings (schema only) this is
+not needed. Before ADR-048 the application did not reserve AI calls, so an older version can go over the daily AI budget again.
+
 ## Someone must lose access now
 
 Remove them on the **Members** page. Their next request and their queued tasks are refused at once. Where

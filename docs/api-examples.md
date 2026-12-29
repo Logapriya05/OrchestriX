@@ -146,7 +146,7 @@ Removing or demoting the last admin → `409 "A workspace needs at least one adm
 `ORCHESTRIX_SELF_SERVICE=false` every change → `403`; `GET /auth/options` tells the UI.
 
 ## Limits
-Too many workflow changes, runs or AI calls in a minute, or a used-up daily AI budget → `429` with `Retry-After` in seconds.
+Too many workflow changes, runs or AI calls in a minute, or an AI call that does not fit into what is left of the daily AI budget → `429` with `Retry-After` in seconds. The message says whether the budget is used up until 00:00 UTC or only held by AI calls that are still running.
 
 ## Schedules
 ```bash

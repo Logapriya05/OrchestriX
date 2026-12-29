@@ -543,3 +543,25 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 - New volume, backend on the host with Kafka on: `scripts/smoke-test.mjs` passed, 21 of 21 outbox events published, consumer lag 0. App in a container: smoke test passed, traces arrived in Jaeger. Prometheus on Linux then needs the target `app:8080`; with it, and with a backend on the host and the normal target, the scrape worked. `scripts/crash-demo.mjs --auto`: passed.
 - `scripts/compose-env-test.mjs`: passed, with new checks for the ports and the missing password. The same rules, and the one for Grafana, are in `ComposeEnvironmentTest` (3 new tests), which needs no Docker.
 - All backend tests, in two parts at the same time: 93 unit + 221 integration tests, 1 failure (before the Grafana test was added, which makes 94). `ThreatModelIT` compared its output with the configured password, which was now empty. The tests now configure a distinctive one, and the check covers four outputs instead of one. `ThreatModelIT` then passed.
+
+## 2026-12-29 (P3-06: parallel AI calls over the daily budget)
+
+**Done**
+- Every AI call is reserved at its highest price before it starts and settled afterwards, under a lock on the workspace row (`AiBudget`, ADR-048). V12 allows the status PENDING. No new dependency, setting or service.
+- A call that may have been billed keeps its highest price: refusals, interrupted requests and unreadable answers counted as 0 before. An interrupted request now also cancels its call.
+- `AiBudgetIT` (22 tests), `AiBudgetOffIT` (1) and one test each in `SeededDatabaseUpgradeIT` and `AnthropicAiGatewayTest`.
+
+**Commands run and results** (stub providers only, no real AI call)
+- Old code, budget 0.15 with 0.03 spent, calls of 0.12 held together by a barrier: 2 of 2 and 5 of 5 accepted, 0.27 and 0.63 in total, 10 of 10 repeats.
+- All backend tests, in two parts at the same time: 95 unit + 245 integration tests, 0 failures, 0 skipped. `npm run lint`, `npm test` (13), `npm run build`: pass.
+- The lock removed on purpose: 3 of the 22 tests in `AiBudgetIT` failed, in each of 4 runs.
+- One of the new tests failed in 1 of 3 extra repeats, because its three threads blocked each other while checking for locks. It now checks once; 5 repeats passed.
+- Two servers on one database, 10 calls at once, budget 0.30: 3 accepted, 7 refused, 0.26 reserved. One server killed with `kill -9` during a call: after its restart the reservation was still there and counted.
+- The version before this change on the new schema: starts with the default settings, but not with the demo accounts configured, unless Flyway is told to ignore missing migrations (runbook).
+- Interrupting a call to a local server that never answers: on a virtual thread, which the application uses, the connection closed within 10 ms and there was no second try. On a platform thread it stayed open until the timeout.
+
+**After an independent review of the change**
+- The SDK's automatic retries are off (`maxRetries(0)`, before 1). After a lost connection, a second try that got a 429, a 5xx or a 401 made the call count as 0, although the first try may have been billed. The architecture document now describes reserve, call, settle and save (ADR-048).
+- `AnthropicNoRetryIT` (3 tests) counts the complete HTTP requests that reach a local server. With one retry switched back on, all 3 fail on the number of requests (2, 3 and 2 instead of 1, 2 and 1); without it they pass.
+- All backend tests, in two parts at the same time: 95 unit + 248 integration tests, 0 failures, 0 skipped.
+- Found on the way and not changed: OkHttp, the HTTP client below the SDK, sends a request again after a redirect or a 503 with `Retry-After: 0`. The first attempt then ended with an answer from the provider, so no lost connection is hidden.

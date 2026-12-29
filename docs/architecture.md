@@ -177,7 +177,14 @@ Between two runs of the job the limits still hold: the claim query skips runs pa
 Approve: lock execution → approval must be PENDING and not expired (409) → the approver must not be the person who started the run, or the latest person who retried it after someone else's rejection (403) → task WAITING_FOR_APPROVAL → READY → `advance()` (execution back to RUNNING). The service checks this, not only the page. The run remembers one retrier (`rejection_overruled_by`), and each operator retry replaces or clears it, so an earlier retrier can approve again. Who wrote the workflow or edited the schedule is not checked ([limits](known-limitations.md#the-approval-rule-is-a-limited-control)). Reject: task FAILED (`APPROVAL_REJECTED`) → execution FAILED.
 
 ### AI proposal
-`POST /workflow-proposals` (no tx while the model runs) → `PromptTemplates.workflowProposal` (versioned; goal passed as data) → `AiGateway.complete` with a timeout → short tx: save `ai_requests` with the cost → strict parse `{name, workflow}` → `WorkflowValidator.validateForRole` → second short tx: save `workflow_proposals` (PENDING_REVIEW / INVALID / FAILED). Accept re-validates with the reviewer's role and creates a DRAFT workflow.
+`POST /workflow-proposals` → `PromptTemplates.workflowProposal` (versioned; goal passed as data) → three short transactions, with the model call between the first two (ADR-048):
+
+1. **Reserve** (`AiBudget.reserve`): lock the workspace row, add up today's `ai_requests` (UTC, PENDING included), refuse with 429 if the highest estimated price does not fit, otherwise insert a PENDING row at that price. Without a budget (0) there is no lock and no check. The commit releases the lock.
+2. **Call** `AiGateway.complete` with a timeout: no transaction, no workspace lock, and nothing is sent again after a lost connection.
+3. **Settle** (`AiBudget.settle`): write the estimated cost, tokens, latency and SUCCESS or ERROR to that row. If the server stops before this, the row stays PENDING and counts.
+4. **Save the proposal**: strict parse `{name, workflow}` → `WorkflowValidator.validateForRole` → insert `workflow_proposals` (PENDING_REVIEW / INVALID / FAILED). If this fails, the settled cost stays.
+
+Accept re-validates with the reviewer's role and creates a DRAFT workflow.
 
 ### Kafka events
 `OutboxPublisher` sends `{schemaVersion: 1, eventId, eventType, aggregateType, executionId, resourceId, data}` in id order, with the trace in a `traceparent` header. An advisory lock lets one node publish at a time. If Kafka is unreachable it stops and tries again; each try can hold its transaction for up to 60 s ([known defect](known-limitations.md#kafka-an-unreachable-broker-holds-a-database-connection)). An event Kafka can never accept gets `failed_at` and is skipped. `TaskEventConsumer` checks the envelope; an unreadable event goes to `<topic>.dlt` at once, any other failure after three more tries. The publisher runs on every node with Kafka on, the consumer only on worker nodes (ADR-039).
@@ -207,11 +214,11 @@ Every hour, in small transactions: delete finished runs older than 90 days with 
 | edit / delete a schedule | one | `workflow_schedules` row FOR NO KEY UPDATE |
 | new version / validate / publish | one | `workflow_definitions` row FOR NO KEY UPDATE |
 | sign-in | none during the password check; one read of the user before it, one short read-only tx for the workspaces after it | none |
-| AI call | none during the call; one short tx for the call and its cost, then one for the proposal | none |
+| AI call | none during the call; one short tx before it to reserve the highest price, one after it for the real cost, then one for the proposal | reserving: `workspaces` row FOR NO KEY UPDATE, only if a budget is set; settling: the `ai_requests` row |
 
 ### Two kinds of row lock
 
-- **Written by Hibernate** (`@Lock(PESSIMISTIC_WRITE)`: runs, the waiting tasks of a run that is being stopped, workflows, schedule edits, member changes, proposals): on PostgreSQL, Hibernate 6.6.53 sends
+- **Written by Hibernate** (`@Lock(PESSIMISTIC_WRITE)`: runs, the waiting tasks of a run that is being stopped, workflows, schedule edits, member changes, proposals, AI budget): on PostgreSQL, Hibernate 6.6.53 sends
   `FOR NO KEY UPDATE`. Two of these still wait for each other, so changes to one run happen one after the other.
 - **Written by hand** (claiming a task, firing a schedule, retention, outbox publishing): these really use `FOR UPDATE`, most with `SKIP LOCKED`.
 
@@ -242,4 +249,5 @@ therefore lock the waiting tasks (BLOCKED, READY, RETRY_WAIT, WAITING_FOR_APPROV
 - V9 claim order index: waiting tasks in id order (ADR-023)
 - V10 `outbox_events.failed_at`, `last_error`; indexes for retention, the AI budget and lookups by run
 - V11 `trace_parent` on runs and events, `worker_nodes`, `workflow_executions.rejection_overruled_by`
+- V12 `ai_requests.status` may be PENDING: reserved, not settled (ADR-048)
 - Seed (`db/seed/V100`): three demo users in two workspaces; only in the `demo` profile or when switched on (ADR-035)

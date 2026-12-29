@@ -1,5 +1,6 @@
 package com.orchestrix.ai.proposal;
 
+import com.orchestrix.ai.gateway.AiCompletion;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -9,7 +10,7 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
 
-/** One row per model call: provider, model, prompt version, tokens, latency, cost and outcome. */
+/** One row per model call: provider, model, prompt version, tokens, latency, cost and outcome. PENDING while it runs. */
 @Entity
 @Table(name = "ai_requests")
 public class AiRequestLog {
@@ -57,21 +58,42 @@ public class AiRequestLog {
     protected AiRequestLog() {
     }
 
-    public AiRequestLog(Long workspaceId, Long requestedBy, String provider, String model, String promptVersion,
-                        Integer inputTokens, Integer outputTokens, long latencyMs, BigDecimal estimatedCost,
-                        String errorCategory, Instant createdAt) {
-        this.workspaceId = workspaceId;
-        this.requestedBy = requestedBy;
-        this.provider = provider;
-        this.model = model;
-        this.promptVersion = promptVersion;
-        this.inputTokens = inputTokens;
-        this.outputTokens = outputTokens;
+    /** A call that is about to start, at the most it can cost. Its real values follow in {@link #settle}. */
+    static AiRequestLog reservation(Long workspaceId, Long requestedBy, String provider, String model,
+                                    String promptVersion, BigDecimal highestCost, Instant createdAt) {
+        AiRequestLog call = new AiRequestLog();
+        call.workspaceId = workspaceId;
+        call.requestedBy = requestedBy;
+        call.provider = provider;
+        call.model = model;
+        call.promptVersion = promptVersion;
+        call.estimatedCost = highestCost;
+        call.status = "PENDING";
+        call.createdAt = createdAt;
+        return call;
+    }
+
+    /**
+     * Once only. The creation time stays, so a call counts for the day on which it was reserved.
+     *
+     * @param completion    the answer, or null if there is none
+     * @param errorCategory why there is no answer, or null
+     */
+    void settle(AiCompletion completion, String errorCategory, BigDecimal cost, long latencyMs) {
+        if (!"PENDING".equals(status)) {
+            throw new IllegalStateException("AI request " + id + " is already settled: " + status);
+        }
+        if (completion != null) {
+            this.inputTokens = completion.inputTokens();
+            this.outputTokens = completion.outputTokens();
+            if (completion.servedModel() != null) {
+                this.model = completion.servedModel();
+            }
+        }
         this.latencyMs = latencyMs;
-        this.estimatedCost = estimatedCost;
+        this.estimatedCost = cost;
         this.status = errorCategory == null ? "SUCCESS" : "ERROR";
         this.errorCategory = errorCategory;
-        this.createdAt = createdAt;
     }
 
     public Long getId() {
