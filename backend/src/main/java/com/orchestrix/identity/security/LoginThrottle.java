@@ -1,10 +1,10 @@
 package com.orchestrix.identity.security;
 
+import com.orchestrix.identity.domain.EmailAddress;
 import java.time.Clock;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalLong;
 import org.springframework.beans.factory.annotation.Value;
@@ -99,7 +99,7 @@ public class LoginThrottle {
     }
 
     private static String accountKey(String email) {
-        return "a:" + email.trim().toLowerCase(Locale.ROOT);
+        return "a:" + EmailAddress.canonical(email);
     }
 
     private static String ipKey(String ip) {

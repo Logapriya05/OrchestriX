@@ -4,6 +4,7 @@ import com.orchestrix.common.api.ApiException;
 import com.orchestrix.common.config.OrchestrixProperties;
 import com.orchestrix.common.limits.SlidingWindow;
 import com.orchestrix.identity.MembershipService;
+import com.orchestrix.identity.domain.EmailAddress;
 import com.orchestrix.identity.domain.User;
 import com.orchestrix.identity.domain.UserRepository;
 import com.orchestrix.identity.domain.WorkspaceMemberRepository;
@@ -107,7 +108,7 @@ public class AuthController {
         if (waitMs > 0) {
             throw ApiException.tooManyRequests("Too many registrations. Try again later.").retryAfter((waitMs + 999) / 1000);
         }
-        memberships.register(request.email().strip(), request.password(), request.displayName().strip());
+        memberships.register(request.email(), request.password(), request.displayName().strip());
     }
 
     public record WorkspaceMembershipDto(Long id, String name, String role) {
@@ -125,7 +126,7 @@ public class AuthController {
      */
     @PostMapping("/auth/login")
     public LoginResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
-        String email = request.email().trim();
+        String email = EmailAddress.canonical(request.email());
         // Remote address, not X-Forwarded-For: a client could forge that header. Behind a trusted proxy,
         // configure server.forward-headers-strategy so this becomes the real client address.
         String ip = http.getRemoteAddr();
@@ -134,7 +135,7 @@ public class AuthController {
             throw ApiException.tooManyRequests("Too many failed sign-in attempts. Try again later.")
                     .retryAfter(blocked.getAsLong());
         }
-        Optional<User> found = users.findByEmailIgnoreCase(email);
+        Optional<User> found = users.findByEmail(email);
         // Always run one bcrypt check, so an unknown email is not answered faster than a wrong password.
         boolean passwordOk = passwordEncoder.matches(request.password(), found.map(User::getPasswordHash).orElse(dummyHash));
         // Same message for unknown email, wrong password and disabled account: no account enumeration.

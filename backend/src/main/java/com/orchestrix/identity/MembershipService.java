@@ -4,6 +4,7 @@ import com.orchestrix.audit.Actor;
 import com.orchestrix.audit.EventRecorder;
 import com.orchestrix.common.api.ApiException;
 import com.orchestrix.common.config.OrchestrixProperties;
+import com.orchestrix.identity.domain.EmailAddress;
 import com.orchestrix.identity.domain.User;
 import com.orchestrix.identity.domain.UserRepository;
 import com.orchestrix.identity.domain.Workspace;
@@ -51,12 +52,14 @@ public class MembershipService {
     @Transactional
     public void register(String email, String password, String displayName) {
         requireSelfService();
-        if (users.findByEmailIgnoreCase(email).isPresent()) {
+        String canonicalEmail = EmailAddress.canonical(email);
+        // Compared by the database without regard to case: stricter than sign-in, so near-duplicates stay refused.
+        if (users.existsByEmailIgnoreCase(canonicalEmail)) {
             throw emailTaken();
         }
         User user;
         try {
-            user = users.saveAndFlush(new User(email, passwords.encode(password), displayName));
+            user = users.saveAndFlush(new User(canonicalEmail, passwords.encode(password), displayName));
         } catch (DataIntegrityViolationException e) {
             throw emailTaken(); // two requests for the same address at once
         }
@@ -95,7 +98,7 @@ public class MembershipService {
     @Transactional
     public void add(WorkspaceContext admin, String email, WorkspaceRole role) {
         lock(admin);
-        User user = users.findByEmailIgnoreCase(email).filter(User::isActive)
+        User user = users.findByEmail(EmailAddress.canonical(email)).filter(User::isActive)
                 .orElseThrow(() -> ApiException.notFound("An account for this email address"));
         if (members.findByWorkspaceIdAndUserId(admin.workspaceId(), user.getId()).isPresent()) {
             throw ApiException.conflict("This person is already a member");

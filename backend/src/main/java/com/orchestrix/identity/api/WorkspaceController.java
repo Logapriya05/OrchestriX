@@ -57,7 +57,7 @@ public class WorkspaceController {
     @PostMapping("/members")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void add(@CurrentWorkspace(role = WorkspaceRole.ADMIN) WorkspaceContext ws, @Valid @RequestBody AddMemberRequest request) {
-        memberships.add(ws, request.email().strip(), request.role());
+        memberships.add(ws, request.email(), request.role());
     }
 
     @PatchMapping("/members/{userId}")
