@@ -43,7 +43,8 @@ and its tasks as one trace; search for the tag `orchestrix.execution_id=42`. The
 
 ### `OUTCOME_UNKNOWN`: nobody knows whether a step that must not run twice has happened
 
-Its worker died, or could not save the result because the database was down. The step may or may not have happened. Check the outside system first. If it did **not** happen, retry the
+Its worker died, or could not save the result because the database was down. The step may or may not have happened. Check the outside system first, and make sure that the old worker is stopped or has finished: a worker that
+was only paused can still start the step after the run has failed. If it did **not** happen, retry the
 run. If it did, do not retry; start the remaining work as a new run.
 
 ### `DELIVERY_UNKNOWN`: an email with no clear answer
@@ -111,7 +112,7 @@ UPDATE outbox_events SET published_at = NULL WHERE id = <eventId from the messag
   `pg_restore -d orchestrix orchestrix.dump`. All state is in PostgreSQL. Rehearsed on
   23 December 2026: every table was identical after the restore, and the app started on the copy.
 - **It was down:** waiting tasks continue when it is back, but look at **Operations** for failed runs. A tool can finish its work outside while its result
-  cannot be saved. If the database is back within about 30 s, the result is usually still saved. Otherwise it is lost, the lease expires, and:
+  cannot be saved. If the database is back within about 30 s, the result may still be saved, unless the lease expires meanwhile and recovery is faster. If it is lost:
   - a task that is safe to repeat runs again, if it has attempts left;
   - a task that is not safe to repeat fails with [`OUTCOME_UNKNOWN`](#outcome_unknown-nobody-knows-whether-a-step-that-must-not-run-twice-has-happened), and a person has to check;
   - a task on its last attempt ends as `TIMED_OUT`, and its run needs a retry.

@@ -138,13 +138,25 @@ because one is reported for two libraries. The library versions really are affec
 - The optional broker in `docker-compose.yml` is Kafka 3.9.2 as well. It has no authentication and is published on the computer's network interfaces, not
   only on loopback. Use it only for local development on a trusted network.
 
+### The other reports
+
+The first review covered only the seven critical reports. Later on 28 December 2026 the ones below were assessed one by one too, by reading the advisories, the source code
+and the configuration. A report means that a vulnerable version is present. It does not mean that the problem can be exploited here.
+
+| Reports | Result |
+|---|---|
+| Application, the other 17 (6 high, 10 medium, 1 low) | 5 not applicable, because no use of the affected feature was found. 10 in the compression libraries `lz4-java` and `snappy-java` matter only with Kafka on and, for all but one, someone who can write harmful messages to the broker; the other one needs a hostile user on the same machine. 2 for one Spring Security advisory about comparisons that are not constant-time are a low remaining risk that could not be ruled out |
+| Java base image `eclipse-temurin:21-jre`, 11 high (no critical) | 5 are in a program of the image that the start command never runs. The other 6 need an attacker who already runs code inside the container, a low remaining risk |
+
+The libraries and the image were not changed, so these risks remain. Assess the Kafka reports again before Kafka is used with a broker that is public or not trusted.
+
 ### What was not checked
 
 This is not a clean security scan and not a complete security audit.
 
-- The other 17 of the 24 reports (6 high, 10 medium, 1 low) were not fully assessed.
-- A separate scan of the Java base image gave 11 high reports and no critical ones. They were not fully assessed.
-- The image running on Render was not scanned. The scanned file was built from the released source.
+- The other 229 reports for the Java base image (217 medium, 12 low) were not assessed one by one.
+- No other container image was scanned: not the images of PostgreSQL, Kafka, Prometheus, Grafana and Jaeger, not the image built from this repository's
+  `Dockerfile`, and not the one running on Render. The scanned application file was built from the released source.
 - The review read source code and configuration and checked in two local runs which classes were loaded. No exploit was tried. This
   does not prove that no other path exists.
 - No dependency was upgraded during the review.
@@ -193,8 +205,19 @@ The configuration has not been changed. A future correction should publish the p
 - **An unsafe tool must not report a temporary error after it may have acted.** After a crash, a timeout or a lost lease the engine does not repeat a tool that is
   marked unsafe. But if the tool itself throws a `ToolException` marked retryable, the task is retried, whatever the mark says. No current tool
   does this: `notify.mock`, the only unsafe one, reports only permanent errors. It is a trap for future tools.
-- **A finished result can be lost while PostgreSQL is down.** The tool may already have acted. The task is then recovered like that of a dead worker: it runs again, or
-  ends as `OUTCOME_UNKNOWN` or `TIMED_OUT` ([failure modes](failure-modes.md)).
+- **A worker that lost its lease can still start an external call.** If a worker is paused after it claimed a task but before it calls the tool, and wakes up after its lease
+  has expired and the task was recovered, it still calls the tool. The lease is not checked again at that point, and a check would only make the gap smaller. PostgreSQL refuses the late
+  result, but it cannot undo a call that has already started: the lease protects the stored state, not external systems.
+  - *Tested* with test tools and a frozen worker process, with a lease of 3 s. A task that is safe to repeat had two effects, one from each worker. A task that is not safe to repeat had its effect
+    shortly after its run had already failed with `OUTCOME_UNKNOWN`. So a person who checks the outside system at once can see "nothing happened" too early.
+  - It needs a worker that is paused for longer than its lease. Tasks that are safe to repeat still run at least once, not exactly once. Only the outside system can stop a
+    repeat, by recognising the idempotency key that the tool sends.
+- **A finished result can be lost when PostgreSQL is down, even for less than 30 s.** The tool may already have acted. The task is then recovered like that of a dead worker: it runs again, or
+  ends as `OUTCOME_UNKNOWN` or `TIMED_OUT` ([failure modes](failure-modes.md)). There are two ways to lose it:
+  - The outage is longer than the 30 s that a save waits for a database connection. Then the save fails.
+  - The outage is shorter, but the lease expires meanwhile. When the database is back, the waiting save and the recovery job race. If recovery wins, the result is refused.
+  - *Tested* on one machine with a lease of 6 s instead of 30 s, which makes the race more likely. In outages of about 3, 12 and 15 s, some results were lost and others were saved; in
+    outages of 45 s, every result that had to be saved during the outage was lost. The race was not tested with the default lease of 30 s. A short outage does not always lose a result.
 - **Limits on changes, runs and tool calls are per node and in memory.** A task that waits for a tool limit uses up an attempt.
 - **Retention deletes for good.** There is no archive or export.
 - **Tool credentials are per tool, not per workspace.** All workspaces use the same key for the same tool. The keys come from environment variables; there is no secrets manager.
@@ -228,6 +251,6 @@ The configuration has not been changed. A future correction should publish the p
 - **AI rate limit is per node and in memory.** With several nodes a workspace gets the limit on each node; a restart resets it.
 - **AI cost is an estimate** from token counts and configured list prices. If a server-side fallback answers with another model, the configured (primary) prices are still used.
 - **An AI call is not counted if the database is down when it returns** or the server stops during the call. The cost is saved right after the call, but not before it.
-- **The daily AI budget uses the same estimate** and is checked before each call, but nothing is reserved for calls that are still running. **Calls made at the same moment can go far over it.** In a test with a fake provider and a budget of USD 0.15, five proposals were sent in parallel: three were accepted and were recorded with an estimated cost of about USD 0.60, four times the budget. Later calls were refused. Treat the budget as a check before each call, not as a hard limit, and set a spending limit at the provider as well. A call that timed out is counted at its highest possible price, because nobody knows whether it was billed.
+- **The daily AI budget uses the same estimate** and is checked before each call, but nothing is reserved for calls that are still running. **Calls made at the same moment can go far over it.** In a test with a fake provider and a budget of USD 0.15, five proposals were sent in parallel: three were accepted, and the application recorded an estimated cost of about USD 0.60, four times the budget. Later calls were refused. That amount is the application's own estimate, not a bill: no real provider was called and no money was spent. What a real provider would charge was not tested. Treat the budget as a check before each call, not as a hard limit, and set a spending limit at the provider as well. A call that timed out is counted at its highest possible price, because nobody knows whether it was billed.
 - **The public demo is shared.** Its accounts are public, visitors see each other's data and nothing resets it automatically. The free host sleeps when idle, so the first visit is slow.
 - **Docker Compose**: the `db` service was run in the build environment, and its port is open to the network ([details](#the-compose-database-is-open-to-the-network-with-a-known-password)); the `kafka` profile was validated (`docker compose config`) and the same image ran under Testcontainers, but the compose service itself was not started there. The `kafka` service has no authentication and is published on the computer's network interfaces, not only on loopback, so use it only on a trusted network. The `app` container cannot use it, because the broker tells its clients to connect to `localhost:9092`. That is why Compose does not pass the Kafka settings to that container (ADR-040). The settings check (`scripts/compose-env-test.mjs`) is evidence for the tested cases, not proof of production readiness; Docker Desktop on Windows was not tested.

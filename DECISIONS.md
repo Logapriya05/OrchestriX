@@ -163,7 +163,7 @@ Each entry: context, decision, alternatives, consequences.
 - **Decision:** Sliding one-minute windows in memory for workflow changes, run starts and calls per tool, and a daily AI budget per workspace, summed from `ai_requests`. API limits answer 429 with `Retry-After`. A task over its tool's limit goes back to RETRY_WAIT until the window has room. A tool result must contain `result` and only outputs the tool declared.
 - **Alternatives:** Redis (another service to run); limits at a gateway (does not see tool calls).
 - **Consequences:** Limits are per node and reset on restart. A rate-limited try uses an attempt, so a very busy tool can use them all up. The AI budget is checked before a call and nothing is reserved, so concurrent calls can go far over it.
-- **Update (29 December 2026):** This entry used to say "slightly over". In a test with a fake provider, parallel calls reached about four times the budget ([limits](docs/known-limitations.md#simplifications-in-the-mvp)). The code did not change.
+- **Update (29 December 2026):** The sentence about the AI budget was corrected, because it had understated the problem. In a test with a fake provider, the estimated cost of parallel calls reached about four times the budget ([limits](docs/known-limitations.md#simplifications-in-the-mvp)). The code did not change.
 
 ## ADR-027 Events: a version, a dead-letter topic, and setting aside what can never be sent
 - **Context:** One event that Kafka refused blocked all later ones, a bad message blocked its partition while it was retried, and consumers could not tell event formats apart.
