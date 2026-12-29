@@ -41,7 +41,7 @@ class ThreatModelIT extends IntegrationTestBase {
     @Autowired TaskWorker worker;
 
     @Value("${orchestrix.security.jwt-secret}") String jwtSecret;
-    @Value("${spring.datasource.password:orchestrix}") String dbPassword;
+    @Value("${spring.datasource.password}") String dbPassword;
 
     // --- helpers ---------------------------------------------------------------------------------
 
@@ -169,9 +169,9 @@ class ThreatModelIT extends IntegrationTestBase {
         String prompt = prompts.workflowProposal("hello").system();
 
         for (String output : new String[] {metrics, me, badJson, prompt}) {
-            assertThat(output).doesNotContain(jwtSecret).doesNotContain("$2a$").doesNotContain("orchestrix-demo");
+            assertThat(output).doesNotContain(jwtSecret).doesNotContain("$2a$").doesNotContain("orchestrix-demo")
+                    .doesNotContain(dbPassword);
         }
-        assertThat(prompt).doesNotContain(dbPassword);
         assertThat(badJson).doesNotContain("com.fasterxml").doesNotContain("Exception").doesNotContain("at com.");
     }
 

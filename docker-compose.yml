@@ -1,5 +1,6 @@
 # Local development dependencies. The MVP needs PostgreSQL only; the backend and frontend run
 # from Maven/npm so an 8 GB laptop does not pay for extra containers.
+# Every command needs a database password first: copy .env.example to .env and set ORCHESTRIX_DB_PASSWORD (README).
 #   docker compose up -d db      start
 #   docker compose stop db       stop (keeps data)
 #   docker compose down -v       remove container AND data volume (destructive)
@@ -14,9 +15,11 @@ services:
     environment:
       POSTGRES_DB: ${ORCHESTRIX_DB_NAME:-orchestrix}
       POSTGRES_USER: ${ORCHESTRIX_DB_USER:-orchestrix}
-      POSTGRES_PASSWORD: ${ORCHESTRIX_DB_PASSWORD:-orchestrix}
+      # No default: a password in this public repository protects nothing. Used only when the volume is created.
+      POSTGRES_PASSWORD: ${ORCHESTRIX_DB_PASSWORD:?copy .env.example to .env and set ORCHESTRIX_DB_PASSWORD in it}
     ports:
-      - "${ORCHESTRIX_DB_PORT:-5432}:5432"
+      # 127.0.0.1: only programs on this computer can connect. Containers use db:5432 and do not need this port.
+      - "127.0.0.1:${ORCHESTRIX_DB_PORT:-5432}:5432"
     volumes:
       - orchestrix-db-data:/var/lib/postgresql/data
       - ./scripts/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
@@ -37,7 +40,7 @@ services:
     environment:
       ORCHESTRIX_DB_URL: jdbc:postgresql://db:5432/${ORCHESTRIX_DB_NAME:-orchestrix}
       ORCHESTRIX_DB_USER: ${ORCHESTRIX_DB_USER:-orchestrix}
-      ORCHESTRIX_DB_PASSWORD: ${ORCHESTRIX_DB_PASSWORD:-orchestrix}
+      ORCHESTRIX_DB_PASSWORD: ${ORCHESTRIX_DB_PASSWORD:?copy .env.example to .env and set ORCHESTRIX_DB_PASSWORD in it}
       # Demo accounts are opt-in, see .env.example.
       ORCHESTRIX_FLYWAY_LOCATIONS: ${ORCHESTRIX_FLYWAY_LOCATIONS:-classpath:db/migration}
       # A name without a value is passed on from your shell or .env (the shell wins). If it is set in neither, the
@@ -107,7 +110,8 @@ services:
     image: apache/kafka:3.9.2   # single-node KRaft, no ZooKeeper
     container_name: orchestrix-kafka
     ports:
-      - "9092:9092"
+      # 127.0.0.1: the broker has no authentication, so only programs on this computer may connect.
+      - "127.0.0.1:9092:9092"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller

@@ -131,8 +131,17 @@ Tools available to workflows (the whole allowlist): `text.transform`, `math.arit
 
 Prerequisites: Docker Desktop, JDK 21, Node 22.18+.
 
+First choose a database password. There is no default, and Docker Compose stops with a message until it is set:
+
+1. Copy `.env.example` to `.env` (git-ignored).
+2. Set `ORCHESTRIX_DB_PASSWORD` in it, letters and digits only. For example `openssl rand -hex 24`, or in PowerShell `[guid]::NewGuid().ToString("N")`.
+
 ```bash
 docker compose up -d db              # PostgreSQL only (256 MB limit)
+
+# The backend does not read .env, so give its shell the same password (from the repository folder).
+export ORCHESTRIX_DB_PASSWORD="$(sed -n 's/^ORCHESTRIX_DB_PASSWORD=//p' .env)"
+# PowerShell: $env:ORCHESTRIX_DB_PASSWORD = (Select-String '^ORCHESTRIX_DB_PASSWORD=(.*)' .env).Matches[0].Groups[1].Value
 
 cd backend
 ./mvnw spring-boot:run               # Windows: mvnw.cmd spring-boot:run   -> http://localhost:8080
@@ -142,10 +151,12 @@ npm install
 npm run dev                          # -> http://localhost:5173
 ```
 
-**Do not run the default Compose setup on an untrusted network.** It publishes PostgreSQL on all network interfaces of your computer (`5432:5432`), and the default
-user and password are both `orchestrix`, for a superuser account ([details](docs/known-limitations.md#the-compose-database-is-open-to-the-network-with-a-known-password)).
+PostgreSQL is published on `127.0.0.1` only, so other computers cannot connect to it ([limits](docs/known-limitations.md#the-compose-database-and-broker-are-for-this-computer-only)).
 
-The defaults work without any setup and are for local use only. The settings are listed in `.env.example`. Docker
+**Did you use this project before 29 December 2026?** Your database volume still has the old password `orchestrix`, and a new value in `.env` does not
+change it: the backend stops with `password authentication failed`. Follow [the two ways to fix it](docs/runbook.md#a-database-volume-with-the-old-password).
+
+The other defaults work without any setup and are for local use only. The settings are listed in `.env.example`. Docker
 Compose reads them from `.env`, but a backend started with Maven does not, so export the ones you change in your shell. Anywhere other
 people can reach it, set `ORCHESTRIX_JWT_SECRET` to your own long random string.
 
@@ -189,7 +200,7 @@ cd .. && node scripts/compose-env-test.mjs     # settings that reach the Compose
 node scripts/smoke-test.mjs                    # end-to-end check against a running backend with the demo accounts
 ```
 
-There are 299 backend tests: 87 unit tests and 212 integration tests on 29 December 2026. Integration tests start
+There are 314 backend tests: 93 unit tests and 221 integration tests on 29 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
 everything on each pull request and on every push to `main`. The frontend has 13 separate unit tests for the run
@@ -204,8 +215,7 @@ docker compose --profile kafka up -d       # PostgreSQL + a single KRaft broker 
 ORCHESTRIX_KAFKA_ENABLED=true ./mvnw spring-boot:run
 ```
 
-**Use this broker only on a trusted local network.** It has no authentication, and Compose publishes its port (`9092:9092`) on your computer's
-network interfaces, not only on loopback, so other computers may be able to reach it. The Kafka client has two known critical vulnerabilities that
+The broker has no authentication. Compose publishes its port on `127.0.0.1` only, so other computers cannot connect to it, but every program on yours can. The Kafka client has two known critical vulnerabilities that
 matter once Kafka is on ([decisions](docs/known-limitations.md#the-seven-critical-findings)).
 
 The outbox publisher sends committed `outbox_events` rows to the `orchestrix.events` topic

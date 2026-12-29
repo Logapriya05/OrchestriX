@@ -39,13 +39,15 @@ jobs:
   # Kills a real worker process in the middle of a task and checks that the others finish everything.
   crash-demo:
     runs-on: ubuntu-latest
+    env:
+      ORCHESTRIX_DB_PASSWORD: ci-only   # the throwaway database below
     services:
       db:
         image: postgres:16-alpine
         env:
           POSTGRES_DB: orchestrix
           POSTGRES_USER: orchestrix
-          POSTGRES_PASSWORD: orchestrix
+          POSTGRES_PASSWORD: ci-only
         ports: ["5432:5432"]
         options: --health-cmd "pg_isready -U orchestrix" --health-interval 5s --health-retries 10
     steps:
@@ -69,7 +71,7 @@ jobs:
         env:
           POSTGRES_DB: orchestrix
           POSTGRES_USER: orchestrix
-          POSTGRES_PASSWORD: orchestrix
+          POSTGRES_PASSWORD: ci-only
         ports: ["5432:5432"]
         options: --health-cmd "pg_isready -U orchestrix" --health-interval 5s --health-retries 10
     steps:
@@ -80,7 +82,7 @@ jobs:
       - name: Start the image
         run: |
           docker run -d --name demo --network host --memory 512m --memory-swap 512m \
-            -e SPRING_PROFILES_ACTIVE=demo -e PORT=10000 \
+            -e SPRING_PROFILES_ACTIVE=demo -e PORT=10000 -e ORCHESTRIX_DB_PASSWORD=ci-only \
             -e ORCHESTRIX_JWT_SECRET="$(openssl rand -base64 48)" orchestrix-demo
           timeout 120 sh -c 'until curl -fs localhost:10000/actuator/health; do sleep 2; done' || { docker logs demo; exit 1; }
       - run: curl -fs localhost:10000/ | grep -q '<title>OrchestriX</title>'

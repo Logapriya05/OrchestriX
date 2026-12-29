@@ -4,7 +4,8 @@ spring:
   datasource:
     url: ${ORCHESTRIX_DB_URL:jdbc:postgresql://localhost:5432/orchestrix}
     username: ${ORCHESTRIX_DB_USER:orchestrix}
-    password: ${ORCHESTRIX_DB_PASSWORD:orchestrix}
+    # No default password. Without the setting it is empty, and PostgreSQL refuses the connection.
+    password: ${ORCHESTRIX_DB_PASSWORD:}
     hikari:
       maximum-pool-size: ${ORCHESTRIX_DB_POOL_SIZE:8}
   jpa:

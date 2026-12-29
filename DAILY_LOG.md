@@ -529,3 +529,16 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 - All backend tests, in two parts at the same time: 87 unit + 212 integration tests, 0 failures, 0 skipped. `npm run lint`, `npm test` (13), `npm run build`: pass.
 - The same HTTP script against the old and the new build: first cancel refused in 99 of 100 rounds before and 0 of 100 after (1 worker, 25 short tasks); a permanent failure lost in 44 of 60 rounds before and 0 of 60 after. 0 deadlocks.
 - Speed without cancels, 100 runs of 25 tasks, 4 repetitions, each build measured twice in turn: 160 to 191 tasks per second before, 161 to 193 after.
+
+## 2026-12-29 (P3-03 and P3-04: local database and Kafka ports)
+
+**Done**
+- Compose publishes PostgreSQL and Kafka on `127.0.0.1` only, and the database password has no default (ADR-047). No migration, dependency or API change. Kafka's listener settings did not change.
+- The crash demo reads the password from `.env` when the shell does not have it. CI uses its own throwaway password.
+
+**Commands run and results** (Linux, Docker Engine 29.10.2; Docker Desktop on Windows was not tested)
+- From a container on another Docker network, through the computer's own address: before, a sign-in as superuser with the public password and an answer from the broker; after, both connections refused.
+- Old volume with a new password in `.env`: the backend stops with `password authentication failed`. After `\password` it accepts only the new one, and the data is still there.
+- New volume, backend on the host with Kafka on: `scripts/smoke-test.mjs` passed, 21 of 21 outbox events published, consumer lag 0. App in a container: smoke test passed. `scripts/crash-demo.mjs --auto`: passed.
+- `scripts/compose-env-test.mjs`: passed, with new checks for the two ports and the missing password. The same rules are in `ComposeEnvironmentTest` (2 new tests), which needs no Docker.
+- All backend tests, in two parts at the same time: 93 unit + 221 integration tests, 1 failure. `ThreatModelIT` compared its output with the configured password, which was now empty. The tests now configure a distinctive one, and the check covers four outputs instead of one. `ThreatModelIT` then passed.

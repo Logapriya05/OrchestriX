@@ -136,8 +136,8 @@ because one is reported for two libraries. The library versions really are affec
 - With Kafka off, the affected classes were not loaded in a local run. With Kafka on they were, so the affected code is then in use.
 - Before Kafka is switched on with a broker that is publicly reachable or not trusted, both advisories must be assessed again. In any
   deployment, use a trusted broker and restrict network access to it.
-- The optional broker in `docker-compose.yml` is Kafka 3.9.2 as well. It has no authentication and is published on the computer's network interfaces, not
-  only on loopback. Use it only for local development on a trusted network.
+- The optional broker in `docker-compose.yml` is Kafka 3.9.2 as well. It has no authentication, so it is published on `127.0.0.1` only
+  ([limits](#the-compose-database-and-broker-are-for-this-computer-only)). Use it only for local development.
 
 ### The other reports
 
@@ -165,19 +165,21 @@ This is not a clean security scan and not a complete security audit.
 
 Review the decisions again if an affected feature comes into use, if Kafka is switched on in an untrusted environment, or if a new assessment finds a way to exploit one.
 
-## The Compose database is open to the network with a known password
+## The Compose database and broker are for this computer only
 
-**Do not run the default Compose configuration on an untrusted network.** `docker-compose.yml` is meant for local development:
+Until 29 December 2026, `docker-compose.yml` published PostgreSQL and Kafka on all network interfaces, and the PostgreSQL superuser had the public
+default password `orchestrix`. Release `v0.1.0` still does. Now both ports are published on `127.0.0.1`, and there is no default password (ADR-047). What remains:
 
-- It publishes PostgreSQL as `5432:5432` (the first number can be changed with `ORCHESTRIX_DB_PORT`) and sets no loopback address. The port is therefore published on all network interfaces of the
-  computer. Whether another computer can really reach it depends on the network and the firewall.
-- The default user name and password are both `orchestrix`. They are in this public repository. That account is a PostgreSQL superuser.
-- The application and the Flyway migrations use the same account. There is no separate account with fewer rights.
+- **Every program on this computer can connect to Kafka.** It has no authentication and no encryption. PostgreSQL asks for the password.
+- **An older database volume keeps the old password** until you change it ([how](runbook.md#a-database-volume-with-the-old-password)). A container
+  created before the change also keeps the open port until `docker compose up -d` creates it again.
+- **Docker Engine older than 28.0.0** let computers on the same local network reach ports published on `127.0.0.1`
+  ([Docker's warning](https://docs.docker.com/engine/network/port-publishing/)). Use 28.0.0 or newer.
+- **The application and the Flyway migrations use the superuser account.** There is no separate account with fewer rights.
+- **The other Compose ports are still published on all network interfaces:** the app (8080), Prometheus (9090), Grafana (3000) and Jaeger (4318, 16686).
+  Prometheus and Jaeger have no sign-in, and Grafana's admin password has a public default. Start those profiles only on a trusted network.
 
-Someone who can reach the port and knows these defaults could read, change and delete everything in the database. This was found by reading the resolved Compose
-configuration and checking the account's rights; a connection from a second computer was not tried. The hosted demo does not use this Compose database.
-
-The configuration has not been changed. A future correction should publish the port on `127.0.0.1` only.
+The hosted demo does not use Compose.
 
 ## Simplifications in the MVP
 - **Several nodes were tested on one machine only** (one API process and three workers, in the crash demo). Several machines, a load balancer and PostgreSQL failover were not tested.
@@ -254,4 +256,4 @@ The configuration has not been changed. A future correction should publish the p
 - **An AI call is not counted if the database is down when it returns** or the server stops during the call. The cost is saved right after the call, but not before it.
 - **The daily AI budget uses the same estimate** and is checked before each call, but nothing is reserved for calls that are still running. **Calls made at the same moment can go far over it.** In a test with a fake provider and a budget of USD 0.15, five proposals were sent in parallel: three were accepted, and the application recorded an estimated cost of about USD 0.60, four times the budget. Later calls were refused. That amount is the application's own estimate, not a bill: no real provider was called and no money was spent. What a real provider would charge was not tested. Treat the budget as a check before each call, not as a hard limit, and set a spending limit at the provider as well. A call that timed out is counted at its highest possible price, because nobody knows whether it was billed.
 - **The public demo is shared.** Its accounts are public, visitors see each other's data and nothing resets it automatically. The free host sleeps when idle, so the first visit is slow.
-- **Docker Compose**: the `db` service was run in the build environment, and its port is open to the network ([details](#the-compose-database-is-open-to-the-network-with-a-known-password)); the `kafka` profile was validated (`docker compose config`) and the same image ran under Testcontainers, but the compose service itself was not started there. The `kafka` service has no authentication and is published on the computer's network interfaces, not only on loopback, so use it only on a trusted network. The `app` container cannot use it, because the broker tells its clients to connect to `localhost:9092`. That is why Compose does not pass the Kafka settings to that container (ADR-040). The settings check (`scripts/compose-env-test.mjs`) is evidence for the tested cases, not proof of production readiness; Docker Desktop on Windows was not tested.
+- **Docker Compose**: the `db` and `kafka` services were run on Linux with a backend on the host, and the `db` service with the app in a container ([ports and limits](#the-compose-database-and-broker-are-for-this-computer-only)). The `app` container cannot use it, because the broker tells its clients to connect to `localhost:9092`. That is why Compose does not pass the Kafka settings to that container (ADR-040). The settings check (`scripts/compose-env-test.mjs`) is evidence for the tested cases, not proof of production readiness; Docker Desktop on Windows was not tested.
