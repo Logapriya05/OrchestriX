@@ -12,6 +12,7 @@ import com.orchestrix.ai.proposal.ProposalDtos.AiCallDto;
 import com.orchestrix.ai.proposal.ProposalDtos.ProposalDto;
 import com.orchestrix.audit.Actor;
 import com.orchestrix.audit.EventRecorder;
+import com.orchestrix.common.TextLimit;
 import com.orchestrix.common.api.ApiException;
 import com.orchestrix.common.api.NulCharacters;
 import com.orchestrix.common.config.OrchestrixProperties;
@@ -185,7 +186,7 @@ public class ProposalService {
             return Outcome.failed("MALFORMED_OUTPUT"); // the database could not store it
         }
         String name = root.path("name").isTextual() ? root.path("name").asText().strip() : "AI proposed workflow";
-        name = name.isEmpty() ? "AI proposed workflow" : name.substring(0, Math.min(name.length(), 120));
+        name = name.isEmpty() ? "AI proposed workflow" : TextLimit.shorten(name, 120);
         WorkflowSpec spec;
         try {
             spec = parser.parse(root.path("workflow"));

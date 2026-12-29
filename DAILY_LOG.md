@@ -565,3 +565,18 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 - `AnthropicNoRetryIT` (3 tests) counts the complete HTTP requests that reach a local server. With one retry switched back on, all 3 fail on the number of requests (2, 3 and 2 instead of 1, 2 and 1); without it they pass.
 - All backend tests, in two parts at the same time: 95 unit + 248 integration tests, 0 failures, 0 skipped.
 - Found on the way and not changed: OkHttp, the HTTP client below the SDK, sends a request again after a redirect or a 503 with `Retry-After: 0`. The first attempt then ended with an answer from the provider, so no lost connection is hidden.
+
+## 2026-12-29 (P3-08: an emoji at the point where text is cut)
+
+**Done**
+- `notify.mock` shortened its preview with `substring(0, 500)`. With an emoji on characters 500 and 501 this kept half of it, PostgreSQL refused the output, and the task stayed RUNNING until lease recovery ended it as OUTCOME_UNKNOWN.
+- `TextLimit.shorten` cuts one char earlier in that case. It replaces the same cut in four more places, where the save worked but the text ended in a question mark: task error message, failure reason of a run, name suggested by the model, and the goal inside the built-in model's proposal. No migration, dependency or setting.
+- `TextLimitTest` (10 cases) and `EmojiAtTextLimitIT` (7 cases, real PostgreSQL).
+
+**Commands run and results**
+- Old code: 5 of the 7 cases in `EmojiAtTextLimitIT` fail, one with `invalid input syntax for type json`. The other two are an emoji that fits and one that starts after the cut.
+- All backend tests: 105 unit + 255 integration tests, 0 failures, 0 skipped.
+
+**Not changed**
+- `WorkflowSchedule.failed` (1000 chars) and the audit values in `ToolDefinition` (200 chars) use the same kind of cut. No text a user can write reaches them today: the first gets short fixed messages, the second fixed choices, allowed recipients and ids.
+- An emoji built from several characters, such as a family, can still be shortened to its first part. That is valid text and is saved.

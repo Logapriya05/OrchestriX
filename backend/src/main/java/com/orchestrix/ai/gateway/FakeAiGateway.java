@@ -10,6 +10,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.orchestrix.common.TextLimit;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -125,7 +126,7 @@ public class FakeAiGateway implements AiGateway {
                     params.put("inputFrom", previous);
                 }
             } else if (needsInput) {
-                params.put(task.get("type").equals("notify.mock") ? "message" : "text", truncate(goal, 200));
+                params.put(task.get("type").equals("notify.mock") ? "message" : "text", TextLimit.shorten(goal, 200));
             }
             tasks.add(task);
             previous = (String) task.get("id");
@@ -154,11 +155,7 @@ public class FakeAiGateway implements AiGateway {
 
     private static String nameFor(String goal) {
         String cleaned = goal.replaceAll("[^A-Za-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
-        return truncate(cleaned.isEmpty() ? "AI proposed workflow" : cleaned, 60);
-    }
-
-    private static String truncate(String s, int max) {
-        return s.length() <= max ? s : s.substring(0, max);
+        return TextLimit.shorten(cleaned.isEmpty() ? "AI proposed workflow" : cleaned, 60);
     }
 
     private static int estimateTokens(String text) {
