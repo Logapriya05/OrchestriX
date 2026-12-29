@@ -1,5 +1,6 @@
 package com.orchestrix.tool.handlers;
 
+import com.orchestrix.common.TextLimit;
 import com.orchestrix.identity.domain.WorkspaceRole;
 import com.orchestrix.tool.ParamRules;
 import com.orchestrix.tool.ToolAudit;
@@ -57,8 +58,7 @@ public class MockNotifyTool implements ToolHandler {
         if (message == null || message.isBlank()) {
             throw ToolException.permanent("INVALID_INPUT", "Message is empty");
         }
-        String preview = message.length() > 500 ? message.substring(0, 500) : message;
         return Map.of("result", "simulated " + context.params().get("channel") + " notification recorded",
-                "simulated", true, "preview", preview, "idempotencyKey", context.idempotencyKey());
+                "simulated", true, "preview", TextLimit.shorten(message, 500), "idempotencyKey", context.idempotencyKey());
     }
 }

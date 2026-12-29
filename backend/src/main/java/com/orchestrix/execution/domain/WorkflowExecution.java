@@ -1,5 +1,6 @@
 package com.orchestrix.execution.domain;
 
+import com.orchestrix.common.TextLimit;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -121,11 +122,7 @@ public class WorkflowExecution {
     }
 
     public void setFailureReason(String reason) {
-        this.failureReason = reason == null ? null : truncate(reason, 1000);
-    }
-
-    static String truncate(String s, int max) {
-        return s.length() <= max ? s : s.substring(0, max);
+        this.failureReason = reason == null ? null : TextLimit.shorten(reason, 1000);
     }
 
     public Long getId() {

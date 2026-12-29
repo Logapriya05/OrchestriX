@@ -1,5 +1,6 @@
 package com.orchestrix.execution.domain;
 
+import com.orchestrix.common.TextLimit;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
@@ -178,7 +179,7 @@ public class TaskExecution {
 
     private void recordError(String category, String message) {
         errorCategory = category;
-        errorMessage = message == null ? null : WorkflowExecution.truncate(message, 1000);
+        errorMessage = message == null ? null : TextLimit.shorten(message, 1000);
     }
 
     public boolean hasAttemptsLeft() {
