@@ -124,7 +124,7 @@ curl -s "${H[@]}" -X POST $API/approvals/1/reject  -d '{"comment":"no"}'   # 204
 curl -s "${H[@]}" -X POST $API/executions/3/cancel                          # 200, execution CANCELLED
 curl -s "${H[@]}" -X POST $API/executions/3/retry                           # 200 (OPERATOR+), 409 unless FAILED/TIMED_OUT
 ```
-Approving a run you started → `403 "You started this run, so another member has to approve it"`. Approving a run when you were the latest to retry it after someone else's rejection → `403 "You retried this run after it was rejected, so another member has to approve it"`. Deciding an approval twice → `409 "Approval is already APPROVED"`. Deciding after its `expiresAt` → `409 "Approval has expired"`. A MEMBER calling retry → `403 "This action requires the OPERATOR role"`.
+Approving a run you started → `403 "You started this run, so another member has to approve it"`. Approving a run when you were the latest to retry it after someone else's rejection → `403 "You retried this run after it was rejected, so another member has to approve it"`. Deciding an approval twice → `409 "Approval is already APPROVED"`. Deciding after its `expiresAt` → `409 "Approval has expired"`. Cancelling while many short tasks are being claimed can give `409 "The resource was changed by another request. Retry the operation."`, and the run continues ([known defect](known-limitations.md#cancelling-can-fail-while-many-short-tasks-are-being-claimed)). A MEMBER calling retry → `403 "This action requires the OPERATOR role"`.
 
 Each task also has `attempts`, one entry per try, oldest first:
 ```json
