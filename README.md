@@ -200,7 +200,7 @@ cd .. && node scripts/compose-env-test.mjs     # settings that reach the Compose
 node scripts/smoke-test.mjs                    # end-to-end check against a running backend with the demo accounts
 ```
 
-There are 340 backend tests: 95 unit tests and 245 integration tests on 29 December 2026. Integration tests start
+There are 343 backend tests: 95 unit tests and 248 integration tests on 29 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
 everything on each pull request and on every push to `main`. The frontend has 13 separate unit tests for the run

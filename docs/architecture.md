@@ -177,7 +177,14 @@ Between two runs of the job the limits still hold: the claim query skips runs pa
 Approve: lock execution → approval must be PENDING and not expired (409) → the approver must not be the person who started the run, or the latest person who retried it after someone else's rejection (403) → task WAITING_FOR_APPROVAL → READY → `advance()` (execution back to RUNNING). The service checks this, not only the page. The run remembers one retrier (`rejection_overruled_by`), and each operator retry replaces or clears it, so an earlier retrier can approve again. Who wrote the workflow or edited the schedule is not checked ([limits](known-limitations.md#the-approval-rule-is-a-limited-control)). Reject: task FAILED (`APPROVAL_REJECTED`) → execution FAILED.
 
 ### AI proposal
-`POST /workflow-proposals` (no tx while the model runs) → `PromptTemplates.workflowProposal` (versioned; goal passed as data) → `AiGateway.complete` with a timeout → short tx: save `ai_requests` with the cost → strict parse `{name, workflow}` → `WorkflowValidator.validateForRole` → second short tx: save `workflow_proposals` (PENDING_REVIEW / INVALID / FAILED). Accept re-validates with the reviewer's role and creates a DRAFT workflow.
+`POST /workflow-proposals` → `PromptTemplates.workflowProposal` (versioned; goal passed as data) → three short transactions, with the model call between the first two (ADR-048):
+
+1. **Reserve** (`AiBudget.reserve`): lock the workspace row, add up today's `ai_requests` (UTC, PENDING included), refuse with 429 if the highest estimated price does not fit, otherwise insert a PENDING row at that price. Without a budget (0) there is no lock and no check. The commit releases the lock.
+2. **Call** `AiGateway.complete` with a timeout: no transaction, no workspace lock, and nothing is sent again after a lost connection.
+3. **Settle** (`AiBudget.settle`): write the estimated cost, tokens, latency and SUCCESS or ERROR to that row. If the server stops before this, the row stays PENDING and counts.
+4. **Save the proposal**: strict parse `{name, workflow}` → `WorkflowValidator.validateForRole` → insert `workflow_proposals` (PENDING_REVIEW / INVALID / FAILED). If this fails, the settled cost stays.
+
+Accept re-validates with the reviewer's role and creates a DRAFT workflow.
 
 ### Kafka events
 `OutboxPublisher` sends `{schemaVersion: 1, eventId, eventType, aggregateType, executionId, resourceId, data}` in id order, with the trace in a `traceparent` header. An advisory lock lets one node publish at a time. If Kafka is unreachable it stops and tries again; each try can hold its transaction for up to 60 s ([known defect](known-limitations.md#kafka-an-unreachable-broker-holds-a-database-connection)). An event Kafka can never accept gets `failed_at` and is skipped. `TaskEventConsumer` checks the envelope; an unreadable event goes to `<topic>.dlt` at once, any other failure after three more tries. The publisher runs on every node with Kafka on, the consumer only on worker nodes (ADR-039).

@@ -559,3 +559,9 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 - Two servers on one database, 10 calls at once, budget 0.30: 3 accepted, 7 refused, 0.26 reserved. One server killed with `kill -9` during a call: after its restart the reservation was still there and counted.
 - The version before this change on the new schema: starts with the default settings, but not with the demo accounts configured, unless Flyway is told to ignore missing migrations (runbook).
 - Interrupting a call to a local server that never answers: on a virtual thread, which the application uses, the connection closed within 10 ms and there was no second try. On a platform thread it stayed open until the timeout.
+
+**After an independent review of the change**
+- The SDK's automatic retries are off (`maxRetries(0)`, before 1). After a lost connection, a second try that got a 429, a 5xx or a 401 made the call count as 0, although the first try may have been billed. The architecture document now describes reserve, call, settle and save (ADR-048).
+- `AnthropicNoRetryIT` (3 tests) counts the complete HTTP requests that reach a local server. With one retry switched back on, all 3 fail on the number of requests (2, 3 and 2 instead of 1, 2 and 1); without it they pass.
+- All backend tests, in two parts at the same time: 95 unit + 248 integration tests, 0 failures, 0 skipped.
+- Found on the way and not changed: OkHttp, the HTTP client below the SDK, sends a request again after a redirect or a 503 with `Retry-After: 0`. The first attempt then ended with an answer from the provider, so no lost connection is hidden.
