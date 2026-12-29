@@ -201,7 +201,7 @@ Every hour, in small transactions: delete finished runs older than 90 days with 
 |---|---|---|
 | claim | one statement + audit and outbox insert | claimed task row FOR UPDATE SKIP LOCKED |
 | tool run | none held; `email.send` updates its delivery record in short statements of its own | none held |
-| complete / approve / cancel / retry / lease recovery / time limits | one per call, re-run on a lock conflict (max 3) | `workflow_executions` row FOR NO KEY UPDATE |
+| complete / approve / cancel / retry / lease recovery / time limits | one per call, re-run on a lock conflict (max 3) | `workflow_executions` row FOR NO KEY UPDATE; whatever stops the run then also locks its tasks that have not started, by id, FOR NO KEY UPDATE |
 | renew lease | one statement | row lock on the task |
 | fire a schedule | one (a second one if the run cannot start) | `workflow_schedules` row FOR UPDATE SKIP LOCKED |
 | edit / delete a schedule | one | `workflow_schedules` row FOR NO KEY UPDATE |
@@ -211,13 +211,23 @@ Every hour, in small transactions: delete finished runs older than 90 days with 
 
 ### Two kinds of row lock
 
-- **Written by Hibernate** (`@Lock(PESSIMISTIC_WRITE)`: runs, workflows, schedule edits, member changes, proposals): on PostgreSQL, Hibernate 6.6.53 sends
+- **Written by Hibernate** (`@Lock(PESSIMISTIC_WRITE)`: runs, the waiting tasks of a run that is being stopped, workflows, schedule edits, member changes, proposals): on PostgreSQL, Hibernate 6.6.53 sends
   `FOR NO KEY UPDATE`. Two of these still wait for each other, so changes to one run happen one after the other.
 - **Written by hand** (claiming a task, firing a schedule, retention, outbox publishing): these really use `FOR UPDATE`, most with `SKIP LOCKED`.
 
 The weaker lock matters. A claim holds a task row and then inserts an audit row that refers to the run. For that foreign key PostgreSQL takes a
 `FOR KEY SHARE` lock on the run row, which `FOR UPDATE` would block and `FOR NO KEY UPDATE` does not. With `FOR UPDATE` on the run, a cancel
 could hold the run and wait for the task while a claim holds the task and waits for the run: a deadlock. Do not "correct" it to `FOR UPDATE`.
+
+### Stopping a run while workers claim its tasks
+
+A claim does not take the run lock, so holding that lock does not keep tasks from being claimed. A cancel, a permanent failure, a rejection, a time limit and lease recovery
+therefore lock the waiting tasks (BLOCKED, READY, RETRY_WAIT, WAITING_FOR_APPROVAL) after the run and before changing them (`ExecutionEngine.cancelWaitingTasks`, ADR-045):
+
+- **The claim was first:** the stop waits until the claim commits. PostgreSQL then checks the status on the current row, finds RUNNING and leaves the task out. If the claim rolls back, the task is still waiting and is cancelled.
+- **The stop was first:** `SKIP LOCKED` makes claims pass over the locked tasks and take work of other runs.
+- **No deadlock:** the order is always run, then tasks by id. A claim holds one task and never waits for the run lock.
+- **RUNNING tasks are not locked,** so their workers can still renew their leases.
 
 ## Data model (Flyway)
 

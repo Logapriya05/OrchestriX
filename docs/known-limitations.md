@@ -38,38 +38,39 @@ backend enforces this (`ExecutionEngine.decideApproval`, ADR-024), not only the 
 
 This is accepted for this MVP. Blocking authors and editors as well could leave a small team with nobody who may approve.
 
-## Cancelling can fail while many short tasks are being claimed
+## Fixed after v0.1.0: cancelling could fail while many short tasks were being claimed
 
-This is a confirmed reliability defect of release `87437c7`, found on 28 December 2026. It is not fixed. No unauthorized access and no corrupted data
-were seen in these tests.
+**Status.** Release `v0.1.0` (`87437c7`) has this defect. It was found on 28 December 2026 and corrected on 29 December 2026 in the code after that release (ADR-045).
 
-**Cause.** To cancel a run, the engine locks the run, loads its tasks and marks the waiting ones CANCELLED. Workers claim tasks without taking the run lock. A
-claim in that moment changes the version of a task, so the whole cancel is rolled back as an optimistic-lock conflict. `ConcurrencyRetry` tries three
-times in total, without waiting in between. If tasks are claimed fast enough, all three tries fail.
+**Cause.** To stop a run, the engine locked the run, read its tasks and marked the waiting ones CANCELLED. Workers claim tasks without taking the run lock, so a
+claim could change a task between the read and the write. That undid the whole transaction as an optimistic-lock conflict. `ConcurrencyRetry` tries three
+times in total, without waiting in between. With enough claims in a row, all three tries failed.
 
-**Effect 1: the cancel is refused.** The API answers `409` ("The resource was changed by another request. Retry the operation.") and the run continues. Measured over HTTP
-with the default settings on one machine, with the cancel sent right after the first task started:
+**Effect.** A cancel was refused with `409` ("The resource was changed by another request. Retry the operation.") and the run continued. A task's permanent failure could be lost
+the same way, because it also has to stop the run: the task stayed RUNNING until its lease was recovered, and then ran again, timed out or became `OUTCOME_UNKNOWN`.
+The new tests show that rejecting an approval, approval expiry, the run timeout and lease recovery could fail in the same way.
 
-| Workers | Tasks ready at the same time | First cancel refused with this 409 |
+**Correction.** After the run lock, the engine now also locks the waiting tasks before it changes them. It waits for a claim that is already in progress, leaves that task RUNNING, and
+cancels the rest. Claims that come later skip the locked tasks.
+
+Measured over HTTP on one machine with the default settings, the same script against both versions, with the cancel sent right after the first task started:
+
+| Case | Before (`2fdba53`) | After |
 |---|---|---|
-| 1 | 2, 5 or 10 `text.transform` tasks | 0 of 150 |
-| 1 | 15 `text.transform` tasks | 49 of 50 |
-| 1 | 25 `text.transform` tasks | 50 of 50, and 99 of 100 in a second series |
-| 3 | 25 `text.transform` tasks | 1 of 40 |
-| 1 | 25 test tasks of 5 ms | 12 of 100 |
-| 1 | 25 test tasks of 20 ms or 100 ms | 0 of 80 |
+| 1 worker, 15 `text.transform` tasks: first cancel refused with this 409 | 45 of 50 | 0 of 50 |
+| 1 worker, 25 `text.transform` tasks: first cancel refused | 99 of 100 | 0 of 100 |
+| 3 workers, 25 `text.transform` tasks: first cancel refused | 51 of 60 | 0 of 60 |
+| 1 worker, a permanent failure next to 24 `text.transform` tasks: failure lost | 44 of 60 | 0 of 60 |
 
-Sending the cancel again can work, but the run may finish first: in the second series 50 repeated requests cancelled the run, and 49 found it already completed.
+These numbers describe the tested cases; they are not general failure rates. `StopWhileClaimingIT` covers the defect: it forces the order of the transactions, so it fails every time without the correction.
 
-**Effect 2: a permanent failure can be lost.** When a task fails for good, the engine also has to stop the rest of the run, and the same conflict can
-discard that failure. The task then stays RUNNING until its lease expires and is recovered (30 s by default, about 33 s measured). After that, a task that
-is safe to repeat runs again if it has attempts left, and one that is not safe is marked `OUTCOME_UNKNOWN` although it had clearly failed. This happened in 27 of 150 and 10 of 125 rounds with
-24 other tasks of 5 to 20 ms, and in 0 of 35 rounds with tasks of 100 ms. It was measured with test tools, not with the tools that ship with the application.
+**What stays as it was.**
 
-**What was not affected or not tested.** The run timeout did not fail in 300 rounds. Rejecting an approval, approval expiry and lease recovery use the same code to
-stop a run, but were not tested for this. These numbers describe the tested cases only; they are not general failure rates. The automated tests do not cover this defect.
-
-**What to do.** After a `409`, look at the run. If it is still running, send the cancel again.
+- A task that a worker has already claimed is not cancelled. It finishes, its result is recorded, and an effect outside the application is not undone (ADR-007).
+- A cancel answers `409` when the run has already finished ("Execution is already COMPLETED").
+- Stopping a run waits for claims that are in progress. A claim is one short transaction, but no lock timeout is set, so a worker process that freezes in the middle of one holds the stop up until PostgreSQL
+  ends its connection. That was already so before the correction.
+- Not tested: workers on several machines, and this race with a real Kafka broker. The claim made for a Kafka event is covered without a broker.
 
 ## Kafka: an unreachable broker holds a database connection
 

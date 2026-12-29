@@ -516,3 +516,16 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 - From a scratch copy of `87437c7`, with SQL logging on: the locks on runs, workflows, schedule edits and workspaces were sent as `for no key update`, firing a schedule as `FOR UPDATE SKIP LOCKED`.
 - A throwaway test in that copy, not committed: after a second operator retried, the first retrier could approve; after the only rejecter retried, the stored retrier was cleared; the starter stayed blocked; cancelling a run closed its pending approval without a record of its own.
 - The full test suite was not run by hand for this change.
+
+## 2026-12-29 (P2-01: stopping a run while its tasks are being claimed)
+
+**Done**
+- Cancel, permanent failure, rejection, approval expiry, run timeout and lease recovery lock the waiting tasks before they cancel them (ADR-045). No migration, dependency, configuration or API change.
+- `StopWhileClaimingIT` (new, 23 tests). It keeps a transaction open, waits until PostgreSQL reports that the other one is blocked by it, and then lets it commit, so the race happens in every run of the test.
+
+**Commands run and results**
+- `StopWhileClaimingIT` on the old code: 9 of 23 failed, among them all six ways to stop a run. The other 14 cover behaviour that had to stay the same. On the new code: 23 passed, and again in 8 repetitions with two at a time.
+- Two wrong versions on purpose: the run locked with `FOR UPDATE` gave deadlocks and 3 failed tests; locking RUNNING tasks as well gave 1 failed test (the lease renewal had to wait).
+- All backend tests, in two parts at the same time: 87 unit + 212 integration tests, 0 failures, 0 skipped. `npm run lint`, `npm test` (13), `npm run build`: pass.
+- The same HTTP script against the old and the new build: first cancel refused in 99 of 100 rounds before and 0 of 100 after (1 worker, 25 short tasks); a permanent failure lost in 44 of 60 rounds before and 0 of 60 after. 0 deadlocks.
+- Speed without cancels, 100 runs of 25 tasks, 4 repetitions, each build measured twice in turn: 160 to 191 tasks per second before, 161 to 193 after.

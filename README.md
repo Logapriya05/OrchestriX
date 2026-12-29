@@ -189,7 +189,7 @@ cd .. && node scripts/compose-env-test.mjs     # settings that reach the Compose
 node scripts/smoke-test.mjs                    # end-to-end check against a running backend with the demo accounts
 ```
 
-There are 276 backend tests: 87 unit tests and 189 integration tests on 28 December 2026. Integration tests start
+There are 299 backend tests: 87 unit tests and 212 integration tests on 29 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
 everything on each pull request and on every push to `main`. The frontend has 13 separate unit tests for the run
@@ -340,7 +340,7 @@ This is a portfolio project, not a production system. The gaps that matter most:
   admin who changed the schedule that started it, can approve the run. Someone with two accounts can also approve their own run.
 - **Spring Boot 3.5:** its free support ended on 30 June 2026 ([announcement](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/), [support dates](https://api.spring.io/projects/spring-boot/generations)). This project has not been upgraded to a currently supported Spring Boot release. Four other libraries were updated separately, and known vulnerabilities remain, seven of them rated critical ([decisions and what was not checked](docs/known-limitations.md#the-seven-critical-findings)).
 - **Kafka (optional, off by default):** if the broker cannot be reached, the event publisher keeps a database connection busy for up to 60 s per try.
-- **Cancelling a run:** while many short tasks of the run are being claimed, a cancel can be refused with 409 and the run continues. This is a known defect ([tested cases](docs/known-limitations.md#cancelling-can-fail-while-many-short-tasks-are-being-claimed)).
+- **Cancelling a run in release `v0.1.0`:** while many short tasks of the run are being claimed, a cancel can be refused with 409 and the run continues. This is corrected in the code after that release ([details](docs/known-limitations.md#fixed-after-v010-cancelling-could-fail-while-many-short-tasks-were-being-claimed)). A task that has already started is never interrupted.
 - **Real services:** `email.send` is the only real integration, and it has not been tested against the real Resend service.
 - **AI:** the Claude adapter was tested against a local mock, never the real API, and no proposal quality has been measured with a real model.
 - **Accounts:** email addresses are not verified, there is no password reset, and a login token cannot be revoked before it expires.

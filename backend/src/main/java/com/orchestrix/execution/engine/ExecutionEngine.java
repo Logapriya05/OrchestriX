@@ -52,11 +52,14 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * Concurrency model:
  * - Each method that changes an execution's tasks first locks the execution row
- *   (SELECT ... FOR UPDATE), so changes within one execution are serialized.
- * - Workers claim READY tasks without that lock using a conditional UPDATE with
- *   FOR UPDATE SKIP LOCKED (see TaskClaimer); TaskExecution's @Version column turns any race
- *   between a claim and, say, a cancel into an optimistic-lock failure that ConcurrencyRetry
- *   re-runs, instead of a lost update.
+ *   (FOR NO KEY UPDATE), so changes within one execution are serialized.
+ * - Workers claim READY and RETRY_WAIT tasks without that lock using a conditional UPDATE with
+ *   FOR UPDATE SKIP LOCKED (see TaskClaimer). Whoever stops a run therefore also locks the
+ *   waiting tasks before changing them (see cancelWaitingTasks). Lock order: run, then tasks
+ *   by id. A claim holds one task and never waits for the run lock, so the two cannot deadlock.
+ * - TaskExecution's @Version column is the safety net for what is left, for example a lease
+ *   renewal during lease recovery: an optimistic-lock failure that ConcurrencyRetry re-runs,
+ *   instead of a lost update.
  * - Every transition writes an audit row and an outbox row in the same transaction.
  */
 @Service
@@ -387,15 +390,9 @@ public class ExecutionEngine {
         }
         Instant now = clock.instant();
         Actor actor = Actor.user(ctx.userId());
-        int stillRunning = 0;
-        for (TaskExecution task : loadTasks(execution)) {
-            if (CANCELLABLE.contains(task.getStatus())) {
-                task.cancel(now);
-                recordTask(execution, task, actor, "TASK_CANCELLED", Map.of());
-            } else if (task.getStatus() == TaskStatus.RUNNING) {
-                stillRunning++;
-            }
-        }
+        cancelWaitingTasks(execution, actor, Map.of(), now);
+        // Counted after the waiting tasks are locked, so no claim can change the number any more.
+        long stillRunning = tasks.countByExecutionIdAndStatus(executionId, TaskStatus.RUNNING);
         approvals.findByExecutionIdAndStatus(execution.getId(), ApprovalRequest.Status.PENDING)
                 .forEach(a -> a.cancel(now));
         execution.transitionTo(ExecutionStatus.CANCELLED, now);
@@ -502,18 +499,26 @@ public class ExecutionEngine {
             return;
         }
         Instant now = clock.instant();
-        for (TaskExecution task : loadTasks(execution)) {
-            if (CANCELLABLE.contains(task.getStatus())) {
-                task.cancel(now);
-                recordTask(execution, task, actor, "TASK_CANCELLED", Map.of("reason", taskCancelReason));
-            }
-        }
+        cancelWaitingTasks(execution, actor, Map.of("reason", taskCancelReason), now);
         approvals.findByExecutionIdAndStatus(execution.getId(), ApprovalRequest.Status.PENDING)
                 .forEach(a -> a.cancel(now));
         execution.transitionTo(finalStatus, now);
         execution.setFailureReason(reason);
         events.record(execution.getWorkspaceId(), actor, "EXECUTION_" + finalStatus.name(), "EXECUTION",
                 execution.getId(), execution.getId(), Map.of("reason", reason));
+    }
+
+    /**
+     * Cancels every task that has not started. The caller holds the run lock, which stops results,
+     * approvals and recovery, but not claims. Without the task locks, a claim that commits between
+     * reading and writing a task would undo the whole transaction, and enough claims in a row would
+     * use up every retry. A task that a worker claims first is RUNNING and is left alone.
+     */
+    private void cancelWaitingTasks(WorkflowExecution execution, Actor actor, Map<String, ?> details, Instant now) {
+        for (TaskExecution task : tasks.lockByExecutionIdAndStatusIn(execution.getId(), CANCELLABLE)) {
+            task.cancel(now);
+            recordTask(execution, task, actor, "TASK_CANCELLED", details);
+        }
     }
 
     // --- helpers -------------------------------------------------------------------------------
