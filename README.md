@@ -215,8 +215,8 @@ docker compose --profile kafka up -d       # PostgreSQL + a single KRaft broker 
 ORCHESTRIX_KAFKA_ENABLED=true ./mvnw spring-boot:run
 ```
 
-The broker has no authentication. Compose publishes its port on `127.0.0.1` only, so other computers cannot connect to it, but every program on yours can. The Kafka client has two known critical vulnerabilities that
-matter once Kafka is on ([decisions](docs/known-limitations.md#the-seven-critical-findings)).
+The broker has no authentication. Compose publishes its port on `127.0.0.1` only, so other computers cannot connect to it, but every program on yours can. Kafka 3.9.2 has two known critical vulnerabilities in the broker.
+The scanner also reports them for the client library. The optional Compose broker is Kafka 3.9.2, so it is the affected broker ([decisions](docs/known-limitations.md#the-seven-critical-findings)).
 
 The outbox publisher sends committed `outbox_events` rows to the `orchestrix.events` topic
 (keyed by execution id). A consumer on each worker node claims the task named in each "task READY" event, and an
