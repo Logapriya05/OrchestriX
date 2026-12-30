@@ -94,7 +94,7 @@ export function ExecutionPage({ id, role, user, onSwitchUser }: { id: number; ro
               <Fields value={approvalInput(e, a.taskKey)} />
               <div className="row wrap">
                 <input className="grow" placeholder="Comment (optional)" value={comment} onChange={(ev) => setComment(ev.target.value)} maxLength={500} />
-                <button disabled={busy || a.refusal !== null} onClick={() => act(() => api.approve(a.id, comment), 'Approved.')}>Approve</button>
+                <button disabled={busy || Boolean(a.refusal)} onClick={() => act(() => api.approve(a.id, comment), 'Approved.')}>Approve</button>
                 <button className="danger" disabled={busy} onClick={() => act(() => api.reject(a.id, comment), 'Rejected.')}>Reject</button>
               </div>
               {a.refusal && (
