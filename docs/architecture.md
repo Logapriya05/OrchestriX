@@ -36,9 +36,38 @@
 └───────────────┬───────────────────────────────────┬───────────────────────┘
                 │ JDBC (Hikari, 8 connections)      │ only what is switched on
 ┌───────────────▼────────────┐      ┌───────────────▼───────────────────────┐
-│ PostgreSQL 16, Flyway V1-12│      │ Kafka (events), Anthropic API (ai),   │
+│ PostgreSQL 16, Flyway V1-13│      │ Kafka (events), Anthropic API (ai),   │
 └────────────────────────────┘      │ Resend (email.send)                   │
                                     └───────────────────────────────────────┘
+```
+
+The same as a flow:
+
+```mermaid
+flowchart TB
+    UI["React UI"] -->|"REST + JWT"| API
+
+    subgraph node["Spring Boot node (one process)"]
+        API["API<br/>login, roles, workspaces"]
+        AI["AI proposals<br/>drafts only"]
+        ENGINE["Execution engine<br/>validation and state changes"]
+        WORKER["Worker<br/>4 parallel slots"]
+        JOBS["Background jobs<br/>expired leases, time limits,<br/>cron, heartbeat, cleanup"]
+        TOOLS["Allowlisted tools"]
+        OUTBOX["Outbox publisher<br/>only with Kafka on"]
+    end
+
+    API --> AI
+    API --> ENGINE
+    JOBS --> ENGINE
+    JOBS -->|"heartbeat, cleanup"| DB
+    WORKER -->|"report result"| ENGINE
+    WORKER -->|"run"| TOOLS
+    WORKER -->|"claim with lease<br/>SKIP LOCKED"| DB
+    ENGINE -->|"state and its records<br/>in one transaction"| DB[("PostgreSQL<br/>source of truth")]
+    DB -.->|"outbox events"| OUTBOX
+    OUTBOX -.->|"optional"| KAFKA["Kafka"]
+    KAFKA -.->|"task ready events"| WORKER
 ```
 
 ### What runs where

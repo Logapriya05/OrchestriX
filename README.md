@@ -2,92 +2,52 @@
 
 [![CI](https://github.com/logapriya05/orchestrix/actions/workflows/ci.yml/badge.svg)](https://github.com/logapriya05/orchestrix/actions/workflows/ci.yml)
 
-A workflow engine that keeps its state in PostgreSQL, so the progress of a run is not lost when a worker process dies.
-You define a workflow as a graph of tasks. Workers claim tasks with a lease, retry failures, and wait for a
-person before sensitive steps. AI can draft a workflow, but only a person can publish and run it.
+**A workflow engine that does not lose work when a worker dies.** You define a workflow as a graph of tasks. Workers run the tasks, retry failures, and wait for a person before sensitive steps.
+The state of every run is in PostgreSQL, so when a worker process is killed, another one takes over its task.
 
-**Java 21 · Spring Boot 4.2 · PostgreSQL 16 · React 19 + TypeScript · optional Kafka · Docker · GitHub Actions**
+**Java 21 · Spring Boot 4.2 · PostgreSQL 16 · React 19 + TypeScript · Docker · GitHub Actions**
 
-**[Open the live demo](https://orchestrix-demo.onrender.com)** and sign in as `admin@demo.local` with password
-`orchestrix-demo`. It runs on a free host that sleeps when idle, so the first visit can take over a minute.
-
-## Killing a worker in the middle of a task
+**[Open the live demo](https://orchestrix-demo.onrender.com)** and sign in as `admin@demo.local` with password `orchestrix-demo`. It runs on a free host that sleeps when idle, so the first visit can
+take over a minute. It shows an [older version](docs/known-limitations.md#simplifications-in-the-mvp) of this code.
 
 [![Worker 2 is killed while it runs a task, and worker 1 finishes that task](docs/demo/worker-crash-recovery.gif)](docs/demo/worker-crash-recovery.mp4)
 
-*The key moment at double speed. [Watch the full video](docs/demo/worker-crash-recovery.mp4) (74 seconds, uncut).* Three worker processes share 32 tasks and one of them is
-killed with `SIGKILL`. Its lease runs out, another worker takes over the task, and all 32 tasks finish.
-Run it yourself with `node scripts/crash-demo.mjs`; [how it works](docs/crash-demo.md).
+*Three workers share 32 tasks and one of them is killed with `SIGKILL`. Its claim on the task runs out, another worker takes over, and all 32 tasks finish.
+[Full video](docs/demo/worker-crash-recovery.mp4) (74 seconds, uncut), [how it works](docs/crash-demo.md).*
 
-## Measured results
-
-<!-- After a new load test, update docs/load-test.md first, then this table. -->
-| What was measured | Before | After | What changed |
-|---|---|---|---|
-| Throughput, 300 runs started at once | 460 to 477 runs/min | **2,797 to 3,703 runs/min** | Workers run 4 tasks in parallel and no longer pause between batches |
-| 95th percentile run time, same test | 35.3 to 36.5 s | **3.3 to 4.6 s** | Same change |
-| Throughput, 2,000 runs started at once (median of 5) | 3,580 runs/min | **4,762 runs/min** | A faster query for claiming the next task |
-| Slowest of those five bursts | 1,542 runs/min | **4,518 runs/min** | Same change |
-| Time until another worker takes over a killed worker's task (8 s lease) | 27 s | **8 to 11 s** | Each background job has its own thread |
-
-- **Setup:** one worker node, workflows of 4 tasks, on a 4 vCPU cloud container with a fast disk. The tasks do almost no work, so
-  the throughput and run time rows show the engine's own speed. Bursts of 300 and of 2,000 are different tests, so compare
-  each row only with itself. The limit on starting runs was raised for the 2,000 bursts. The 27 s is a single measurement.
-- **Correctness:** every run in the load tests completed, and no task ran more than once.
-- **What changed in the query:** with a long queue, it could compare every waiting task with every running workflow to pick one.
-  [How it was found and fixed](docs/claim-query.md).
-
-**Two hours with failures** (30 December 2026, simulated load on one machine): 40,442 runs while a worker and the database were killed and the AI and email services were slow.
-
-- Every accepted run completed, and no attempt started twice. 25 email runs failed first and completed after an operator's retry.
-- Updating from `v0.1.0` and back while workflows ran lost nothing, but the single API process was away for about 15 s each time.
-- Workers started tasks again 4.6 s after the database was back. A restore of 473 MB took 22 s.
-- One target of seven was missed: 98.2% of the runs started within 5 s, not 99%, because of the 90 s without a database.
-
-Targets, all results, an incident report and the defects this found: [docs/reliability-report.md](docs/reliability-report.md).
-
-The table was measured on 22 and 23 December 2026, before the later fixes. On 30 December, in another setup, the current version reached 2,692 and 2,752 runs/min with 300 runs at once, and 4,062 and
-4,358 with 2,000. In the same session the version before the Spring Boot upgrade was slightly slower.
-Method and all results: [docs/load-test.md](docs/load-test.md).
-
-## Architecture
+## How it works
 
 ```mermaid
-flowchart TB
-    UI["React UI"] -->|"REST + JWT"| API
-
-    subgraph node["Spring Boot node (one process)"]
-        API["API<br/>login, roles, workspaces"]
-        AI["AI proposals<br/>drafts only"]
-        ENGINE["Execution engine<br/>validation and state changes"]
-        WORKER["Worker<br/>4 parallel slots"]
-        JOBS["Background jobs<br/>expired leases, time limits,<br/>cron, heartbeat, cleanup"]
-        TOOLS["Allowlisted tools"]
-        OUTBOX["Outbox publisher<br/>only with Kafka on"]
-    end
-
-    API --> AI
-    API --> ENGINE
-    JOBS --> ENGINE
-    JOBS -->|"heartbeat, cleanup"| DB
-    WORKER -->|"report result"| ENGINE
-    WORKER -->|"run"| TOOLS
-    WORKER -->|"claim with lease<br/>SKIP LOCKED"| DB
-    ENGINE -->|"state and its records<br/>in one transaction"| DB[("PostgreSQL<br/>source of truth")]
-    DB -.->|"outbox events"| OUTBOX
-    OUTBOX -.->|"optional"| KAFKA["Kafka"]
-    KAFKA -.->|"task ready events"| WORKER
+flowchart LR
+    UI["React UI"] -->|"REST"| API["API<br/>checks and starts runs"]
+    API -->|"run and tasks"| DB[("PostgreSQL<br/>every state")]
+    W1["Worker 1"] -->|"claim with a lease,<br/>report the result"| DB
+    W2["Worker 2"] -->|"claim with a lease,<br/>report the result"| DB
 ```
 
-A **node** is one Spring Boot process. What has actually been run:
+1. A start writes the run and its tasks to PostgreSQL in one transaction.
+2. A worker claims a task for a limited time, its **lease**, and renews it while the task runs.
+3. If the worker dies, nobody renews the lease. It runs out, and another worker runs the task again.
+4. If the first worker was only slow and reports later, its result is refused.
 
-| Setup | Evidence |
+Everything needed for this is one Spring Boot application and one PostgreSQL. Kafka, a real AI model, real email and the monitoring tools are [optional](#optional-parts) and off by default.
+
+## Measured
+
+Simulated load and failures on one machine with 4 vCPUs. Nobody uses OrchestriX in production.
+
+| | |
 |---|---|
-| One process with API, worker and UI | The hosted demo |
-| One API process and three worker processes, on one machine, sharing one PostgreSQL | The [crash demo](docs/crash-demo.md), also in CI |
-| Several machines, a load balancer, or failover of PostgreSQL | **Not tested.** If PostgreSQL is down, nothing runs |
+| **40,442 of 40,442** | runs completed in two hours, while a worker and the database were killed and the AI and email services were slow. No attempt started twice. 25 email runs needed an operator's retry |
+| **8 to 11 s** | until another worker takes over the task of a killed worker, with a lease of 8 s (the default is 30 s) |
+| **4,062 to 4,358 runs/min** | with 2,000 runs of 4 small tasks started at once and one worker process |
 
-How the engine handles the hard parts:
+**One target of seven was missed:** 98.2% of the runs started within 5 s, not 99%, because the database was away for 90 s.
+
+[Reliability report](docs/reliability-report.md) with an incident report and the defects it found · [Two API containers behind a load balancer](docs/multi-instance-test.md) ·
+[Load test](docs/load-test.md) with the bottlenecks and their fixes
+
+## The hard parts
 
 | Problem | Approach |
 |---|---|
@@ -101,8 +61,7 @@ How the engine handles the hard parts:
 
 Tasks that are safe to repeat run **at least once**, not exactly once: one interrupted by a crash starts again, but only one result is recorded.
 
-More detail: [architecture](docs/architecture.md), [design decisions](DECISIONS.md),
-[threat model](docs/threat-model.md), [what happens when something fails](docs/failure-modes.md),
+More detail: [architecture](docs/architecture.md), [design decisions](DECISIONS.md), [threat model](docs/threat-model.md), [what happens when something fails](docs/failure-modes.md),
 [operator guide](docs/runbook.md).
 
 ## Try it in two minutes
@@ -130,7 +89,7 @@ The demo is shared, so please do not enter anything private.
 | Failure handling | Retryable vs permanent errors, bounded exponential backoff with jitter, lease renewal while a tool runs, lease-expiry recovery, stale-result fencing, cooperative cancel, operator retry, overall run timeout |
 | Approvals | Tool-level (`notify.mock`) or task-level approval gates; approve/reject API and UI; any member of the workspace can approve, except those who started the run, wrote or published its version, last changed its schedule, or retried it after a rejection ([limits](docs/known-limitations.md#the-approval-rule-is-a-limited-control)); unanswered approvals expire |
 | Audit | Changes to runs and tasks are recorded as an audit row and an outbox row in the same transaction. An operator retry is one record, not one per task; workflow changes write only the audit row ([what is recorded](docs/architecture.md#what-is-recorded)). Timeline API for each run |
-| AI | Provider-neutral `AiGateway`, deterministic fake provider, versioned prompt, call log (model, tokens, latency, outcome), proposal review (accept as draft / reject) |
+| AI drafts | Provider-neutral `AiGateway`, deterministic fake provider, versioned prompt, call log (model, tokens, latency, outcome), proposal review (accept as draft / reject) |
 | UI | React + TypeScript: workflows, versions, live run view with tasks / approvals / timeline, AI proposals, operations page |
 
 Tools available to workflows (the whole allowlist): `text.transform`, `math.arithmetic`,
@@ -219,7 +178,29 @@ late results, duplicate events and access across workspaces. Without Docker they
 everything on each pull request and on every push to `main`. A second workflow looks for known vulnerabilities on each pull request and every Monday ([what it covers](docs/known-limitations.md#what-was-not-checked)). The frontend has 13 separate unit tests for the run
 page (which task is next, where boxes and arrows go, and how long the page keeps refreshing) and five browser tests with Playwright for the main paths: sign-in and sign-out, publish and run, reject, retry and approve, a refused approval, and a second workspace.
 
-## Optional features
+## API
+
+REST under `/api/v1`, with a JWT from `/auth/login` and the workspace in `X-Workspace-Id`. Errors are RFC 7807 Problem Details.
+[All endpoints and examples](docs/api-examples.md).
+
+## Known limitations
+
+This is a portfolio project, not a production system. The gaps that matter most:
+
+- **Approvals:** the rule checks accounts, not people. Someone with two accounts can approve their own run.
+- **Dependencies:** Spring Boot 4.2 has free support until 31 December 2027. The last scan of the application found no known vulnerabilities, but the base image has some and the scanner does not see everything ([details](docs/known-limitations.md#dependencies-and-known-vulnerabilities)).
+- **Kafka (optional, off by default):** if the broker cannot be reached, the event publisher keeps a database connection busy for up to 60 s per try.
+- **Cancelling a run (defect of release `v0.1.0`):** in `v0.1.0`, a cancel could be refused with `409` while many short tasks of the run were being claimed, and the run continued. That release is unchanged and still has this defect. The code in this version contains the correction ([cause, correction and tested cases](docs/known-limitations.md#fixed-after-v010-cancelling-could-fail-while-many-short-tasks-were-being-claimed)). By design, a task that has already started is not interrupted.
+- **Real services:** `email.send` is the only real integration. One real email was sent through Resend and arrived in the inbox on 30 December 2026, with commit `3aad1f9`. Failures, retries and duplicate protection were tested only against a stand-in.
+- **AI:** the Claude adapter was tested against a local mock, never the real API, and no proposal quality has been measured with a real model.
+- **Accounts:** email addresses are not verified and there is no password reset.
+- **Several machines:** never tested. Two API and two worker containers behind a load balancer ran on one machine only.
+
+The full list is in [docs/known-limitations.md](docs/known-limitations.md).
+
+## Optional parts
+
+Each one is off until you switch it on, and the engine does not need any of them.
 
 ### Kafka
 
@@ -319,62 +300,12 @@ can be compared.
 `Dockerfile` and `render.yaml` run the API, worker and UI as one free Render service with a free Neon
 database. Steps: [docs/deployment.md](docs/deployment.md).
 
-## API
-
-Base path `/api/v1`. Sign-in, sign-up and `/auth/options` are public. Every other call needs `Authorization: Bearer <token>`,
-and all of those except `/me` and `POST /workspaces` also need `X-Workspace-Id: <id>`. Errors are RFC 7807 Problem Details.
-
-| Method | Path | Notes |
-|---|---|---|
-| POST | `/auth/login` | email + password → token |
-| POST | `/auth/logout` | ends this session on the server; the token stops working |
-| POST | `/auth/register` | creates an account and its first workspace |
-| POST | `/workspaces` | the caller becomes its ADMIN |
-| GET/POST | `/members` | list / add an existing account (ADMIN) |
-| PATCH/DELETE | `/members/{userId}` | change role / remove (ADMIN) |
-| GET | `/me` | current user and memberships |
-| GET | `/tools` | the tool allowlist with parameter docs |
-| POST/GET | `/workflows` | create (DRAFT v1) / list; `?page=0&size=50` for one page (size up to 100), total in `X-Total-Count` |
-| GET | `/workflows/{id}` | with all versions, without their definitions |
-| GET | `/workflows/{id}/versions/{n}` | one version with its definition |
-| POST | `/workflows/{id}/versions` | new immutable DRAFT version |
-| POST | `/workflows/{id}/validate?version=n` | 200 with `valid` + error list |
-| POST | `/workflows/{id}/publish?version=n` | 422 with errors if invalid |
-| POST/GET | `/workflows/{id}/executions` | start (optional `Idempotency-Key`) / list runs |
-| GET | `/executions/{id}` , `/executions/{id}/timeline` | status, tasks, approvals / audit timeline |
-| POST | `/executions/{id}/cancel` | requester or OPERATOR+ |
-| POST | `/executions/{id}/retry` | OPERATOR+, FAILED/TIMED_OUT only |
-| POST | `/approvals/{id}/approve` , `/approvals/{id}/reject` | optional comment; 403 on approve if you started or shaped the run ([rule](docs/known-limitations.md#the-approval-rule-is-a-limited-control)) |
-| POST/GET | `/schedules` | create a cron schedule / list |
-| PATCH/DELETE | `/schedules/{id}` | change, pause or delete |
-| POST/GET | `/workflow-proposals` | AI proposal from a goal / list |
-| GET | `/workflow-proposals/{id}` | |
-| POST | `/workflow-proposals/{id}/accept` , `/reject` | accept creates a DRAFT workflow |
-| GET | `/admin/executions/failed` , `/admin/workers/health` | OPERATOR+ |
-
-Full request/response examples: [docs/api-examples.md](docs/api-examples.md).
-
 ## More screenshots
 
 | | |
 |---|---|
 | ![Schedules](docs/screenshots/schedules.png) | ![AI proposals](docs/screenshots/ai-proposals.png) |
 | ![Workflow](docs/screenshots/workflow-detail.png) | ![Operations](docs/screenshots/operations.png) |
-
-## Known limitations
-
-This is a portfolio project, not a production system. The gaps that matter most:
-
-- **Approvals:** the rule checks accounts, not people. Someone with two accounts can approve their own run.
-- **Dependencies:** Spring Boot 4.2 has free support until 31 December 2027. The last scan of the application found no known vulnerabilities, but the base image has some and the scanner does not see everything ([details](docs/known-limitations.md#dependencies-and-known-vulnerabilities)).
-- **Kafka (optional, off by default):** if the broker cannot be reached, the event publisher keeps a database connection busy for up to 60 s per try.
-- **Cancelling a run (defect of release `v0.1.0`):** in `v0.1.0`, a cancel could be refused with `409` while many short tasks of the run were being claimed, and the run continued. That release is unchanged and still has this defect. The code in this version contains the correction ([cause, correction and tested cases](docs/known-limitations.md#fixed-after-v010-cancelling-could-fail-while-many-short-tasks-were-being-claimed)). By design, a task that has already started is not interrupted.
-- **Real services:** `email.send` is the only real integration. One real email was sent through Resend and arrived in the inbox on 30 December 2026, with commit `3aad1f9`. Failures, retries and duplicate protection were tested only against a stand-in.
-- **AI:** the Claude adapter was tested against a local mock, never the real API, and no proposal quality has been measured with a real model.
-- **Accounts:** email addresses are not verified and there is no password reset.
-- **Several machines:** never tested. Two API and two worker containers behind a load balancer ran on one machine only.
-
-The full list is in [docs/known-limitations.md](docs/known-limitations.md).
 
 ## About this project
 
