@@ -67,13 +67,13 @@ const definition = {
     { id: 'notify', type: 'notify.mock', params: { channel: 'SLACK', inputFrom: 'shout' }, dependsOn: ['shout', 'flaky'] },
   ],
 }
-const created = await call('POST', '/api/v1/workflows', { token: admin, body: { name: `smoke ${suffix}`, definition } })
+const created = await call('POST', '/api/v1/workflows', { token: member, body: { name: `smoke ${suffix}`, definition } })
 check('create workflow -> 201 DRAFT', created.status === 201 && created.body.versions[0].status === 'DRAFT', JSON.stringify(created.body))
 const wf = created.body.id
 
-const validated = await call('POST', `/api/v1/workflows/${wf}/validate`, { token: admin })
+const validated = await call('POST', `/api/v1/workflows/${wf}/validate`, { token: member })
 check('validate -> valid, VALIDATED', validated.body.valid === true && validated.body.versionStatus === 'VALIDATED')
-const published = await call('POST', `/api/v1/workflows/${wf}/publish`, { token: admin })
+const published = await call('POST', `/api/v1/workflows/${wf}/publish`, { token: member })
 check('publish -> PUBLISHED', published.body.status === 'PUBLISHED')
 
 const key = `smoke-${suffix}`
@@ -138,6 +138,10 @@ const accepted = await call('POST', `/api/v1/workflow-proposals/${good.body.id}/
 const aiWorkflow = (await call('GET', `/api/v1/workflows/${accepted.body.acceptedWorkflowId}`, { token: member })).body
 check('accepted proposal becomes a DRAFT workflow only', aiWorkflow.versions[0].status === 'DRAFT')
 check('AI draft cannot run before publishing', (await call('POST', `/api/v1/workflows/${aiWorkflow.id}/executions`, { token: member })).status === 409)
+
+// Signing out.
+check('sign out -> 204', (await call('POST', '/api/v1/auth/logout', { token: outsider })).status === 204)
+check('the token does not work any more', (await call('GET', '/api/v1/me', { token: outsider })).status === 401)
 
 console.log(failures === 0 ? '\nSMOKE TEST PASSED' : `\nSMOKE TEST FAILED (${failures} check(s))`)
 process.exit(failures === 0 ? 0 : 1)
