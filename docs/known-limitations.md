@@ -99,7 +99,7 @@ The way out for Spring itself is an upgrade to 4.1, whose open-source support ru
 its support ends on 31 December 2026. The upgrade is a major version, has not been started and needs its own change.
 
 Other libraries can be updated without it. A scan of the built application with Trivy on 28 December 2026 gave 47 reports. `pom.xml` now
-sets newer versions of Tomcat, Jackson, the PostgreSQL driver and OpenTelemetry, which leaves 24:
+sets newer versions of Tomcat, Jackson, the PostgreSQL driver and OpenTelemetry, which leaves 24. A new scan on 29 December 2026 gave the same 24:
 
 | Where | Reports | Why they remain |
 |---|---|---|
@@ -108,6 +108,16 @@ sets newer versions of Tomcat, Jackson, the PostgreSQL driver and OpenTelemetry,
 | Log4j API | 1 | Not updated |
 
 One of the reports fixed this way could be used without signing in: a long `tracestate` header kept the CPU busy (CVE-2026-118259 in OpenTelemetry).
+
+The sections below use these labels. A report means that a vulnerable version is present. It does not mean that the problem can be exploited here.
+
+| Label | Meaning |
+|---|---|
+| VERIFIED | Seen in a scan, a local run, a log, or the source code and configuration of this project |
+| CONDITIONAL | Possible only if the conditions named next to it are met. Not reproduced here |
+| THEORETICAL | The affected code is called, but no way to give it harmful input was found |
+| NOT REACHED | No use of the affected feature was found. This is not proof that no path exists |
+| UNVERIFIED | Not checked, or not confirmed by an official source |
 
 ### The seven critical findings
 
@@ -121,45 +131,143 @@ because one is reported for two libraries. The library versions really are affec
 | 3 | spring-webmvc 6.2.19 | CVE-2026-59313 | SSE in functional routes | Accepted as not applicable |
 | 4 | spring-boot-autoconfigure 3.5.16 | CVE-2026-59414 | A trailing slash can avoid a security rule | Accepted as not applicable |
 | 5 | spring-boot-actuator-autoconfigure 3.5.16 | CVE-2026-59414 | The same advisory, second library | Accepted as not applicable |
-| 6 | kafka-clients 3.9.2 | CVE-2026-111108 | Memory exhaustion from a false array length | Accepted residual risk |
-| 7 | kafka-clients 3.9.2 | CVE-2026-111115 | Memory exhaustion from too many tagged fields | Accepted residual risk |
+| 6 | kafka-clients 3.9.2 | CVE-2026-111108 | Memory exhaustion of the broker from a false array length | Accepted residual risk |
+| 7 | kafka-clients 3.9.2 | CVE-2026-111115 | Memory exhaustion of the broker from too many tagged fields | Accepted residual risk |
 
-**Spring (1 to 5).** "Not applicable" means that the inspection did not find the affected feature in use:
+**Spring (1 to 5), NOT REACHED.** "Not applicable" means that the inspection did not find the affected feature in use:
 
 - No XSLT view, no route that streams server-sent events and no functional route was found in the application.
-- `SecurityConfig` does not use the affected rule builders `EndpointRequest` and `PathRequest`. It lists the public paths and requires sign-in for
-  everything else. Requests without a token to protected paths with a trailing slash, such as `/actuator/env/` and `/api/v1/workflows/`, answered 401.
+- [CVE-2026-59414](https://spring.io/security/cve-2026-59414) is about rules built with `EndpointRequest` or `PathRequest`. `SecurityConfig` uses neither.
+  It lists the public paths and requires sign-in for everything else. Requests without a token to protected paths with a trailing slash,
+  such as `/actuator/env/` and `/api/v1/workflows/`, answered 401.
 
-**Kafka (6 and 7).** These are accepted risks in a library that the application ships:
+**Kafka (6 and 7).** [Kafka's own list](https://kafka.apache.org/community/cve-list/) describes both as attacks on the **broker**: a small request makes it run out of memory.
+It does not describe an attack on a client, and none was shown here. That does not rule out a risk for the client, which was not tested separately. The scanner reports the
+client library, which contains the same message classes:
 
-- The Kafka client is part of the built application, although Kafka is off by default and in the demo.
-- With Kafka off, the affected classes were not loaded in a local run. With Kafka on they were, so the affected code is then in use.
+- **Broker, CONDITIONAL.** The optional broker in `docker-compose.yml` is Kafka 3.9.2, an affected version. Any program that can connect to it may be able to
+  stop it. It has no authentication and no rules about who may write to a topic. Its port is published on `127.0.0.1` only, which keeps other computers out
+  but not the programs on this one ([limits](#the-compose-services-are-for-this-computer-only)). Use it only for local development.
+- **Client, accepted residual risk, not proven safe.** The library is part of the built application. With Kafka off, the affected classes were not loaded in a local run. With Kafka
+  on they were.
 - Before Kafka is switched on with a broker that is publicly reachable or not trusted, both advisories must be assessed again. In any
   deployment, use a trusted broker and restrict network access to it.
-- The optional broker in `docker-compose.yml` is Kafka 3.9.2 as well. It has no authentication, so it is published on `127.0.0.1` only
-  ([limits](#the-compose-services-are-for-this-computer-only)). Use it only for local development.
 
 ### The other reports
 
-The first review covered only the seven critical reports. Later on 28 December 2026 the ones below were assessed one by one too, by reading the advisories, the source code
-and the configuration. A report means that a vulnerable version is present. It does not mean that the problem can be exploited here.
+The other 17 application reports (6 high, 10 medium, 1 low) were assessed one by one on 28 December 2026 and checked again on 29 December. The second check corrected two
+earlier results: the Spring Security advisory, and LZ4, where most reports are not reached even with Kafka on.
 
-| Reports | Result |
-|---|---|
-| Application, the other 17 (6 high, 10 medium, 1 low) | 5 not applicable, because no use of the affected feature was found. 10 in the compression libraries `lz4-java` and `snappy-java` matter only with Kafka on and, for all but one, someone who can write harmful messages to the broker; the other one needs a hostile user on the same machine. 2 for one Spring Security advisory about comparisons that are not constant-time are a low remaining risk that could not be ruled out |
-| Java base image `eclipse-temurin:21-jre`, 11 high (no critical) | 5 are in a program of the image that the start command never runs. The other 6 need an attacker who already runs code inside the container, a low remaining risk |
+| Reports | Label | Result |
+|---|---|---|
+| Spring, 6 | NOT REACHED | No use of the affected features was found. This includes the 2 reports for CVE-2026-59276, explained below |
+| Log4j API, 1 (CVE-2026-49844) | NOT REACHED | No use of the affected JSON output was found |
+| `lz4-java` 1.10.1, 4 (CVE-2026-106449, -106450, -106452, -106453) | NOT REACHED | They are in classes of the library that the Kafka client does not use |
+| `lz4-java`, 1 (CVE-2026-59949) | THEORETICAL | Kafka calls the affected checksum code, but works out the ranges itself |
+| `lz4-java`, 1 (CVE-2026-106451, high) | CONDITIONAL | Needs Kafka on, LZ4 in use, and a hostile user on the same machine who shares the folder for temporary files |
+| `snappy-java` 1.1.10.5, 1 (CVE-2026-108106, high) | CONDITIONAL | Needs Kafka on and someone who can write to the topic. The Kafka client unpacks Snappy messages with `SnappyInputStream`. A small harmful message can ask for up to 2 GB of memory there |
+| `snappy-java`, 1 (CVE-2026-116590) | THEORETICAL | Kafka calls the affected method, but sets the ranges itself |
+| `snappy-java`, 2 (CVE-2026-93451, -93452, high) | NOT REACHED | Kafka does not call the affected methods |
 
-The libraries and the image were not changed, so these risks remain. Assess the Kafka reports again before Kafka is used with a broker that is public or not trusted.
+The application sends its own events without compression, and no compression class was loaded in the local run with Kafka on. That does not protect it:
+whoever writes a message chooses its compression.
+
+**The Spring Security timing advisory.** [CVE-2026-59276](https://spring.io/security/cve-2026-59276) (medium) is about secrets compared in a way that is not constant-time. An earlier version
+of this page said that it could not be ruled out. The official list names `DigestAuthenticationFilter`, `KeyBasedPersistenceTokenService`,
+`BalloonHashingPassword4jPasswordEncoder`, `Pbkdf2Password4jPasswordEncoder` and `InMemoryOAuth2AuthorizationService`. This application configures none of
+them: it checks signed JWTs and stores passwords with `BCryptPasswordEncoder`. The version is affected, the parts are NOT REACHED.
+
+### Advisories that the scanner misses
+
+Trivy did not report 24 advisories that spring.io lists for the versions used here. "Affected version" and "reachable" are different questions:
+
+- **[CVE-2026-59413](https://spring.io/security/cve-2026-59413)** (medium). **VERIFIED: affected version and response behaviour observed; no protected component details were exposed in the tested requests.** A query parameter can replace a part of an actuator path that a security rule relies on.
+  Observed in a local run, without a token, on the public address `/actuator/health/liveness`: the request with `path=readiness` returned HTTP 200 with status UP. The requests with `path=db`
+  and `path=diskSpace` returned 404. No additional component details were revealed in these requests. Other values were not tried.
+  Inferred from the source code of Spring Boot 3.5.16, not observed directly: the 200 response came from the readiness group, which is public anyway. The liveness group would give the same response.
+  The 404 responses come from `show-details: never`, which makes Spring Boot return nothing for a single component, only the overall status and the status of a group.
+  This depends on the configuration. It would matter more if component details were switched on, if a health group were added that is not meant to be public, or if another actuator endpoint with a path parameter were made public. The hosted demo was not tested.
+- **CONDITIONAL: four advisories about message headers in Spring Kafka 3.3.16.** They need Kafka on and someone who can write to the topic. Then a harmful header can make the consumer
+  run out of memory ([CVE-2026-59406](https://spring.io/security/cve-2026-59406)), stop it again after every restart ([CVE-2026-59432](https://spring.io/security/cve-2026-59432)),
+  make it look up a host name ([CVE-2026-59278](https://spring.io/security/cve-2026-59278)) or make it load a class ([CVE-2026-59401](https://spring.io/security/cve-2026-59401)).
+  `TaskEventConsumer` uses `@KafkaListener` with the affected default header mapper. None of this was reproduced. The free fixes are only in Spring Kafka 4.
+  If only the consumer stops, tasks still run through the PostgreSQL poller. But the consumer shares one process with the rest of the node, so running out of memory or threads can affect that whole node.
+- **NOT REACHED: the other 19**, in Spring Boot, Spring Framework, Spring Security, Spring Data JPA and Spring Kafka. No use of the affected features was found.
+- **UNVERIFIED: 19 more advisory numbers** that were found only on pages of third parties, and `zstd-jni` 1.5.6-4. It contains zstd 1.5.6, a version affected by CVE-2026-124851, but no official
+  statement about `zstd-jni` itself was found.
+
+This list may be incomplete.
+
+**What Kafka adds.** Kafka is off by default and in the hosted demo. When it is on, anyone who can write to the topic can try the Snappy and Spring Kafka problems above. A port on
+`127.0.0.1` is not a sign-in and does not decide who may write to a topic. Use a broker with authentication and restricted write access for anything other than local development.
+
+### Java itself (CVE-2026-114938)
+
+This is a memory error in Java's Base64 decoder. According to [Eclipse Temurin](https://adoptium.net/news/2026/11/temurin-november-2026-cspu-java4shell), an attacker without an account may be able to run code
+through it, on x64 processors with AVX-512 VBMI. Java 17 and later is affected, and the fix for Java 21 is 21.0.13.1. Trivy does not report it for this image. Java versions, as of 29 December 2026:
+
+| Where | Java | State |
+|---|---|---|
+| Image built from the `Dockerfile` in CI and locally | 21.0.13.1 | Fixed version, VERIFIED |
+| Hosted demo on Render, commit `4d7af21` | 21.0.13.1 | Fixed version, VERIFIED by the owner in the startup log |
+| CI test machines | 21.0.13+2 | Reported affected. They handle only test data of this project |
+| Maven build stage of the `Dockerfile` | 21.0.12.1 | Reported affected. It is not part of the final image |
+| Optional Kafka image `apache/kafka:3.9.2` in Compose | 21.0.10 | Reported affected. Local development only |
+| The developer's laptop | Unknown | UNVERIFIED |
+
+Which of these machines have an affected processor was not checked. To run the backend outside Docker, use Java 21.0.13.1 or newer (`java -version`).
+
+### The Java base image
+
+The scan of `eclipse-temurin:21-jre` gives 240 reports: 11 high, 217 medium and 12 low, none critical. The same problem is counted once for every installed package it is in,
+so OpenSSL alone turns 15 advisories into 45 reports.
+
+- **The 11 high reports.** 5 are in `pebble`, a program of the image that the start command never runs. The other 6 need an attacker who already runs code inside the container. For all 11
+  a fixed version is listed.
+- **The 229 medium and low reports** are 98 different advisories in 22 source packages. They were sorted one advisory at a time on 29 December 2026, from the descriptions in the scanner's
+  database. For 152 reports a fixed version exists, for 77 it does not.
+
+| Medium and low | Reports | Advisories |
+|---|---|---|
+| Installed, but no use by the running application was found | 169 | 84 |
+| In the C library (glibc), which Java loads. The conditions of the advisories were not found to be met | 40 | 10 |
+| Need an attacker who already runs code inside the container | 20 | 4 |
+
+In two local runs, with Kafka off and on, Java loaded only glibc from the packages of the image. **Not loaded in a test does not mean safe:** the runs did not cover every possible path. The image is not free of vulnerabilities.
+
+**Why it was not changed.** On 28 and 29 December 2026 the tag pointed to the same image, so building again would have changed nothing. Running `apt-get upgrade` in the `Dockerfile`, or
+moving to Alpine or another Ubuntu version, would need its own compatibility tests.
+
+### Decisions about updates
+
+As of 29 December 2026:
+
+- No dependency upgrade and no change of the base image is approved.
+- The move to Spring Boot 4 is a separate project. 13 of the 24 application reports need it: 11 for Spring and 2 for the Kafka client.
+- Updates of `snappy-java`, `lz4-java` and Log4j are possible without it and would remove the other 11. They are optional and deferred.
+
+The risks above therefore remain. Assess the Kafka reports again before Kafka is used with a broker that is public or not trusted.
 
 ### What was not checked
 
 This is not a clean security scan and not a complete security audit.
 
-- The other 229 reports for the Java base image (217 medium, 12 low) were not assessed one by one.
-- No other container image was scanned: not the images of PostgreSQL, Kafka, Prometheus, Grafana and Jaeger, not the image built from this repository's
-  `Dockerfile`, and not the one running on Render. The scanned application file was built from the released source.
-- The review read source code and configuration and checked in two local runs which classes were loaded. No exploit was tried. This
+- **The other container images were scanned on 29 December 2026, but their reports were not assessed one by one.** A scan only lists known problems and does not show that an image is safe. The critical ones are part of the totals:
+
+  | Image in Compose | Reports | Critical |
+  |---|---|---|
+  | `postgres:16-alpine` | 79 | 1 |
+  | `apache/kafka:3.9.2` | 284 | 11 |
+  | `prom/prometheus:v3.5.0` | 271 | 5 |
+  | `grafana/grafana:12.1.1` | 592 | 15 |
+  | `jaegertracing/all-in-one:1.76.0` | 259 | 5 |
+
+- The image built from this repository's `Dockerfile` was scanned: the 24 application reports and the 240 of the base image. The image running on Render was not scanned, and its digest was not checked independently.
+- No exploit was attempted. The only security probes were the limited local, unauthenticated checks for CVE-2026-59413 and CVE-2026-59414 described above. The review read advisories, source code and configuration, and checked in two local runs which classes and system libraries were loaded. This
   does not prove that no other path exists.
+- The DNS settings of the Render host, which at least one glibc advisory depends on, were not checked.
+- The real AI and email providers were not involved.
+- Some advisories were not compared with an official source. For the 98 of the base image, the scanner's database was used.
 - No dependency was upgraded during the review.
 - The scan is a snapshot. Nothing repeats it automatically.
 
