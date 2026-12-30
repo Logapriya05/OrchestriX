@@ -37,7 +37,8 @@ Run it yourself with `node scripts/crash-demo.mjs`; [how it works](docs/crash-de
 - **What changed in the query:** with a long queue, it could compare every waiting task with every running workflow to pick one.
   [How it was found and fixed](docs/claim-query.md).
 
-Measured on 22 and 23 December 2026, before the later fixes, and not repeated on the current version.
+Measured on 22 and 23 December 2026, before the later fixes. On 30 December, in another setup, the current version reached 2,692 and 2,752 runs/min with 300 runs at once, and 4,062 and
+4,358 with 2,000. In the same session the version before the Spring Boot upgrade was slightly slower.
 Method and all results: [docs/load-test.md](docs/load-test.md).
 
 ## Architecture
@@ -200,10 +201,10 @@ cd .. && node scripts/compose-env-test.mjs     # settings that reach the Compose
 node scripts/smoke-test.mjs                    # end-to-end check against a running backend with the demo accounts
 ```
 
-There are 360 backend tests: 105 unit tests and 255 integration tests on 29 December 2026. Integration tests start
+There are 380 backend tests: 105 unit tests and 275 integration tests on 30 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
-everything on each pull request and on every push to `main`. The frontend has 13 separate unit tests for the run
+everything on each pull request and on every push to `main`. A second workflow looks for known vulnerabilities on each pull request and every Monday ([what it covers](docs/known-limitations.md#what-was-not-checked)). The frontend has 13 separate unit tests for the run
 page (which task is next, where boxes and arrows go, and how long the page keeps refreshing), and no automated browser tests.
 
 ## Optional features

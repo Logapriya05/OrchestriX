@@ -87,6 +87,21 @@ tasks right after a burst, and its median was 3,639 runs/min against 3,230 for `
 session (3,089 to 3,230) are left out as well. The same first version measured higher on an earlier `main` (5bdf4f8): 4,171 before and
 5,888 after. Absolute numbers move that much between sessions, so compare only figures from the same table.
 
+## Again on Spring Boot 4.2.1
+
+Measured on 30 December 2026 to check that the upgrade (ADR-050) did not make the engine slower. "Before" is the code at 83af433 on Spring Boot 3.5.16, "after" the upgraded code. Two fresh
+databases per version, alternating, each warmed up with 100 runs. A 4 vCPU cloud container; PostgreSQL 16 ran in Docker this time, one backend (`-Xmx1g`) with 4 worker slots.
+
+| Load | Before: both results | After: both results |
+|---|---|---|
+| 300 runs at once, runs/min | 2,483 and 2,502 | 2,752 and 2,692 |
+| p95 latency | 5.0 and 4.9 s | 4.5 and 4.6 s |
+| 2,000 runs at once, runs/min | 3,894 and 3,836 | 4,358 and 4,062 |
+| p95 latency | 19.4 and 20.0 s | 17.9 and 17.8 s |
+
+The upgrade did not make it slower. Two results per version are too few to call it faster. All 9,600 runs completed and no task ran more than once.
+The older tables above come from other sessions with another PostgreSQL setup, so do not compare the numbers.
+
 ## Run it yourself
 
 Use a local backend only. The script refuses any other host.

@@ -52,3 +52,16 @@ This leaves four test workflows behind. To keep the list clean, sign in and run 
 - Do not add an uptime pinger. The worker polls the database while the app is awake, so an app that
   never sleeps would use up Neon's free monthly compute allowance (100 CU-hours on 2026-12-22).
 - Pushes to `main` are deployed after the GitHub checks pass.
+- A commit on `main` whose title contains `[skip render]` is not deployed. The next deployment includes it.
+
+## Going back
+
+If a new version does not work:
+
+1. In Render, open the service, then **Deploys**, and press **Rollback** next to the last good deployment. Render keeps the builds of a free service for 7 days, and it switches automatic
+   deployments off, so switch them on again in **Settings** afterwards ([Render's page](https://render.com/docs/rollbacks)). Or revert the commit on `main` with a pull request; this takes a full build.
+2. The database is not changed back. Flyway migrations have no undo here. If the newer version added a migration, the older one needs the setting in
+   [going back to an older version](runbook.md#going-back-to-an-older-version). Between Spring Boot 4.2.1 (ADR-050) and the version before it there is no migration.
+3. Check `/actuator/health/readiness` and sign in.
+
+Going back was tested on one machine with the same database, not on Render.

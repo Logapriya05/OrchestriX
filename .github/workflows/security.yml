@@ -1,0 +1,59 @@
+name: Security scan
+
+# Looks for known vulnerabilities in what the project ships. New advisories appear without a code change, so it also
+# runs every Monday. GitHub switches scheduled runs off after 60 days without activity in the repository.
+# It does not run on pushes to main: Render waits for the checks there, so a new advisory would stop every deployment,
+# also one that goes back to an older version.
+on:
+  pull_request:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "^22.18.0"
+      - name: Build the application
+        working-directory: backend
+        run: |
+          ./mvnw -B -q -DskipTests package
+          mkdir -p ../scan/app && cp target/orchestrix-backend-*.jar ../scan/app/
+      - name: "Application libraries: fail on HIGH or CRITICAL with a fix"
+        run: >
+          docker run --rm -v "$PWD/scan:/scan" "$TRIVY" rootfs --cache-dir /scan/cache --scanners vuln
+          --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /scan/app
+      - name: "Frontend libraries: fail on HIGH or CRITICAL, also without a fix"
+        if: always()
+        working-directory: frontend
+        run: npm audit --audit-level=high
+      - name: "Secrets in the current files: fail on any"
+        if: always()
+        run: >
+          docker run --rm -v "$PWD:/repo:ro" -v "$PWD/scan:/scan" "$TRIVY" fs --cache-dir /scan/cache --scanners secret --offline-scan
+          --secret-config /repo/.github/trivy-secret.yaml
+          --skip-dirs /repo/scan --exit-code 1 /repo
+      # Report only: these packages come with the Java base image, and only a newer image can change them.
+      - name: "Java base image: report only"
+        if: always()
+        continue-on-error: true
+        run: >
+          docker run --rm -v "$PWD/scan:/scan" "$TRIVY" image --cache-dir /scan/cache --scanners vuln
+          --severity HIGH,CRITICAL eclipse-temurin:21-jre
