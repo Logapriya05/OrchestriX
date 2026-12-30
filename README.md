@@ -87,7 +87,7 @@ How the engine handles the hard parts:
 | The person who started a run, or the latest person who retried it after someone else's rejection, tries to approve it | Refused by the backend, whatever their role. An earlier retrier is not remembered. This is a limited control: it does not check who wrote the workflow ([limits](docs/known-limitations.md#the-approval-rule-is-a-limited-control)) |
 | A slow worker reports after losing its task | The result is refused, because the worker and attempt number no longer match |
 | The process dies between saving state and publishing an event | Both are written in one transaction (outbox), and consumers ignore repeated events (inbox) |
-| An email could be sent twice after a crash | A delivery record and the provider's idempotency key stop the second send. Tested against a stand-in for Resend, not the real service |
+| An email could be sent twice after a crash | A delivery record and the provider's idempotency key stop the second send. Tested against a stand-in for Resend, not with the real service |
 | AI suggests something unsafe | It passes the same validation as a hand-written workflow, and becomes a draft that a person must publish |
 
 Tasks that are safe to repeat run **at least once**, not exactly once: one interrupted by a crash starts again, but only one result is recorded.
@@ -112,7 +112,7 @@ The demo is shared, so please do not enter anything private.
 | Area | Implemented |
 |---|---|
 | Identity | JWT login (BCrypt passwords), workspace membership with MEMBER / OPERATOR / ADMIN roles, checked from the DB on every request; sign-up and member management (off in the demo) |
-| Limits | Per workspace: workflow changes, runs, calls per tool, AI calls and a daily AI budget. Finished runs are deleted after 90 days ([data retention](docs/data-retention.md)) |
+| Limits | Per workspace: workflow changes, checks and publications, schedule changes, runs, calls per tool, AI calls and a daily AI budget. Finished runs are deleted after 90 days ([data retention](docs/data-retention.md)) |
 | Workflows | Create, list, get; immutable versions (DRAFT → VALIDATED → PUBLISHED → ARCHIVED); one published version per workflow (DB-enforced) |
 | Validation | Strict JSON schema, unique ids, allowlisted task types, per-tool parameter schemas, dependency references, cycle detection (Kahn), max 25 tasks / depth 10, role check per tool |
 | Execution | Deterministic scheduler, `SELECT … FOR UPDATE SKIP LOCKED` task claims with leases, data passing between tasks (`inputFrom`), output size limit |
@@ -201,7 +201,7 @@ cd .. && node scripts/compose-env-test.mjs     # settings that reach the Compose
 node scripts/smoke-test.mjs                    # end-to-end check against a running backend with the demo accounts
 ```
 
-There are 380 backend tests: 105 unit tests and 275 integration tests on 30 December 2026. Integration tests start
+There are 384 backend tests: 106 unit tests and 278 integration tests on 30 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
 everything on each pull request and on every push to `main`. A second workflow looks for known vulnerabilities on each pull request and every Monday ([what it covers](docs/known-limitations.md#what-was-not-checked)). The frontend has 13 separate unit tests for the run
@@ -258,7 +258,7 @@ export ORCHESTRIX_EMAIL_ALLOWED_RECIPIENTS=you@example.com   # your Resend accou
 
 If a worker crashes or the answer is lost after the email went out, the retry does not send it again
 (ADR-021). This was tested by killing the process mid-send
-against a local stand-in for Resend, not yet against the real service. The public demo cannot send email, whatever its settings say.
+against a local stand-in for Resend. With the real service, one email was sent and arrived (30 December 2026); failures and retries were not tried there. The public demo cannot send email, whatever its settings say.
 
 ### Metrics and dashboard
 
@@ -357,7 +357,7 @@ This is a portfolio project, not a production system. The gaps that matter most:
 - **Dependencies:** Spring Boot 4.2 has free support until 31 December 2027. The last scan of the application found no known vulnerabilities, but the base image has some and the scanner does not see everything ([details](docs/known-limitations.md#dependencies-and-known-vulnerabilities)).
 - **Kafka (optional, off by default):** if the broker cannot be reached, the event publisher keeps a database connection busy for up to 60 s per try.
 - **Cancelling a run (defect of release `v0.1.0`):** in `v0.1.0`, a cancel could be refused with `409` while many short tasks of the run were being claimed, and the run continued. That release is unchanged and still has this defect. The code in this version contains the correction ([cause, correction and tested cases](docs/known-limitations.md#fixed-after-v010-cancelling-could-fail-while-many-short-tasks-were-being-claimed)). By design, a task that has already started is not interrupted.
-- **Real services:** `email.send` is the only real integration, and it has not been tested against the real Resend service.
+- **Real services:** `email.send` is the only real integration. One real email was sent through Resend and arrived in the inbox on 30 December 2026, with commit `3aad1f9`. Failures, retries and duplicate protection were tested only against a stand-in.
 - **AI:** the Claude adapter was tested against a local mock, never the real API, and no proposal quality has been measured with a real model.
 - **Accounts:** email addresses are not verified, there is no password reset, and a login token cannot be revoked before it expires.
 
