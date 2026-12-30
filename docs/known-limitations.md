@@ -181,12 +181,16 @@ them: it checks signed JWTs and stores passwords with `BCryptPasswordEncoder`. T
 
 Trivy did not report 24 advisories that spring.io lists for the versions used here. "Affected version" and "reachable" are different questions:
 
-- **[CVE-2026-59413](https://spring.io/security/cve-2026-59413)** (medium). **VERIFIED: affected version and response behaviour observed; no protected component details were exposed in the tested requests.** A query parameter can replace a part of an actuator path that a security rule relies on.
-  Observed in a local run, without a token, on the public address `/actuator/health/liveness`: the request with `path=readiness` returned HTTP 200 with status UP. The requests with `path=db`
-  and `path=diskSpace` returned 404. No additional component details were revealed in these requests. Other values were not tried.
-  Inferred from the source code of Spring Boot 3.5.16, not observed directly: the 200 response came from the readiness group, which is public anyway. The liveness group would give the same response.
-  The 404 responses come from `show-details: never`, which makes Spring Boot return nothing for a single component, only the overall status and the status of a group.
-  This depends on the configuration. It would matter more if component details were switched on, if a health group were added that is not meant to be public, or if another actuator endpoint with a path parameter were made public. The hosted demo was not tested.
+- **[CVE-2026-59413](https://spring.io/security/cve-2026-59413)** (medium). **VERIFIED: affected version. A workaround in the application refuses the tested requests. The library itself is not fixed.**
+  A query parameter named `path` can replace the part of an actuator address that a security rule relies on. Spring Boot remains at 3.5.16 and has not been upgraded. The free fixes are only in 4.0.10 and 4.1.3.
+  - **Before the workaround**, in a local run without a token, on the public address `/actuator/health/liveness`: `path=readiness` returned HTTP 200 with status UP, `path=db` and `path=diskSpace` returned 404.
+    No component details were revealed in these requests, because `show-details: never` makes Spring Boot return only the overall status and the status of a group.
+  - **Workaround**, merged on 30 December 2026 as `d12f2512` ([PR 41](https://github.com/Logapriya05/OrchestriX/pull/41)): the first rule in `SecurityConfig` refuses every request under `/actuator/health` that has a `path` parameter, with 401 without a token and 403 with one.
+    `HealthPathOverrideIT` tests this with component details switched on and a group that is not public. `show-details: never` stays as a second layer.
+  - **Checked on the hosted demo**, which deployed `d12f2512` successfully on the same day: ordinary requests to the health, liveness and readiness addresses returned 200 with status UP.
+    Nine requests with a `path` parameter returned 401 without a token and 403 with one. The public answers contained the overall status and the names of the two public groups, but no component details.
+  - **Limits:** only these requests were tested on the demo, and the Render dashboard and logs were not inspected. This does not prove that the application is safe for production. The rule covers the health endpoint only,
+    so another public actuator endpoint with a path parameter would need its own check. The rule can be removed after an upgrade to a Spring Boot version with the fix.
 - **CONDITIONAL: four advisories about message headers in Spring Kafka 3.3.16.** They need Kafka on and someone who can write to the topic. Then a harmful header can make the consumer
   run out of memory ([CVE-2026-59406](https://spring.io/security/cve-2026-59406)), stop it again after every restart ([CVE-2026-59432](https://spring.io/security/cve-2026-59432)),
   make it look up a host name ([CVE-2026-59278](https://spring.io/security/cve-2026-59278)) or make it load a class ([CVE-2026-59401](https://spring.io/security/cve-2026-59401)).
@@ -265,7 +269,7 @@ This is not a clean security scan and not a complete security audit.
   | `jaegertracing/all-in-one:1.76.0` | 259 | 5 |
 
 - The image built from this repository's `Dockerfile` was scanned: the 24 application reports and the 240 of the base image. The image running on Render was not scanned, and its digest was not checked independently.
-- No exploit was attempted. The only security probes were the limited local, unauthenticated checks for CVE-2026-59413 and CVE-2026-59414 described above. The review read advisories, source code and configuration, and checked in two local runs which classes and system libraries were loaded. This
+- No exploit was attempted in this review. Its only security probes were the limited local, unauthenticated checks for CVE-2026-59413 and CVE-2026-59414 described above. The tests and live requests for the CVE-2026-59413 workaround came later. The review read advisories, source code and configuration, and checked in two local runs which classes and system libraries were loaded. This
   does not prove that no other path exists.
 - The DNS settings of the Render host, which at least one glibc advisory depends on, were not checked.
 - The real AI and email providers were not involved.
