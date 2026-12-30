@@ -24,9 +24,10 @@ public final class ExecutionDtos {
                              String errorCategory, String error) {
     }
 
+    /** refusal: why the person who asks may not approve it; null when they may, or when it is no longer pending. */
     public record ApprovalDto(Long id, Long taskExecutionId, String taskKey, String status, Long requestedBy,
                               Long decidedBy, Instant decidedAt, String decisionComment, Instant createdAt,
-                              Instant expiresAt) {
+                              Instant expiresAt, String refusal) {
     }
 
     public record ExecutionDto(Long id, Long workflowId, String workflowName, Long workflowVersionId,

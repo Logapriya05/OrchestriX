@@ -48,6 +48,10 @@ public class WorkflowSchedule {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    /** Who last changed the time, the time zone or on/off; null when nobody did since it was created. */
+    @Column(name = "updated_by")
+    private Long updatedBy;
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
@@ -79,6 +83,10 @@ public class WorkflowSchedule {
         nextFireAt = null;
         enabled = false;
         updatedAt = now;
+    }
+
+    public void changedBy(Long userId) {
+        updatedBy = userId;
     }
 
     public void fired(Instant now) {
@@ -136,6 +144,10 @@ public class WorkflowSchedule {
 
     public Long getCreatedBy() {
         return createdBy;
+    }
+
+    public Long getUpdatedBy() {
+        return updatedBy;
     }
 
     public Instant getCreatedAt() {

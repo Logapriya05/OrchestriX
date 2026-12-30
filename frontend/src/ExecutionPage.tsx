@@ -53,6 +53,7 @@ export function ExecutionPage({ id, role, user, onSwitchUser }: { id: number; ro
   async function switchTo(email: string) {
     await act(async () => {
       const result = await api.login(email, 'orchestrix-demo')
+      await api.logout()
       session.save(result.token, session.workspace() ?? result.user.workspaces[0].id)
       onSwitchUser(result.user)
     }, `You are now ${email}.`)
@@ -93,11 +94,11 @@ export function ExecutionPage({ id, role, user, onSwitchUser }: { id: number; ro
               <Fields value={approvalInput(e, a.taskKey)} />
               <div className="row wrap">
                 <input className="grow" placeholder="Comment (optional)" value={comment} onChange={(ev) => setComment(ev.target.value)} maxLength={500} />
-                <button disabled={busy || a.requestedBy === user.id} onClick={() => act(() => api.approve(a.id, comment), 'Approved.')}>Approve</button>
+                <button disabled={busy || a.refusal !== null} onClick={() => act(() => api.approve(a.id, comment), 'Approved.')}>Approve</button>
                 <button className="danger" disabled={busy} onClick={() => act(() => api.reject(a.id, comment), 'Rejected.')}>Reject</button>
               </div>
-              {a.requestedBy === user.id && (
-                <span className="row wrap">You started this run, so another member has to approve it.
+              {a.refusal && (
+                <span className="row wrap">{a.refusal}.
                   {demoPartner && <button className="link" disabled={busy} onClick={() => switchTo(demoPartner)}>Continue as {demoPartner}</button>}</span>
               )}
             </div>

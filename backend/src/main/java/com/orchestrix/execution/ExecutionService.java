@@ -12,12 +12,14 @@ import com.orchestrix.execution.ExecutionDtos.ExecutionDto;
 import com.orchestrix.execution.ExecutionDtos.ExecutionSummary;
 import com.orchestrix.execution.ExecutionDtos.TaskDto;
 import com.orchestrix.execution.ExecutionDtos.TimelineEntry;
+import com.orchestrix.execution.domain.ApprovalRequest;
 import com.orchestrix.execution.domain.ApprovalRequestRepository;
 import com.orchestrix.execution.domain.ExecutionStatus;
 import com.orchestrix.execution.domain.TaskExecution;
 import com.orchestrix.execution.domain.TaskExecutionRepository;
 import com.orchestrix.execution.domain.WorkflowExecution;
 import com.orchestrix.execution.domain.WorkflowExecutionRepository;
+import com.orchestrix.execution.engine.ApprovalRule;
 import com.orchestrix.execution.engine.ConcurrencyRetry;
 import com.orchestrix.execution.engine.ExecutionEngine;
 import com.orchestrix.identity.WorkspaceContext;
@@ -47,12 +49,14 @@ public class ExecutionService {
     private final AuditEventRepository audit;
     private final ObjectMapper mapper;
     private final OrchestrixMetrics metrics;
+    private final ApprovalRule approvalRule;
 
     public ExecutionService(ExecutionEngine engine, ConcurrencyRetry retry, WorkflowExecutionRepository executions,
                             TaskExecutionRepository tasks, ApprovalRequestRepository approvals,
                             WorkflowDefinitionRepository workflows, WorkflowVersionRepository versions,
                             AuditEventRepository audit, ObjectMapper mapper,
-                            OrchestrixMetrics metrics) {
+                            OrchestrixMetrics metrics, ApprovalRule approvalRule) {
+        this.approvalRule = approvalRule;
         this.engine = engine;
         this.retry = retry;
         this.executions = executions;
@@ -122,10 +126,14 @@ public class ExecutionService {
                 read(t.getOutputJson()), t.getErrorCategory(), t.getErrorMessage(), t.getLeaseOwner(),
                 t.getLeaseExpiresAt(), t.getNextAttemptAt(), t.getStartedAt(), t.getCompletedAt(),
                 attempts.getOrDefault(t.getId(), List.of()))).toList();
-        List<ApprovalDto> approvalDtos = approvals.findByExecutionIdOrderByIdAsc(executionId).stream()
+        List<ApprovalRequest> requests = approvals.findByExecutionIdOrderByIdAsc(executionId);
+        String refusal = requests.stream().anyMatch(a -> a.getStatus() == ApprovalRequest.Status.PENDING)
+                ? approvalRule.refusal(execution, ctx.userId()).orElse(null) : null;
+        List<ApprovalDto> approvalDtos = requests.stream()
                 .map(a -> new ApprovalDto(a.getId(), a.getTaskExecutionId(), keys.get(a.getTaskExecutionId()),
                         a.getStatus().name(), a.getRequestedBy(), a.getDecidedBy(), a.getDecidedAt(),
-                        a.getDecisionComment(), a.getCreatedAt(), a.getExpiresAt()))
+                        a.getDecisionComment(), a.getCreatedAt(), a.getExpiresAt(),
+                        a.getStatus() == ApprovalRequest.Status.PENDING ? refusal : null))
                 .toList();
         return new ExecutionDto(execution.getId(), execution.getWorkflowId(), workflowName(execution.getWorkflowId()),
                 execution.getWorkflowVersionId(), versionNumber(execution.getWorkflowVersionId()),

@@ -165,7 +165,7 @@ public class WorkflowService {
             previous.archive();
             versions.saveAndFlush(previous); // flush first: the partial unique index allows one PUBLISHED row
         });
-        version.publish(now);
+        version.publish(ctx.userId(), now);
         workflow.touch(now);
         events.audit(ctx.workspaceId(), Actor.user(ctx.userId()), "WORKFLOW_PUBLISHED", "WORKFLOW", workflowId, null,
                 Map.of("versionNumber", version.getVersionNumber()));

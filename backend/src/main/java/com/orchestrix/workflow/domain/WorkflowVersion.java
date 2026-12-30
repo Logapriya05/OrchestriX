@@ -54,6 +54,10 @@ public class WorkflowVersion {
     @Column(name = "published_at")
     private Instant publishedAt;
 
+    /** Null for a version that was published before this was recorded and has no audit entry. */
+    @Column(name = "published_by")
+    private Long publishedBy;
+
     protected WorkflowVersion() {
     }
 
@@ -78,12 +82,13 @@ public class WorkflowVersion {
         }
     }
 
-    public void publish(Instant now) {
+    public void publish(Long userId, Instant now) {
         if (status != VersionStatus.VALIDATED) {
             throw new IllegalStateException("Only a VALIDATED version can be published, was " + status);
         }
         status = VersionStatus.PUBLISHED;
         publishedAt = now;
+        publishedBy = userId;
     }
 
     public void archive() {
@@ -116,6 +121,14 @@ public class WorkflowVersion {
 
     public String getValidationErrors() {
         return validationErrors;
+    }
+
+    public Long getCreatedBy() {
+        return createdBy;
+    }
+
+    public Long getPublishedBy() {
+        return publishedBy;
     }
 
     public Instant getCreatedAt() {

@@ -51,6 +51,8 @@ export interface Approval {
   id: number; taskExecutionId: number; taskKey: string; status: string; requestedBy: number
   decidedBy: number | null; decidedAt: string | null; decisionComment: string | null; createdAt: string
   expiresAt: string | null
+  /** Why the signed-in user may not approve it; null when they may. */
+  refusal: string | null
 }
 
 export interface Execution {
@@ -188,6 +190,8 @@ async function requestPage<T>(path: string, page: number, size: number): Promise
 
 export const api = {
   login: (email: string, password: string) => request<LoginResponse>('POST', '/api/v1/auth/login', { email, password }),
+  /** Ends the session on the server. Signing out goes on without an answer: the token then expires on its own. */
+  logout: () => request<void>('POST', '/api/v1/auth/logout').catch(() => {}),
   authOptions: () => request<{ selfService: boolean; demoAccountsEnabled: boolean }>('GET', '/api/v1/auth/options'),
   register: (email: string, password: string, displayName: string) =>
     request<void>('POST', '/api/v1/auth/register', { email, password, displayName }),

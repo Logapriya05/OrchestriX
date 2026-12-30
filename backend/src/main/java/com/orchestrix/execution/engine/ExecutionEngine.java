@@ -85,12 +85,14 @@ public class ExecutionEngine {
     private final Clock clock;
     private final OrchestrixProperties.Limits limits;
     private final RunTracing tracing;
+    private final ApprovalRule approvalRule;
 
     public ExecutionEngine(WorkflowExecutionRepository executions, TaskExecutionRepository tasks,
                            ApprovalRequestRepository approvals, WorkflowDefinitionRepository workflows,
                            WorkflowVersionRepository versions, WorkflowSpecParser parser, WorkflowValidator validator,
                            ToolRegistry tools, RetryPolicy retryPolicy, EventRecorder events, ObjectMapper mapper, Clock clock,
-                           OrchestrixProperties properties, RunTracing tracing) {
+                           OrchestrixProperties properties, RunTracing tracing, ApprovalRule approvalRule) {
+        this.approvalRule = approvalRule;
         this.tracing = tracing;
         this.executions = executions;
         this.tasks = tasks;
@@ -139,8 +141,12 @@ public class ExecutionEngine {
      * together. The unique (schedule_id, scheduled_for) index is the last guard against a double fire.
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public Long startScheduled(WorkspaceContext creator, Long workflowId, Long scheduleId, Instant scheduledFor) {
-        return create(creator, workflowId, null, scheduleId, scheduledFor);
+    public Long startScheduled(WorkspaceContext creator, Long workflowId, Long scheduleId, Instant scheduledFor, Long changedBy) {
+        Long executionId = create(creator, workflowId, null, scheduleId, scheduledFor);
+        if (changedBy != null) {
+            approvalRule.exclude(executionId, changedBy, ApprovalRule.Exclusion.SCHEDULE_CHANGED);
+        }
+        return executionId;
     }
 
     private Long create(WorkspaceContext ctx, Long workflowId, String idempotencyKey, Long scheduleId, Instant scheduledFor) {
@@ -327,10 +333,8 @@ public class ExecutionEngine {
     // --- human actions -------------------------------------------------------------------------
 
     /**
-     * Any member of the workspace may decide, except that nobody may approve a run they started
-     * themselves: the gate exists to get a second person's agreement. Rejecting your own request is
-     * allowed, because it only stops work that you could also cancel. For the same reason, whoever
-     * retried a run that somebody else had rejected needs another person to approve it.
+     * Any member of the workspace may reject. Approving is refused to everyone who decided what the run does or
+     * that it runs, see ApprovalRule.
      */
     @Transactional
     public void decideApproval(WorkspaceContext ctx, Long approvalId, boolean approved, String comment) {
@@ -346,11 +350,10 @@ public class ExecutionEngine {
             // The deadline job has not processed it yet; a late decision must not slip through.
             throw ApiException.conflict("Approval has expired");
         }
-        if (approved && approval.getRequestedBy().equals(ctx.userId())) {
-            throw ApiException.forbidden("You started this run, so another member has to approve it");
-        }
-        if (approved && ctx.userId().equals(execution.getRejectionOverruledBy())) {
-            throw ApiException.forbidden("You retried this run after it was rejected, so another member has to approve it");
+        if (approved) {
+            approvalRule.refusal(execution, ctx.userId()).ifPresent(reason -> {
+                throw ApiException.forbidden(reason);
+            });
         }
         TaskExecution task = tasks.findById(approval.getTaskExecutionId()).orElseThrow();
         Actor actor = Actor.user(ctx.userId());
@@ -422,9 +425,11 @@ public class ExecutionEngine {
                 reset++;
             }
         }
-        boolean overrules = approvals.findByExecutionIdAndStatus(executionId, ApprovalRequest.Status.REJECTED).stream()
-                .anyMatch(rejection -> !ctx.userId().equals(rejection.getDecidedBy()));
-        execution.setRejectionOverruledBy(overrules ? ctx.userId() : null);
+        if (approvals.findByExecutionIdAndStatus(executionId, ApprovalRequest.Status.REJECTED).stream()
+                .anyMatch(rejection -> !ctx.userId().equals(rejection.getDecidedBy()))) {
+            execution.setRejectionOverruledBy(ctx.userId());
+            approvalRule.exclude(executionId, ctx.userId(), ApprovalRule.Exclusion.REJECTION_OVERRULED);
+        }
         execution.extendDeadline(now.plus(limits.executionTimeout()));
         execution.transitionTo(ExecutionStatus.RUNNING, now);
         events.record(execution.getWorkspaceId(), actor, "EXECUTION_RETRIED", "EXECUTION", execution.getId(),
