@@ -12,23 +12,27 @@
 This is a review of known vulnerabilities in third-party parts of OrchestriX. It is not a complete security audit, not a penetration test
 and not proof that the application is secure.
 
+**Update, 30 December 2026, after this assessment.** [PR 41](https://github.com/Logapriya05/OrchestriX/pull/41) (`d12f2512`) added a workaround for CVE-2026-59413 to the application, and the hosted demo deployed that commit successfully.
+The library is not fixed: Spring Boot remains at 3.5.16 and has not been upgraded. The statements about this CVE below were updated, with details in [section B](#spring-advisories-that-the-scanner-misses).
+Everything else still describes `d70bb85` and the deployment `4d7af21`. The Java version of the new deployment was not checked.
+
 ## A. Executive summary
 
 **Outcome.** No finding was shown to be exploitable in this application, but no exploit was attempted either. The vulnerable library versions are still in the application.
-One flaw is confirmed to be reachable without signing in: CVE-2026-59413 in Spring Boot. In the few requests that were tried, it exposed no component details.
+One flaw was confirmed to be reachable without signing in: CVE-2026-59413 in Spring Boot. In the few requests that were tried, it exposed no component details. Since PR 41 the application refuses the tested requests. The affected library remains.
 
 **Scope.** The Java libraries of the application, its Java base image, the Java runtime, the frontend packages, and the optional images in `docker-compose.yml`.
 
 | | What |
 |---|---|
 | Fixed | The Java runtime in the built image, the hosted demo and the owner's Temurin installation has the fix for CVE-2026-114938. Earlier library updates cut the application reports from 47 to 24 ([PR 28](https://github.com/Logapriya05/OrchestriX/pull/28)). All Compose ports are limited to `127.0.0.1` ([PR 35](https://github.com/Logapriya05/OrchestriX/pull/35)) |
-| Documented, not fixed | The other 24 application reports, 24 Spring advisories that the scanner misses, CVE-2026-59378, 240 base image reports |
-| Verified | Scan counts, Java versions, which classes and system libraries Java loaded in two local runs, the behaviour of CVE-2026-59413 for three values |
+| Documented, not fixed | The other 24 application reports, 24 Spring advisories that the scanner misses (one of them, CVE-2026-59413, has a workaround), CVE-2026-59378, 240 base image reports |
+| Verified | Scan counts, Java versions, which classes and system libraries Java loaded in two local runs, the behaviour of CVE-2026-59413 for three values, and later the workaround for the requests listed in section B |
 | Deferred | Updates of Snappy, LZ4 and Log4j, any change of the base image, and Spring Boot 4 |
 
 **Does a confirmed exploitable vulnerability remain?** None was demonstrated. That is not the same as "none exists":
 
-- CVE-2026-59413 is present and reachable. Only three values were tried, only on a local copy.
+- CVE-2026-59413 is still present in the library. A workaround refuses the tested requests, but not every possible request was tried.
 - With Kafka switched on, several more advisories may become reachable. Kafka is off by default and in the hosted demo.
 - Spring Boot 3.5 has had no free security fixes since 30 June 2026.
 
@@ -52,7 +56,7 @@ so the lists may be incomplete. [Section G](#what-was-not-tested) lists what was
 | Source review | Application code, configuration, library code and advisories were read |
 | Local run | The image was built from the `Dockerfile` and run with Kafka off and with Kafka on. For the build, only the build stages were adapted to the network of the test machine |
 | Integration tests | The normal test suite, including tests with a real PostgreSQL and a real Kafka broker. It tests correct behaviour. It does not test any advisory |
-| Live host | Health and the list of deployments. No security request was sent to the hosted demo |
+| Live host | Health and the list of deployments. No security request was sent to the hosted demo during the assessment. The requests listed in section B were sent after PR 41 |
 
 ## B. Application libraries
 
@@ -132,7 +136,7 @@ and they are a different group from the 19 numbers from third-party pages in [F5
 
 | Result | Advisories |
 |---|---|
-| CONFIRMED REACHABLE (1) | Spring Boot: CVE-2026-59413 |
+| CONFIRMED REACHABLE (1) | Spring Boot: CVE-2026-59413, before the workaround in PR 41 |
 | CONDITIONAL (4) | Spring Kafka 3.3.16: CVE-2026-59278, -59401, -59406, -59432 |
 | NOT REACHED (19) | Spring Boot: CVE-2026-59372, -59409, -59411. Spring Framework: CVE-2026-59283, -59314, -59374, -59389, -59398, -59429, -59430, -59431, -59451, -123889, -123896, -123897. Spring Security: CVE-2026-59329. Spring Data JPA: CVE-2026-47834. Spring Kafka: CVE-2026-59317, -59399 |
 
@@ -142,10 +146,21 @@ It is not one of the 24 above.
 
 **[CVE-2026-59413](https://spring.io/security/cve-2026-59413) (medium).** A query parameter can replace a part of an actuator path that a security rule relies on.
 
-- Observed, local run, no token, public address `/actuator/health/liveness`: `path=readiness` returned HTTP 200 with status UP. `path=db` and `path=diskSpace` returned 404. No component details were exposed in these requests.
+- Observed before the workaround, local run, no token, public address `/actuator/health/liveness`: `path=readiness` returned HTTP 200 with status UP. `path=db` and `path=diskSpace` returned 404. No component details were exposed in these requests.
 - Inferred from the source code of Spring Boot 3.5.16: the 200 response came from the readiness group, which is public anyway, and the 404 responses come from `show-details: never`.
-- Not tested: other values, and the hosted demo.
-- It is not fixed. The free fixes are only in Spring Boot 4.0.10 and 4.1.3.
+- **Workaround in the application**, merged as `d12f2512` ([PR 41](https://github.com/Logapriya05/OrchestriX/pull/41)): `SecurityConfig` refuses every request under `/actuator/health` that has a `path` parameter. `HealthPathOverrideIT` tests this with component details switched on and a group that is not public.
+- Observed on the hosted demo after it deployed `d12f2512`, 30 December 2026:
+
+  | Request | Without a token | With a token |
+  |---|---|---|
+  | `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` | 200, status UP | 200 |
+  | `/actuator/health/liveness?t=1` (another parameter) | 200, status UP | 200 |
+  | Nine health requests with a `path` parameter, one with an encoded name | 401 | 403 |
+  | `/actuator/health/db`, `/actuator/health/diskSpace` | 401 | 404 |
+
+  The public answers contained the overall status and the names of the two public groups, but no component details.
+- Not tested: other requests on the hosted demo. The Render dashboard and logs were not inspected. These results do not prove that the application is safe for production.
+- **The library itself is not fixed.** Spring Boot remains at 3.5.16 and has not been upgraded. The free fixes are only in Spring Boot 4.0.10 and 4.1.3. The rule covers the health endpoint only and can be removed after such an upgrade.
 
 **Spring Kafka.** The four advisories need Kafka on and someone who can write to the topic. A harmful message header can then make the consumer run out of memory, stop again after every restart, look up a host name
 or load a class. `TaskEventConsumer` uses the affected default header mapper. Nothing was reproduced.
@@ -310,7 +325,7 @@ These are two different questions:
 |---|---|
 | Kafka client library: CVE-2026-111108, CVE-2026-111115 | **Accepted residual risk**, owner, 28 December 2026 |
 | CVE-2026-47884, -47890, -59313, -59414 | **Accepted as not applicable**, owner, 28 December 2026 |
-| CVE-2026-59413 | Open. Not yet accepted |
+| CVE-2026-59413 | Workaround applied with the owner's approval, 30 December 2026. The library is still affected, and this remaining risk is open. Not yet accepted |
 | Spring Kafka (4), Snappy CVE-2026-108106, LZ4 CVE-2026-106451 | Open while Kafka can be switched on. Not yet accepted |
 | LZ4 CVE-2026-59949, Snappy CVE-2026-116590 | Open, theoretical. Not yet accepted |
 | The other NOT REACHED findings | Open: the versions are still affected. Not yet accepted |
@@ -331,7 +346,7 @@ Three separate questions, one column each:
 
 | Finding | Count | Technical result | Owner's decision | Remediation |
 |---|---|---|---|---|
-| CVE-2026-59413 | 1 advisory | CONFIRMED REACHABLE, no exposure seen in three requests | Open, not yet accepted | Deferred with Spring Boot 4 |
+| CVE-2026-59413 | 1 advisory | CONFIRMED REACHABLE before PR 41, no exposure seen in three requests. The tested requests are now refused | Remaining risk open, not yet accepted | **Workaround** in PR 41. Library fix deferred with Spring Boot 4 |
 | Snappy CVE-2026-108106, LZ4 CVE-2026-106451 | 2 reports | CONDITIONAL | Open, not yet accepted | Deferred |
 | Spring Kafka headers | 4 advisories | CONDITIONAL | Open, not yet accepted | Deferred with Spring Boot 4 |
 | Kafka broker in Compose: CVE-2026-111108, CVE-2026-111115 | 2 advisories | CONDITIONAL | Open, not yet accepted | None planned |
@@ -357,7 +372,7 @@ Three separate questions, one column each:
 
 ### Remaining risk in short
 
-With Kafka off, the most relevant points are CVE-2026-59413 and the missing free fixes for Spring Boot 3.5. With Kafka on, the main risk is someone who can write to the topic.
+With Kafka off, the most relevant points are the missing free fixes for Spring Boot 3.5 and CVE-2026-59413, which has a workaround but is still in the library. With Kafka on, the main risk is someone who can write to the topic.
 Who can write is decided by the broker, and the Compose broker does not check it.
 
 ### Next steps
@@ -373,7 +388,7 @@ No dependency update is recommended now on the basis of this evidence. What make
 ### What was not tested
 
 - No exploit was attempted. In this assessment, the only security probes were the limited local, unauthenticated checks for CVE-2026-59413 and CVE-2026-59414.
-- The hosted demo was not tested for any advisory, and its image was not scanned.
+- The hosted demo was not tested for any advisory except CVE-2026-59413 after PR 41, with the requests listed in [section B](#spring-advisories-that-the-scanner-misses). Its image was not scanned.
 - No harmful Kafka message or header was sent.
 - The two local runs do not cover every path of the application.
 - The real AI and email providers were not involved.
@@ -383,7 +398,7 @@ No dependency update is recommended now on the basis of this evidence. What make
 ## Evidence
 
 Public: the repository at `d70bb85`, PRs [28](https://github.com/Logapriya05/OrchestriX/pull/28), [35](https://github.com/Logapriya05/OrchestriX/pull/35), [36](https://github.com/Logapriya05/OrchestriX/pull/36),
-[38](https://github.com/Logapriya05/OrchestriX/pull/38) and [39](https://github.com/Logapriya05/OrchestriX/pull/39) with their CI logs, the [known limitations](../known-limitations.md#spring-boot-35-has-no-free-support-any-more),
+[38](https://github.com/Logapriya05/OrchestriX/pull/38), [39](https://github.com/Logapriya05/OrchestriX/pull/39) and, for the update, [41](https://github.com/Logapriya05/OrchestriX/pull/41) with their CI logs, the [known limitations](../known-limitations.md#spring-boot-35-has-no-free-support-any-more),
 the [threat model](../threat-model.md) and the linked advisories.
 
 Kept by the owner outside this repository: the raw scan results, the list of all 240 base image reports, the dependency tree, the review reports of PR 36 and PR 37, the startup log of the hosted demo and the record of the Java update on the laptop.
