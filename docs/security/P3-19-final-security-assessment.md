@@ -9,6 +9,9 @@
 | Release tag | `v0.1.0` = `87437c7237684d86f445a29de2ec4db761857fd5`, unchanged |
 | Status | Findings documented. Most risks remain open and are not accepted (section F) |
 
+**Update, 30 December 2026:** after this assessment, the application moved to Spring Boot 4.2.1 and the optional broker to Kafka 4.4.0 (ADR-050). A new scan of the application gives 0 reports.
+The text below describes the versions before that ([current state](../known-limitations.md#dependencies-and-known-vulnerabilities)).
+
 This is a review of known vulnerabilities in third-party parts of OrchestriX. It is not a complete security audit, not a penetration test
 and not proof that the application is secure.
 
@@ -398,7 +401,7 @@ No dependency update is recommended now on the basis of this evidence. What make
 ## Evidence
 
 Public: the repository at `d70bb85`, PRs [28](https://github.com/Logapriya05/OrchestriX/pull/28), [35](https://github.com/Logapriya05/OrchestriX/pull/35), [36](https://github.com/Logapriya05/OrchestriX/pull/36),
-[38](https://github.com/Logapriya05/OrchestriX/pull/38), [39](https://github.com/Logapriya05/OrchestriX/pull/39) and, for the update, [41](https://github.com/Logapriya05/OrchestriX/pull/41) with their CI logs, the [known limitations](../known-limitations.md#spring-boot-35-has-no-free-support-any-more),
+[38](https://github.com/Logapriya05/OrchestriX/pull/38), [39](https://github.com/Logapriya05/OrchestriX/pull/39) and, for the update, [41](https://github.com/Logapriya05/OrchestriX/pull/41) with their CI logs, the [known limitations](../known-limitations.md#dependencies-and-known-vulnerabilities),
 the [threat model](../threat-model.md) and the linked advisories.
 
 Kept by the owner outside this repository: the raw scan results, the list of all 240 base image reports, the dependency tree, the review reports of PR 36 and PR 37, the startup log of the hosted demo and the record of the Java update on the laptop.

@@ -6,7 +6,7 @@ A workflow engine that keeps its state in PostgreSQL, so the progress of a run i
 You define a workflow as a graph of tasks. Workers claim tasks with a lease, retry failures, and wait for a
 person before sensitive steps. AI can draft a workflow, but only a person can publish and run it.
 
-**Java 21 · Spring Boot 3.5 · PostgreSQL 16 · React 19 + TypeScript · optional Kafka · Docker · GitHub Actions**
+**Java 21 · Spring Boot 4.2 · PostgreSQL 16 · React 19 + TypeScript · optional Kafka · Docker · GitHub Actions**
 
 **[Open the live demo](https://orchestrix-demo.onrender.com)** and sign in as `admin@demo.local` with password
 `orchestrix-demo`. It runs on a free host that sleeps when idle, so the first visit can take over a minute.
@@ -215,8 +215,7 @@ docker compose --profile kafka up -d       # PostgreSQL + a single KRaft broker 
 ORCHESTRIX_KAFKA_ENABLED=true ./mvnw spring-boot:run
 ```
 
-The broker has no authentication. Compose publishes its port on `127.0.0.1` only, so other computers cannot connect to it, but every program on yours can. Kafka 3.9.2 has two known critical vulnerabilities in the broker.
-The scanner also reports them for the client library. The optional Compose broker is Kafka 3.9.2, so it is the affected broker ([decisions](docs/known-limitations.md#the-seven-critical-findings)).
+The broker has no authentication. Compose publishes its port on `127.0.0.1` only, so other computers cannot connect to it, but every program on yours can.
 
 The outbox publisher sends committed `outbox_events` rows to the `orchestrix.events` topic
 (keyed by execution id). A consumer on each worker node claims the task named in each "task READY" event, and an
@@ -265,7 +264,7 @@ against a local stand-in for Resend, not yet against the real service. The publi
 `/actuator/prometheus` exports task runs by tool and outcome, task duration, queue depth,
 outbox backlog, expired leases found, stale results, AI calls/tokens/cost and the AI circuit breaker
 state. Every request also gets a trace id in its log lines. Set
-`MANAGEMENT_OTLP_TRACING_ENDPOINT=http://localhost:4318/v1/traces` to see a request and the tasks it started as
+`MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT=http://localhost:4318/v1/traces` to see a request and the tasks it started as
 one trace in Jaeger.
 
 ```bash
@@ -354,7 +353,7 @@ This is a portfolio project, not a production system. The gaps that matter most:
 
 - **Approvals:** a limited approval control. Only the person who started a run, and the latest person who retried it after someone else's rejection, are stopped from approving it. The author of the workflow, or an operator or
   admin who changed the schedule that started it, can approve the run. Someone with two accounts can also approve their own run.
-- **Spring Boot 3.5:** its free support ended on 30 June 2026 ([announcement](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/), [support dates](https://api.spring.io/projects/spring-boot/generations)). This project has not been upgraded to a currently supported Spring Boot release. Four other libraries were updated separately, and known vulnerabilities remain, seven of them rated critical ([decisions and what was not checked](docs/known-limitations.md#the-seven-critical-findings)).
+- **Dependencies:** Spring Boot 4.2 has free support until 31 December 2027. The last scan of the application found no known vulnerabilities, but the base image has some and the scanner does not see everything ([details](docs/known-limitations.md#dependencies-and-known-vulnerabilities)).
 - **Kafka (optional, off by default):** if the broker cannot be reached, the event publisher keeps a database connection busy for up to 60 s per try.
 - **Cancelling a run (defect of release `v0.1.0`):** in `v0.1.0`, a cancel could be refused with `409` while many short tasks of the run were being claimed, and the run continued. That release is unchanged and still has this defect. The code in this version contains the correction ([cause, correction and tested cases](docs/known-limitations.md#fixed-after-v010-cancelling-could-fail-while-many-short-tasks-were-being-claimed)). By design, a task that has already started is not interrupted.
 - **Real services:** `email.send` is the only real integration, and it has not been tested against the real Resend service.

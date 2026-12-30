@@ -1,6 +1,10 @@
 spring:
   application:
     name: orchestrix
+  http:
+    converters:
+      # The code and the Anthropic SDK use Jackson 2; Spring Boot 4 would read and write JSON with Jackson 3 (ADR-050).
+      preferred-json-mapper: jackson2
   datasource:
     url: ${ORCHESTRIX_DB_URL:jdbc:postgresql://localhost:5432/orchestrix}
     username: ${ORCHESTRIX_DB_USER:orchestrix}
@@ -74,7 +78,7 @@ management:
       tasks.scheduled.execution: false
   tracing:
     # Every request gets a trace id (shown in log lines). Spans are exported only when an OTLP
-    # endpoint is configured, e.g. MANAGEMENT_OTLP_TRACING_ENDPOINT=http://localhost:4318/v1/traces
+    # endpoint is configured, e.g. MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT=http://localhost:4318/v1/traces
     sampling:
       probability: ${ORCHESTRIX_TRACING_SAMPLING:1.0}
 

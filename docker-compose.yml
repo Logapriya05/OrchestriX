@@ -85,7 +85,7 @@ services:
       ORCHESTRIX_EMAIL_ALLOWED_RECIPIENTS:
       ORCHESTRIX_TRACING_SAMPLING:
       # Inside the container localhost is the container itself; for the Jaeger below use http://jaeger:4318/v1/traces.
-      MANAGEMENT_OTLP_TRACING_ENDPOINT:
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT:
       # API keys: set these in your shell, never in .env or in this file. In the container they are ordinary
       # environment variables, so anyone who can use Docker on this machine can read them.
       ANTHROPIC_API_KEY:
@@ -108,7 +108,7 @@ services:
 
   kafka:
     profiles: ["kafka"]
-    image: apache/kafka:3.9.2   # single-node KRaft, no ZooKeeper
+    image: apache/kafka:4.4.0   # single-node KRaft, no ZooKeeper
     container_name: orchestrix-kafka
     ports:
       # The broker has no authentication.

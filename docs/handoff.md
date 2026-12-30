@@ -56,7 +56,7 @@ Hosted demo: `SPRING_PROFILES_ACTIVE=demo` and `PORT` (docs/deployment.md).
 
 ## 7. Not done yet
 Per-workflow time limits; email verification and password reset; token revocation; real-model evaluation scores; a test against the
-real Resend service; the upgrade from Spring Boot 3.5, which has no free support any more; the fix for the Kafka publisher that
+real Resend service; the move from Jackson 2 to Jackson 3 (ADR-050); the fix for the Kafka publisher that
 holds a database connection (M-8). Full list: [known-limitations.md](known-limitations.md).
 
 ## 8. Code walkthrough (read in this order)

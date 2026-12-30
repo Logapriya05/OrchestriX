@@ -33,7 +33,7 @@ class ComposeEnvironmentTest {
             "ORCHESTRIX_KAFKA_BOOTSTRAP", "ORCHESTRIX_KAFKA_TOPIC", "ORCHESTRIX_OUTBOX_PUBLISH_MS");
 
     /** Read by the Anthropic SDK and by Spring Boot, so application.yml does not name them. */
-    private static final Set<String> READ_BY_LIBRARIES = Set.of("ANTHROPIC_API_KEY", "MANAGEMENT_OTLP_TRACING_ENDPOINT");
+    private static final Set<String> READ_BY_LIBRARIES = Set.of("ANTHROPIC_API_KEY", "MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT");
 
     private Map<String, Map<String, Object>> services;
     private Map<String, Object> environment;
