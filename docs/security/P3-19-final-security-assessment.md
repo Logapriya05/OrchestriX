@@ -384,9 +384,9 @@ No dependency update is recommended now on the basis of this evidence. What make
 
 1. The risks marked "Not yet accepted" in [F6](#f6-risks-and-who-has-decided-on-them) stay open. This document does not recommend accepting them all together.
 2. Assess again **before** Kafka is used with a public or untrusted broker, before health details are switched on, before more actuator addresses become public, and when a new exploitable path is published.
-3. Repeat the scan before a new release. Also read the advisories on spring.io and for the Java runtime, because the scanner misses some of them. Nothing repeats the scan automatically.
+3. Repeat the scan before a new release. Also read the advisories on spring.io and for the Java runtime, because the scanner misses some of them. Nothing repeated the scan automatically when this was written; the `Security scan` workflow does now.
 4. When the base image or the Java version in CI is updated for another reason, check that Java is 21.0.13.1 or newer.
-5. Plan Spring Boot 4 as its own project.
+5. Plan Spring Boot 4 as its own project. Done after this assessment, see [ADR-050](../../DECISIONS.md).
 
 ### What was not tested
 

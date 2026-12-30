@@ -100,7 +100,7 @@ databases per version, alternating, each warmed up with 100 runs. A 4 vCPU cloud
 | p95 latency | 19.4 and 20.0 s | 17.9 and 17.8 s |
 
 The upgrade did not make it slower. Two results per version are too few to call it faster. All 9,600 runs completed and no task ran more than once.
-The numbers are lower than in the older tables above, which were measured in another session with another PostgreSQL setup, so do not compare them.
+The older tables above come from other sessions with another PostgreSQL setup, so do not compare the numbers.
 
 ## Run it yourself
 

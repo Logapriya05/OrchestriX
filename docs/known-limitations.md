@@ -186,8 +186,9 @@ This is not a clean security scan and not a complete security audit.
 - The DNS settings of the Render host, which at least one glibc advisory depends on, were not checked.
 - The real AI and email providers were not involved.
 - Some advisories were not compared with an official source. For the 98 of the base image, the scanner's database was used.
-- A scan is a snapshot. The `Security scan` workflow repeats it for the application, the frontend, secrets and the base image, on every pull request and every Monday. It fails only for high or critical reports with a fix in the
-  application or the frontend, and for secrets. It does not scan the Compose images. GitHub stops the Monday run after 60 days without activity in the repository.
+- A scan is a snapshot. The `Security scan` workflow repeats it on every pull request and every Monday. It fails for high or critical reports in the application (only those with a fix) or the frontend,
+  for secrets in the current files, and when the scanner itself cannot run. The Java base image is only reported. It does not scan the Compose images or the Git history. GitHub stops the
+  Monday run after 60 days without activity in the repository.
 
 Review the decisions again if an affected feature comes into use, if Kafka is switched on in an untrusted environment, or if a new assessment finds a way to exploit one.
 

@@ -628,12 +628,12 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 ## 2026-12-30 (final iteration 2: scanning and operations)
 
 **Done**
-- New workflow `Security scan`: application, frontend and secrets fail the check, the Java base image is only reported. It also runs every Monday. Both workflows now have read-only access to the repository.
+- New workflow `Security scan`: application, frontend and secrets fail the check, the Java base image is only reported. It runs on pull requests and every Monday. Both workflows now have read-only access to the repository.
 - Load test repeated on the old and the new version, in turns ([results](docs/load-test.md#again-on-spring-boot-421)).
 - Steps to go back to an older deployment; known limitations now say that there are no alerts.
 
 **Commands run and results**
-- The three failing checks of the scan, run locally: they pass on the current code. The application check fails on the old JAR, and the secrets check fails on a planted fake key.
+- The three failing checks of the scan, run locally: they pass on the current code. The application check fails on the old JAR, and the secrets check fails on a planted fake key, also in a document or a test.
 
 **Not tested**
 - The Monday run, and a rollback on Render.
