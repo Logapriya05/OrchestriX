@@ -49,7 +49,7 @@ import org.testcontainers.kafka.KafkaContainer;
 class KafkaEventPathIT extends IntegrationTestBase {
 
     @ServiceConnection
-    static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:3.9.2");
+    static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.4.0");
 
     static {
         if (org.testcontainers.DockerClientFactory.instance().isDockerAvailable()) {

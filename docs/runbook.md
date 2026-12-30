@@ -31,7 +31,7 @@ does not prove that workers are dying. Possible causes are a worker that died, w
 Every line written while a task runs carries the run, task and attempt:
 `[run=42 task=notify attempt=1]`. Search for `run=42`. In the `demo` profile the log is JSON, with the
 field `executionId`. With a collector (`docker compose --profile observability up -d` and
-`MANAGEMENT_OTLP_TRACING_ENDPOINT=http://localhost:4318/v1/traces`), Jaeger on port 16686 shows the request
+`MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT=http://localhost:4318/v1/traces`), Jaeger on port 16686 shows the request
 and its tasks as one trace; search for the tag `orchestrix.execution_id=42`. The timeline on the run page shows the same story from the database.
 
 ## A run failed

@@ -14,8 +14,9 @@ import com.orchestrix.execution.engine.WorkerPool;
 import com.orchestrix.workflow.WorkflowService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
+import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -24,7 +25,8 @@ import org.springframework.test.web.servlet.MockMvc;
  * provider failures so later calls fail fast without reaching the provider.
  */
 @AutoConfigureMockMvc
-@AutoConfigureObservability
+@AutoConfigureMetrics
+@AutoConfigureTracing
 @TestPropertySource(properties = {
         "orchestrix.ai.circuit.minimum-calls=2",
         "orchestrix.ai.circuit.open-seconds=600"

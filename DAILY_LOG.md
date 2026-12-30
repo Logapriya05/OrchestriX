@@ -608,3 +608,19 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 
 **Not tested**
 - The real Anthropic API. The 401 resend was read in the SDK's source, not run.
+
+## 2026-12-30 (final iteration 2: Spring Boot 4.2.1)
+
+**Done**
+- Spring Boot 3.5.16 to 4.2.1, still with Jackson 2 (ADR-050). In the application's Java files only a comment changed; 20 test files have new imports or names. The four version overrides for Spring Boot 3.5 are gone.
+- Kafka client 4.4.0 and the optional broker 4.4.0; `lz4-java` 1.11.4 and `snappy-java` 1.1.10.9.
+
+**Commands run and results**
+- All backend tests, in parts: 105 unit + 275 integration tests, 0 failures, 0 skipped.
+- The same database with the old version, then the new one, then the old one again: it started each time and `scripts/smoke-test.mjs` passed each time.
+- The answers of 14 API requests from both versions compared: the only differences are the fields `type` and `instance` in error answers, and the order of fields.
+- With the Compose broker and Kafka on: smoke test passed, 21 of 21 events published.
+- Trivy 0.77.0 on the JAR: 24 reports before, 0 after.
+
+**Not tested**
+- The upgrade on the hosted demo and its Neon database. Load numbers were not measured again.

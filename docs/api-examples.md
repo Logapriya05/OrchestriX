@@ -76,8 +76,7 @@ An invalid workflow (cycle + a URL where an endpoint name is required):
 ```
 `POST /workflows/7/publish` → `422`
 ```json
-{ "type": "about:blank", "title": "Validation failed", "status": 422,
-  "detail": "Workflow version 1 is invalid", "instance": "/api/v1/workflows/7/publish",
+{ "title": "Validation failed", "status": 422, "detail": "Workflow version 1 is invalid",
   "errors": [ ...same list... ] }
 ```
 

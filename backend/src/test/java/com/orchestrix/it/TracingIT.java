@@ -16,8 +16,9 @@ import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
+import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -27,7 +28,8 @@ import org.testcontainers.containers.wait.strategy.Wait;
 
 /** Sends spans to a real Jaeger and reads them back: one request and the tasks it caused are one trace. */
 @AutoConfigureMockMvc
-@AutoConfigureObservability
+@AutoConfigureMetrics
+@AutoConfigureTracing
 class TracingIT extends IntegrationTestBase {
 
     static final GenericContainer<?> JAEGER = new GenericContainer<>("jaegertracing/all-in-one:1.76.0")
@@ -38,7 +40,7 @@ class TracingIT extends IntegrationTestBase {
         if (!JAEGER.isRunning()) {
             JAEGER.start();
         }
-        registry.add("management.otlp.tracing.endpoint",
+        registry.add("management.opentelemetry.tracing.export.otlp.endpoint",
                 () -> "http://" + JAEGER.getHost() + ":" + JAEGER.getMappedPort(4318) + "/v1/traces");
         registry.add("management.tracing.sampling.probability", () -> 1.0);
     }

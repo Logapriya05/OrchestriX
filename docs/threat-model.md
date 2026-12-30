@@ -73,5 +73,5 @@ existed.
 - **The optional Kafka broker, Prometheus, Grafana and Jaeger of Docker Compose ask for no sign-in.** Every Compose port is published on `127.0.0.1` only, so programs on the same
   computer can use them and other computers cannot. Grafana is read-only and has no accounts. PostgreSQL has no default password, but the application uses its
   superuser account. A backend started with Maven is not covered: it listens on all network interfaces ([details](known-limitations.md#the-compose-services-are-for-this-computer-only)).
-- **Spring Boot 3.5 gets no free security fixes** since 30 June 2026, and known vulnerabilities in libraries remain, seven of them rated critical ([decisions](known-limitations.md#the-seven-critical-findings), [what was not checked](known-limitations.md#what-was-not-checked)).
+- **Libraries and images have known vulnerabilities over time.** The last scan of the application found none, the base image has some, and the scanner does not see everything ([details](known-limitations.md#dependencies-and-known-vulnerabilities), [what was not checked](known-limitations.md#what-was-not-checked)).
 - `/actuator/prometheus` is public; acceptable locally, should be internal-only in production.

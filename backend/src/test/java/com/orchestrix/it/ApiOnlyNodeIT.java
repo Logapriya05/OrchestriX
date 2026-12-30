@@ -32,7 +32,7 @@ import org.testcontainers.kafka.KafkaContainer;
 class ApiOnlyNodeIT extends IntegrationTestBase {
 
     @ServiceConnection
-    static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:3.9.2");
+    static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.4.0");
 
     static {
         if (org.testcontainers.DockerClientFactory.instance().isDockerAvailable()) {
