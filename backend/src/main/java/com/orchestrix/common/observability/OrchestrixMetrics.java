@@ -1,11 +1,13 @@
 package com.orchestrix.common.observability;
 
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.List;
 import java.util.function.Supplier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -21,6 +23,7 @@ public class OrchestrixMetrics {
     private static final String ALIVE = " WHERE last_seen_at > now() - INTERVAL '15 seconds'";
 
     private final MeterRegistry registry;
+    private final Timer startDelay;
 
     public OrchestrixMetrics(MeterRegistry registry, JdbcTemplate jdbc) {
         this.registry = registry;
@@ -38,6 +41,25 @@ public class OrchestrixMetrics {
         Gauge.builder("orchestrix.workers.capacity", jdbc,
                         db -> count(db, "SELECT COALESCE(sum(slots), 0) FROM worker_nodes" + ALIVE))
                 .description("Tasks all living workers can run at once").register(registry);
+        // The 5 s bucket is the target in docs/operations-targets.md; the alert RunsStartLate reads it.
+        startDelay = Timer.builder("orchestrix.execution.start.delay")
+                .description("From the start request to the first worker, for steps that wait for nothing else")
+                .serviceLevelObjectives(Duration.ofMillis(500), Duration.ofSeconds(1), Duration.ofSeconds(5),
+                        Duration.ofSeconds(30))
+                .register(registry);
+        // Start at 0: Prometheus cannot see an increase in a counter whose first value is already 1.
+        List.of("orchestrix.lease.recovered", "orchestrix.outbox.set_aside", "orchestrix.events.dead_lettered")
+                .forEach(name -> Counter.builder(name).register(registry));
+        Counter.builder("orchestrix.schedules.fired").tag("outcome", "failed").register(registry);
+        // http.server.requests gets a counter for status 503 only with the first 503. After a database outage its first
+        // measured value can be 425, which looks like no change. This sum exists from the start.
+        FunctionCounter.builder("orchestrix.http.server.errors", registry, OrchestrixMetrics::serverErrors)
+                .description("Requests answered with a 5xx status").register(registry);
+    }
+
+    private static double serverErrors(MeterRegistry registry) {
+        return registry.find("http.server.requests").tag("outcome", "SERVER_ERROR").timers().stream()
+                .mapToLong(Timer::count).sum();
     }
 
     private static double count(JdbcTemplate jdbc, String sql) {
@@ -66,6 +88,10 @@ public class OrchestrixMetrics {
                 .description("Tool execution time per attempt")
                 .tag("tool", tool).tag("outcome", outcome).tag("path", path)
                 .register(registry).record(duration);
+    }
+
+    public void firstStepClaimed(Duration sinceRequest) {
+        startDelay.record(sinceRequest.isNegative() ? Duration.ZERO : sinceRequest); // the two times come from two clocks
     }
 
     /** A worker's result was discarded because its lease had been taken over (fencing). */

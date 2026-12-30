@@ -133,6 +133,68 @@ class ScheduleIT extends IntegrationTestBase {
     }
 
     @Test
+    void aFireTimeThatHasAlreadyRunIsSkippedAndTheScheduleMovesOn() throws Exception {
+        long wf = workflow("same time again", true);
+        long id = schedule(ADMIN, wf).id();
+        makeDue(id, "1 second");
+        Instant used = load(id).nextFireAt();
+        assertThat(job.fireDue()).isEqualTo(1);
+
+        // What an edit on a node whose clock runs behind can store.
+        jdbc.update("""
+                UPDATE workflow_schedules SET next_fire_at =
+                    (SELECT scheduled_for FROM workflow_executions WHERE schedule_id = ?) WHERE id = ?""", id, id);
+        assertThat(load(id).nextFireAt()).isEqualTo(used);
+
+        assertThat(job.fireDue()).isZero();
+        assertThat(executions.listForWorkflow(ADMIN, wf)).hasSize(1);
+        assertThat(load(id).nextFireAt()).isAfter(Instant.now());
+
+        makeDue(id, "1 second"); // and the next new time runs again
+        assertThat(job.fireDue()).isEqualTo(1);
+    }
+
+    /** Four nodes poll at once after a fire time that has already run came back. In every second round a person edits too. */
+    @Test
+    void aUsedFireTimeIsSkippedOnceWhileNodesPollAndAPersonEdits() throws Exception {
+        long wf = workflow("used time, many nodes", true);
+        ScheduleDto s = schedule(ADMIN, wf);
+        for (int round = 1; round <= 10; round++) {
+            makeDue(s.id(), round + " seconds");
+            assertThat(job.fireDue()).isEqualTo(1);
+            jdbc.update("""
+                    UPDATE workflow_schedules SET next_fire_at =
+                        (SELECT max(scheduled_for) FROM workflow_executions WHERE schedule_id = ?) WHERE id = ?""", s.id(), s.id());
+
+            CountDownLatch go = new CountDownLatch(1);
+            List<Future<Integer>> nodes = new ArrayList<>();
+            try (var threads = Executors.newFixedThreadPool(5)) {
+                for (int i = 0; i < 4; i++) {
+                    nodes.add(threads.submit(() -> {
+                        go.await();
+                        return job.fireDue() + job.fireDue();
+                    }));
+                }
+                if (round % 2 == 0) {
+                    nodes.add(threads.submit(() -> {
+                        go.await();
+                        schedules.update(ADMIN, s.id(), new UpdateScheduleRequest("0 9 * * *", null, true));
+                        return 0;
+                    }));
+                }
+                go.countDown();
+            }
+            for (Future<Integer> node : nodes) {
+                assertThat(node.get()).isZero(); // the used time starts nothing on any node
+            }
+            assertThat(executions.listForWorkflow(ADMIN, wf)).hasSize(round);
+            // Not stuck in the past, and the next real time was not skipped.
+            assertThat(load(s.id()).nextFireAt()).isEqualTo(s.nextFireAt());
+            assertThat(load(s.id()).lastError()).isNull();
+        }
+    }
+
+    @Test
     void missedFireTimesAreCaughtUpWithASingleRun() throws Exception {
         long wf = workflow("downtime", true);
         ScheduleDto s = schedules.create(ADMIN, new CreateScheduleRequest(wf, "* * * * *", "UTC"));

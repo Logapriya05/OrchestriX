@@ -177,6 +177,14 @@ class ThreatModelIT extends IntegrationTestBase {
     }
 
     /** The shipped settings. HealthPathOverrideIT repeats the denied requests with details switched on. */
+    /** The page keeps its token where a script can read it, so a script from anywhere else must not run. */
+    @Test
+    void thePageMayOnlyLoadScriptsFromItsOwnOrigin() throws Exception {
+        String policy = mvc.perform(get("/")).andReturn().getResponse().getHeader("Content-Security-Policy");
+        assertThat(policy).contains("default-src 'self'").contains("frame-ancestors 'none'")
+                .doesNotContain("unsafe-inline").doesNotContain("unsafe-eval").doesNotContain("*");
+    }
+
     @Test
     void healthShowsNoComponentsAndRefusesAPathParameter() throws Exception {
         String member = login("member@demo.local");

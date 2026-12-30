@@ -5,12 +5,14 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orchestrix.audit.Actor;
 import com.orchestrix.audit.EventRecorder;
+import com.orchestrix.common.observability.OrchestrixMetrics;
 import com.orchestrix.events.InboxService;
 import com.orchestrix.execution.domain.TaskExecution;
 import com.orchestrix.execution.domain.TaskExecutionRepository;
 import com.orchestrix.execution.domain.WorkflowExecution;
 import com.orchestrix.execution.domain.WorkflowExecutionRepository;
 import com.orchestrix.tool.ToolRegistry;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -67,9 +69,12 @@ public class TaskClaimer {
     private final ObjectMapper mapper;
     private final InboxService inbox;
     private final ToolRegistry tools;
+    private final OrchestrixMetrics metrics;
 
     public TaskClaimer(JdbcTemplate jdbc, TaskExecutionRepository tasks, WorkflowExecutionRepository executions,
-                       EventRecorder events, ObjectMapper mapper, InboxService inbox, ToolRegistry tools) {
+                       EventRecorder events, ObjectMapper mapper, InboxService inbox, ToolRegistry tools,
+                       OrchestrixMetrics metrics) {
+        this.metrics = metrics;
         this.tools = tools;
         this.inbox = inbox;
         this.jdbc = jdbc;
@@ -150,6 +155,10 @@ public class TaskClaimer {
                 execution.getId(), Map.of("taskKey", task.getTaskKey(), "status", "RUNNING",
                         "attempt", task.getAttemptCount(), "leaseExpiresAt", task.getLeaseExpiresAt().toString()),
                 tools.find(task.getTaskType()).map(tool -> tool.definition().auditOfCall(params)).orElse(Map.of()));
+        // A step behind an approval waits for a person, which says nothing about the workers.
+        if (task.getAttemptCount() == 1 && task.getDependsOn().isEmpty() && !task.isRequiresApproval()) {
+            metrics.firstStepClaimed(Duration.between(execution.getCreatedAt(), task.getStartedAt()));
+        }
         return Optional.of(new ClaimedTask(task.getId(), execution.getId(), execution.getWorkspaceId(),
                 execution.getRequestedBy(), task.getTaskKey(), task.getTaskType(), params,
                 upstream, task.getAttemptCount(), workerId, execution.getTraceParent()));

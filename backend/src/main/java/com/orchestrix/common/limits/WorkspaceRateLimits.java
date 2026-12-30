@@ -25,6 +25,11 @@ public class WorkspaceRateLimits {
         check("workflow:" + workspaceId, limits.workflowChangesPerMinute(), "workflow changes");
     }
 
+    /** Checks, publishing and schedule edits: they write audit rows too. Counted apart, so they do not use up the limit above. */
+    public void otherChange(long workspaceId) {
+        check("other:" + workspaceId, limits.workflowChangesPerMinute(), "checks, publications and schedule changes");
+    }
+
     public void runStart(long workspaceId) {
         check("run:" + workspaceId, limits.runsPerMinute(), "runs");
     }

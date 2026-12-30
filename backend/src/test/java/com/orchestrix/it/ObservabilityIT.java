@@ -12,6 +12,9 @@ import com.orchestrix.execution.engine.TaskWorker;
 import com.orchestrix.execution.engine.WorkerHeartbeat;
 import com.orchestrix.execution.engine.WorkerPool;
 import com.orchestrix.workflow.WorkflowService;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
@@ -43,6 +46,7 @@ class ObservabilityIT extends IntegrationTestBase {
     @Autowired WorkerHeartbeat heartbeat;
     @Autowired ProposalService proposals;
     @Autowired ObjectMapper mapper;
+    @Autowired MeterRegistry registry;
 
     @Test
     void prometheusEndpointExposesTaskExecutionAndQueueMetrics() throws Exception {
@@ -55,6 +59,14 @@ class ObservabilityIT extends IntegrationTestBase {
         String body = mvc.perform(get("/actuator/prometheus")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
+        // Alert rules (observability/alerts.yml) depend on these names, and on counters that exist before the first event.
+        assertThat(body).contains("orchestrix_execution_start_delay_seconds_bucket{application=\"orchestrix\",le=\"5.0\"} ")
+                .contains("orchestrix_execution_start_delay_seconds_count{application=\"orchestrix\"} 1")
+                .contains("orchestrix_lease_recovered_total{application=\"orchestrix\"} 0")
+                .contains("orchestrix_outbox_set_aside_total{application=\"orchestrix\"} 0")
+                .contains("orchestrix_events_dead_lettered_total{application=\"orchestrix\"} 0")
+                .contains("orchestrix_schedules_fired_total{application=\"orchestrix\",outcome=\"failed\"} 0")
+                .contains("hikaricp_connections_pending{");
         assertThat(body).contains("orchestrix_task_duration_seconds_count{")
                 .contains("tool=\"text.transform\"").contains("outcome=\"SUCCESS\"")
                 .contains("orchestrix_executions_started_total")
@@ -76,6 +88,27 @@ class ObservabilityIT extends IntegrationTestBase {
                 .contains("orchestrix_workers_capacity{application=\"orchestrix\"} " + (double) pool.concurrency());
         assertThat(jdbc.queryForList("SELECT worker_id FROM worker_nodes", String.class))
                 .contains("crashed").doesNotContain("long-gone");
+    }
+
+    /** The alert ApiErrors needs a counter that is 0 before the first error, not one that appears with it. */
+    @Test
+    void serverErrorsAreCountedFromZeroOverAllStatusesAndAddresses() throws Exception {
+        assertThat(metrics()).contains("orchestrix_http_server_errors_total{application=\"orchestrix\"} 0.0");
+
+        answered("503", "SERVER_ERROR", "/api/v1/workflows", 3);
+        answered("500", "SERVER_ERROR", "/api/v1/me", 1);
+        answered("404", "CLIENT_ERROR", "/api/v1/me", 7);
+        answered("200", "SUCCESS", "/api/v1/me", 7);
+
+        assertThat(metrics()).contains("orchestrix_http_server_errors_total{application=\"orchestrix\"} 4.0");
+    }
+
+    private void answered(String status, String outcome, String uri, int times) {
+        Timer timer = registry.timer("http.server.requests", "error", "none", "exception", "none", "method", "GET",
+                "outcome", outcome, "status", status, "uri", uri);
+        for (int i = 0; i < times; i++) {
+            timer.record(Duration.ofMillis(1));
+        }
     }
 
     private String metrics() throws Exception {

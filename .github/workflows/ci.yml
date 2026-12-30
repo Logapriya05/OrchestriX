@@ -39,6 +39,13 @@ jobs:
           npm test
           npm run build
 
+  # Every alert fires when it should and stays silent when it should.
+  alerts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run --rm -v "$PWD/observability:/o:ro" --entrypoint promtool prom/prometheus:v3.5.0 test rules /o/alerts.test.yml
+
   # Kills a real worker process in the middle of a task and checks that the others finish everything.
   crash-demo:
     runs-on: ubuntu-latest

@@ -15,6 +15,8 @@ public interface WorkflowExecutionRepository extends JpaRepository<WorkflowExecu
 
     Optional<WorkflowExecution> findByIdAndWorkspaceId(Long id, Long workspaceId);
 
+    boolean existsByScheduleIdAndScheduledFor(Long scheduleId, Instant scheduledFor);
+
     boolean existsByIdAndWorkspaceId(Long id, Long workspaceId);
 
     Optional<WorkflowExecution> findByWorkspaceIdAndIdempotencyKey(Long workspaceId, String idempotencyKey);
