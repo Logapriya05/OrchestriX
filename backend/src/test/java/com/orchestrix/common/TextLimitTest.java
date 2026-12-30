@@ -19,7 +19,7 @@ class TextLimitTest {
             "😀😀,   3, 😀",
             "😀,     1, ''",
             "😀,     0, ''"})
-    void cutsBetweenCharactersNeverInsideOne(String text, int max, String expected) {
+    void neverSplitsASurrogatePair(String text, int max, String expected) {
         assertThat(TextLimit.shorten(text, max)).isEqualTo(expected);
     }
 }

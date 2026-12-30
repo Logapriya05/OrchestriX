@@ -115,6 +115,6 @@ class EmojiAtTextLimitIT extends IntegrationTestBase {
         ProposalDto created = proposals.create(ADMIN, kept + EMOJI + "y");
 
         assertThat(created.status()).isEqualTo("PENDING_REVIEW");
-        assertThat(created.workflow().at("/tasks/0/params/message").asText()).isEqualTo(kept);
+        assertThat(proposals.get(ADMIN, created.id()).workflow().at("/tasks/0/params/message").asText()).isEqualTo(kept);
     }
 }

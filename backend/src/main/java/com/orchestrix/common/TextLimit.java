@@ -1,6 +1,6 @@
 package com.orchestrix.common;
 
-/** Shortens text to a number of Java chars without cutting a character in half. */
+/** Shortens text to a number of Java chars without splitting a surrogate pair. */
 public final class TextLimit {
 
     private TextLimit() {
