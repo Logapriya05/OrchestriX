@@ -2,6 +2,7 @@ package com.orchestrix.ai.gateway;
 
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
+import com.anthropic.core.RequestOptions;
 import com.anthropic.errors.AnthropicIoException;
 import com.anthropic.errors.AnthropicServiceException;
 import com.anthropic.errors.NoCredentialsException;
@@ -36,7 +37,7 @@ import org.springframework.stereotype.Component;
  *   <li>Credentials come from the environment (ANTHROPIC_API_KEY or an `ant auth login` profile);
  *       nothing secret is stored in config or logged.</li>
  *   <li>The goal is sent as delimited data inside &lt;goal&gt; tags, never merged into the system text.</li>
- *   <li>HTTP timeout = the configured AI timeout, no automatic retry; ProposalService enforces the overall deadline.</li>
+ *   <li>HTTP timeout = the configured AI timeout, one HTTP request per call (two after a 401 with a profile, ADR-048); ProposalService enforces the overall deadline.</li>
  *   <li>Server-side fallbacks are on by default, so a refusal by the primary model can be answered by
  *       another model; the model that answered is recorded.</li>
  *   <li>The reply is still untrusted text: ProposalService parses and validates it like any other input.</li>
@@ -49,6 +50,9 @@ public class AnthropicAiGateway implements AiGateway {
     private static final Logger log = LoggerFactory.getLogger(AnthropicAiGateway.class);
     private static final BigDecimal MILLION = BigDecimal.valueOf(1_000_000);
 
+    /** The API does not document redirects for this call. Without this, a 302 would be followed as a GET. */
+    private static final RequestOptions NO_REDIRECTS = RequestOptions.builder().followRedirects(false).build();
+
     private final AnthropicClient client;
     private final OrchestrixProperties.Ai.Anthropic settings;
 
@@ -58,6 +62,7 @@ public class AnthropicAiGateway implements AiGateway {
                 .fromEnv()
                 .timeout(Duration.ofMillis(properties.ai().timeoutMs()))
                 .maxRetries(0) // a second try could hide that the first one was billed (ADR-048)
+                .addInterceptor(SendOnceBody.INTERCEPTOR) // the HTTP client must not repeat it either (ADR-049)
                 .build(), properties.ai().anthropic());
     }
 
@@ -92,7 +97,7 @@ public class AnthropicAiGateway implements AiGateway {
         }
         BetaMessage response;
         try {
-            response = client.beta().messages().create(request.build());
+            response = client.beta().messages().create(request.build(), NO_REDIRECTS);
         } catch (RateLimitException e) {
             throw new AiProviderException(AiProviderException.Category.RATE_LIMITED, "Provider rate limit reached");
         } catch (NoCredentialsException | UnauthorizedException | PermissionDeniedException e) {
