@@ -27,6 +27,8 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.AndRequestMatcher;
 
 /**
  * Stateless JWT authentication. POST /api/v1/auth/login checks email + BCrypt password and
@@ -44,6 +46,11 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable()) // no cookies/sessions, so CSRF does not apply
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // CVE-2026-59413: in this Spring Boot version ?path= replaces the part of the address that the
+                        // rules below allow. Remove this rule after an upgrade to a version with the fix.
+                        .requestMatchers(new AndRequestMatcher(
+                                PathPatternRequestMatcher.withDefaults().matcher("/actuator/health/**"),
+                                request -> request.getParameterMap().containsKey("path"))).denyAll()
                         // Prometheus scrapes without a token. Metrics carry no ids or user data (see OrchestrixMetrics);
                         // in production, serve actuator on an internal-only port instead.
                         .requestMatchers("/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness", "/actuator/info",

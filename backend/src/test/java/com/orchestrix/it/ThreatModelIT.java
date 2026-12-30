@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -173,6 +174,21 @@ class ThreatModelIT extends IntegrationTestBase {
                     .doesNotContain(dbPassword);
         }
         assertThat(badJson).doesNotContain("com.fasterxml").doesNotContain("Exception").doesNotContain("at com.");
+    }
+
+    /** The shipped settings. HealthPathOverrideIT repeats the denied requests with details switched on. */
+    @Test
+    void healthShowsNoComponentsAndRefusesAPathParameter() throws Exception {
+        String member = login("member@demo.local");
+
+        for (String address : new String[] {"/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness"}) {
+            mvc.perform(get(address)).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"))
+                    .andExpect(jsonPath("$.components").doesNotExist()).andExpect(jsonPath("$.details").doesNotExist());
+            mvc.perform(get(address).queryParam("path", "db")).andExpect(status().isUnauthorized());
+            mvc.perform(as(get(address), member, 1).queryParam("path", "db")).andExpect(status().isForbidden());
+        }
+        // Even a signed-in user cannot read a single component.
+        mvc.perform(as(get("/actuator/health/db"), member, 1)).andExpect(status().isNotFound());
     }
 
     // --- database invariants ---------------------------------------------------------------------
