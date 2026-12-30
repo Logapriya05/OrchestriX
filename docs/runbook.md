@@ -193,9 +193,16 @@ SPRING_FLYWAY_IGNOREMIGRATIONPATTERNS=*:future,*:missing
 
 and remove the setting when you update again. Do not edit `flyway_schema_history`. With the default settings (schema only) this is
 not needed. Before ADR-048 the application did not reserve AI calls, so an older version can go over the daily AI budget again.
+A version from before ADR-052 and ADR-053 (schema V12 or lower) accepts tokens whose session has ended, and checks only the old approval rule. Tokens it issues
+have no session, so the newer version asks for a new sign-in. During an update of several nodes a user may have to sign in more than once.
 
 ## Someone must lose access now
 
-Remove them on the **Members** page. Their next request and their queued tasks are refused at once. Where
-member changes are switched off, delete the row from `workspace_members`. To sign everyone out, change
-`ORCHESTRIX_JWT_SECRET` and restart.
+- **One workspace:** remove them on the **Members** page. Their next request and their queued tasks are refused at once. Where
+  member changes are switched off, delete the row from `workspace_members`.
+- **The whole account:** `UPDATE users SET status = 'DISABLED' WHERE email = '...';` This also ends every session, and enabling the account
+  again does not bring them back.
+- **Somebody else may have their token:** `DELETE FROM user_sessions WHERE user_id = <id>;` They have to sign in again.
+- **Somebody else knows their password:** there is no page for it. Write a new BCrypt hash into `users.password_hash`. That also ends every session.
+- **Everyone:** `DELETE FROM user_sessions;`. If the signing key itself may be known, change
+  `ORCHESTRIX_JWT_SECRET` and restart.

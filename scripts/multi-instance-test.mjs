@@ -4,11 +4,11 @@
 //   node scripts/multi-instance-test.mjs [--image orchestrix-app] [--seconds 90] [--keep]
 // Everything runs on this computer. It says nothing about several machines or about losing the database.
 
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseArgs } from 'node:util'
+import { parseArgs, promisify } from 'node:util'
 
 const { values: opt } = parseArgs({
   options: { image: { type: 'string', default: 'orchestrix-app' }, seconds: { type: 'string', default: '90' }, keep: { type: 'boolean', default: false } },
@@ -23,8 +23,11 @@ const env = {
   ORCHESTRIX_JWT_SECRET: randomBytes(32).toString('hex'),
   ORCHESTRIX_FLYWAY_LOCATIONS: 'classpath:db/migration,classpath:db/seed',
 }
-const compose = (...args) => execFileSync('docker', ['compose', '-p', 'orchestrix-scale-test', '-f', 'docker-compose.scale.yml', ...args],
-  { cwd: join(dirname(fileURLToPath(import.meta.url)), '..'), env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 })
+const command = (args) => ['docker', ['compose', '-p', 'orchestrix-scale-test', '-f', 'docker-compose.scale.yml', ...args],
+  { cwd: join(dirname(fileURLToPath(import.meta.url)), '..'), env, encoding: 'utf8', maxBuffer: 1 << 28 }]
+const compose = (...args) => execFileSync(...command(args))
+/** The same without stopping the load of this process while it waits. */
+const composeMeanwhile = (...args) => promisify(execFile)(...command(args))
 const sql = (query) => compose('exec', '-T', 'db', 'psql', '-U', 'orchestrix', '-d', 'orchestrix', '-At', '-c', query).trim()
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -122,10 +125,10 @@ try {
     phases.push({ name, ...Object.fromEntries(Object.entries(before).map(([k, v]) => [k, load[k] - v])) })
   }
   await phase('both API containers', async () => {}, ms / 5)
-  await phase('api-1 killed (SIGKILL)', async () => compose('kill', 'api-1'), ms / 5)
-  await phase('api-1 started again', async () => compose('up', '-d', '--wait', 'api-1'), ms / 5)
-  await phase('api-2 stopped (SIGTERM)', async () => compose('stop', 'api-2'), ms / 5)
-  await phase('api-2 started again', async () => compose('up', '-d', '--wait', 'api-2'), ms / 5)
+  await phase('api-1 killed (SIGKILL)', () => composeMeanwhile('kill', 'api-1'), ms / 5)
+  await phase('api-1 started again', () => composeMeanwhile('up', '-d', '--wait', 'api-1'), ms / 5)
+  await phase('api-2 stopped (SIGTERM)', () => composeMeanwhile('stop', 'api-2'), ms / 5)
+  await phase('api-2 started again', () => composeMeanwhile('up', '-d', '--wait', 'api-2'), ms / 5)
   loading = false
   await generator
   await Promise.all(pending)

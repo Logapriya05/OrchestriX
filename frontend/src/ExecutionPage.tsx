@@ -99,7 +99,7 @@ export function ExecutionPage({ id, role, user, onSwitchUser }: { id: number; ro
               </div>
               {a.refusal && (
                 <span className="row wrap">{a.refusal}.
-                  {demoPartner && <button className="link" disabled={busy} onClick={() => switchTo(demoPartner)}>Continue as {demoPartner}</button>}</span>
+                  {demoPartner && a.requestedBy === user.id && <button className="link" disabled={busy} onClick={() => switchTo(demoPartner)}>Continue as {demoPartner}</button>}</span>
               )}
             </div>
           ))}
