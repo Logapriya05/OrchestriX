@@ -9,9 +9,9 @@ The MVP and Phase 2 are implemented and tested. State of this page: 30 December 
   (ADR-017), limits per workspace (ADR-026), retention (ADR-028), sign-up and members (ADR-029), and a React UI.
 - **Approvals:** the person who started a run, and the latest person who retried it after someone else's rejection, cannot approve it. This is a limited approval control
   ([limits](known-limitations.md#the-approval-rule-is-a-limited-control)).
-- **Off by default:** Kafka events (ADR-013), the Anthropic adapter (ADR-014) and real email through Resend (ADR-021). The last two
-  were tested only against local stand-ins.
-- **Operations:** Prometheus metrics, tracing checked with a real Jaeger (ADR-031), an optional Grafana dashboard.
+- **Off by default:** Kafka events (ADR-013), the Anthropic adapter (ADR-014) and real email through Resend (ADR-021). The Anthropic
+  adapter was tested only against local stand-ins. One real email was sent and received on 30 December 2026.
+- **Operations:** Prometheus metrics, ten tested alert rules ([runbook](runbook.md#when-an-alert-fires)), tracing checked with a real Jaeger (ADR-031), an optional Grafana dashboard.
 - **Not added:** RAG (ADR-016).
 
 ## 2. Start and stop
@@ -27,7 +27,7 @@ docker compose stop db
 ## 3. Build and test commands (2026-12-30, Spring Boot 4.2.1)
 | Command | Result |
 |---|---|
-| `./mvnw -B verify` (needs Docker) | 105 unit + 275 integration tests, 0 failures, 0 skipped (`./mvnw -B test` runs only the unit tests) |
+| `./mvnw -B verify` (needs Docker) | 106 unit + 278 integration tests, 0 failures, 0 skipped (`./mvnw -B test` runs only the unit tests) |
 | `npm run lint` / `npm test` / `npm run build` | passed, 13 tests. There are no browser tests |
 | `node scripts/smoke-test.mjs` against the demo image, limited to 512 MB | 31 of 31 checks passed |
 | `node scripts/crash-demo.mjs --auto` | passed |
@@ -55,8 +55,8 @@ Email step: `ORCHESTRIX_EMAIL_ENABLED`, `ORCHESTRIX_EMAIL_FROM`, `ORCHESTRIX_EMA
 Hosted demo: `SPRING_PROFILES_ACTIVE=demo` and `PORT` (docs/deployment.md).
 
 ## 7. Not done yet
-Per-workflow time limits; email verification and password reset; token revocation; real-model evaluation scores; a test against the
-real Resend service; the move from Jackson 2 to Jackson 3 (ADR-050); the fix for the Kafka publisher that
+Per-workflow time limits; email verification and password reset; token revocation; any request to the real Anthropic service, and evaluation
+scores for a real model; the move from Jackson 2 to Jackson 3 (ADR-050); the fix for the Kafka publisher that
 holds a database connection (M-8). Full list: [known-limitations.md](known-limitations.md).
 
 ## 8. Code walkthrough (read in this order)
