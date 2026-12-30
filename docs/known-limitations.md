@@ -193,7 +193,8 @@ Trivy did not report 24 advisories that spring.io lists for the versions used he
   `TaskEventConsumer` uses `@KafkaListener` with the affected default header mapper. None of this was reproduced. The free fixes are only in Spring Kafka 4.
   If only the consumer stops, tasks still run through the PostgreSQL poller. But the consumer shares one process with the rest of the node, so running out of memory or threads can affect that whole node.
 - **NOT REACHED: the other 19**, in Spring Boot, Spring Framework, Spring Security, Spring Data JPA and Spring Kafka. No use of the affected features was found.
-- **UNVERIFIED: 19 more advisory numbers** that were found only on pages of third parties, and `zstd-jni` 1.5.6-4. It contains zstd 1.5.6, a version affected by CVE-2026-124851, but no official
+- **NOT REACHED: [CVE-2026-59378](https://spring.io/security/cve-2026-59378)** (high), read on spring.io later and not counted in the 24. It needs Jersey, which this application does not use.
+- **UNVERIFIED: 19 more advisory numbers** that were found on pages of third parties and not assessed, and `zstd-jni` 1.5.6-4. It contains zstd 1.5.6, a version affected by CVE-2026-124851, but no official
   statement about `zstd-jni` itself was found.
 
 This list may be incomplete.
@@ -213,7 +214,8 @@ through it, on x64 processors with AVX-512 VBMI. Java 17 and later is affected, 
 | CI test machines | 21.0.13+2 | Reported affected. They handle only test data of this project |
 | Maven build stage of the `Dockerfile` | 21.0.12.1 | Reported affected. It is not part of the final image |
 | Optional Kafka image `apache/kafka:3.9.2` in Compose | 21.0.10 | Reported affected. Local development only |
-| The developer's laptop | Unknown | UNVERIFIED |
+| The developer's laptop, Temurin installation | 21.0.13.1 | Fixed version, VERIFIED on 30 December 2026 |
+| The developer's laptop, second Java installation | Not recorded here | Not assessed, UNVERIFIED |
 
 Which of these machines have an affected processor was not checked. To run the backend outside Docker, use Java 21.0.13.1 or newer (`java -version`).
 
@@ -230,7 +232,7 @@ so OpenSSL alone turns 15 advisories into 45 reports.
 | Medium and low | Reports | Advisories |
 |---|---|---|
 | Installed, but no use by the running application was found | 169 | 84 |
-| In the C library (glibc), which Java loads. The conditions of the advisories were not found to be met | 40 | 10 |
+| In the C library (glibc), which Java loads. CONDITIONAL: the conditions of the advisories were not observed in two local runs | 40 | 10 |
 | Need an attacker who already runs code inside the container | 20 | 4 |
 
 In two local runs, with Kafka off and on, Java loaded only glibc from the packages of the image. **Not loaded in a test does not mean safe:** the runs did not cover every possible path. The image is not free of vulnerabilities.
