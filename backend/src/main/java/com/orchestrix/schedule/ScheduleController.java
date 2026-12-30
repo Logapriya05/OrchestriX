@@ -1,5 +1,6 @@
 package com.orchestrix.schedule;
 
+import com.orchestrix.common.limits.WorkspaceRateLimits;
 import com.orchestrix.identity.WorkspaceContext;
 import com.orchestrix.identity.security.CurrentWorkspace;
 import com.orchestrix.schedule.ScheduleDtos.CreateScheduleRequest;
@@ -23,14 +24,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class ScheduleController {
 
     private final ScheduleService schedules;
+    private final WorkspaceRateLimits rateLimits;
 
-    public ScheduleController(ScheduleService schedules) {
+    public ScheduleController(ScheduleService schedules, WorkspaceRateLimits rateLimits) {
+        this.rateLimits = rateLimits;
         this.schedules = schedules;
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ScheduleDto create(@CurrentWorkspace WorkspaceContext ws, @Valid @RequestBody CreateScheduleRequest request) {
+        rateLimits.otherChange(ws.workspaceId());
         return schedules.create(ws, request);
     }
 
@@ -42,12 +46,14 @@ public class ScheduleController {
     @PatchMapping("/{scheduleId}")
     public ScheduleDto update(@CurrentWorkspace WorkspaceContext ws, @PathVariable Long scheduleId,
                               @Valid @RequestBody UpdateScheduleRequest request) {
+        rateLimits.otherChange(ws.workspaceId());
         return schedules.update(ws, scheduleId, request);
     }
 
     @DeleteMapping("/{scheduleId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@CurrentWorkspace WorkspaceContext ws, @PathVariable Long scheduleId) {
+        rateLimits.otherChange(ws.workspaceId());
         schedules.delete(ws, scheduleId);
     }
 }

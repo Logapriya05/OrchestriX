@@ -1,0 +1,148 @@
+# Every alert has a case where it must fire and, where a wrong alarm is likely, a case where it must stay silent.
+rule_files: [alerts.yml]
+evaluation_interval: 10s
+tests:
+  - name: a process stops answering, and one missed scrape is not enough
+    interval: 10s
+    input_series:
+      - { series: 'up{job="orchestrix", instance="a"}', values: '1x5 0x30' }
+      - { series: 'up{job="orchestrix", instance="b"}', values: '1x5 0 1x30' }
+    alert_rule_test:
+      - eval_time: 90s
+        alertname: OrchestrixDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: OrchestrixDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: orchestrix, instance: a }
+            exp_annotations: { summary: "a does not answer, or it cannot reach PostgreSQL", runbook: "docs/runbook.md#orchestrixdown" }
+
+  - name: no worker, and tasks wait
+    interval: 10s
+    input_series:
+      - { series: 'orchestrix_workers_alive{instance="a"}', values: '1x5 0x40' }
+      - { series: 'orchestrix_tasks_ready{instance="a"}', values: '0x5 7x40' }
+      - { series: 'orchestrix_task_duration_seconds_count{instance="a"}', values: '0+5x5 25x40' }
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: NoWorkers
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations: { summary: "No worker is alive, so no task is running", runbook: "docs/runbook.md#noworkers" }
+      - eval_time: 6m
+        alertname: QueueStuck
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations: { summary: "7 tasks wait and none has finished for 2 minutes", runbook: "docs/runbook.md#queuestuck" }
+
+  - name: tasks wait on a node that has never finished one
+    interval: 10s
+    input_series:
+      - { series: 'orchestrix_tasks_ready{instance="a"}', values: '3x40' }
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: QueueStuck
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations: { summary: "3 tasks wait and none has finished for 2 minutes", runbook: "docs/runbook.md#queuestuck" }
+
+  - name: a long queue that moves is not stuck
+    interval: 10s
+    input_series:
+      - { series: 'orchestrix_tasks_ready{instance="a"}', values: '500x40' }
+      - { series: 'orchestrix_task_duration_seconds_count{instance="a"}', values: '0+50x40' }
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: QueueStuck
+        exp_alerts: []
+
+  - name: 5 percent of runs start late
+    interval: 1m
+    input_series:
+      - { series: 'orchestrix_execution_start_delay_seconds_bucket{le="5.0"}', values: '0+95x20' }
+      - { series: 'orchestrix_execution_start_delay_seconds_count', values: '0+100x20' }
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: RunsStartLate
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: "Only 95% of runs started within 5 seconds", runbook: "docs/runbook.md#runsstartlate" }
+
+  - name: too few runs to judge, and no runs at all
+    interval: 1m
+    input_series:
+      - { series: 'orchestrix_execution_start_delay_seconds_bucket{le="5.0"}', values: '0+1x20' }
+      - { series: 'orchestrix_execution_start_delay_seconds_count', values: '0+1x10 11x20' }
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: RunsStartLate
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: RunsStartLate
+        exp_alerts: []
+
+  - name: server errors above the target
+    interval: 1m
+    input_series:
+      - { series: 'http_server_requests_seconds_count{status="200"}', values: '0+99x20' }
+      - { series: 'http_server_requests_seconds_count{status="500"}', values: '0+1x20' }
+      - { series: 'http_server_requests_seconds_count{status="404"}', values: '0+100x20' }
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ApiErrors
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: "0.5% of requests end with a server error", runbook: "docs/runbook.md#apierrors" }
+
+  - name: client errors and a single server error stay silent
+    interval: 1m
+    input_series:
+      - { series: 'http_server_requests_seconds_count{status="404"}', values: '0+100x20' }
+      - { series: 'http_server_requests_seconds_count{status="500"}', values: '0x5 1x20' }
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ApiErrors
+        exp_alerts: []
+
+  - name: counters that go up once
+    interval: 1m
+    input_series:
+      - { series: 'orchestrix_lease_recovered_total', values: '0x5 1x20' }
+      - { series: 'orchestrix_schedules_fired_total{outcome="failed"}', values: '0x5 1x20' }
+      - { series: 'orchestrix_schedules_fired_total{outcome="started"}', values: '0+1x25' }
+      - { series: 'orchestrix_outbox_set_aside_total', values: '0x5 1x20' }
+      - { series: 'orchestrix_events_dead_lettered_total', values: '0x25' }
+    alert_rule_test:
+      - { eval_time: 4m, alertname: LeasesExpired, exp_alerts: [] }
+      - eval_time: 8m
+        alertname: LeasesExpired
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: "A worker lost its tasks: it died, was paused or could not reach the database", runbook: "docs/runbook.md#leasesexpired" }
+      - eval_time: 8m
+        alertname: SchedulesFail
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: "A schedule could not start its workflow", runbook: "docs/runbook.md#schedulesfail" }
+      - eval_time: 8m
+        alertname: EventsNeedAPerson
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: "An event could not be sent or read, and waits for a person", runbook: "docs/runbook.md#eventsneedaperson" }
+
+  - name: waiting for a connection, and the AI provider switched off
+    interval: 10s
+    input_series:
+      - { series: 'hikaricp_connections_pending{instance="a"}', values: '4x40' }
+      - { series: 'resilience4j_circuitbreaker_state{state="open"}', values: '0x5 1x40' }
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ConnectionPoolFull
+        exp_alerts:
+          - exp_labels: { severity: warning, instance: a }
+            exp_annotations: { summary: "a: 4 threads wait for a database connection", runbook: "docs/runbook.md#connectionpoolfull" }
+      - eval_time: 4m
+        alertname: AiProviderPaused
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: "Calls to the AI provider are stopped after repeated failures", runbook: "docs/runbook.md#aiproviderpaused" }

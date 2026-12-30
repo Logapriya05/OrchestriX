@@ -1,0 +1,93 @@
+# Alerts for the targets in docs/operations-targets.md. Each one has an entry in docs/runbook.md ("When an alert fires").
+# Prometheus shows them on http://localhost:9090/alerts. Nothing sends them to a person: that needs an Alertmanager with a
+# receiver. Tested by alerts.test.yml:
+#   docker run --rm -v "$PWD/observability:/o:ro" --entrypoint promtool prom/prometheus:v3.5.0 test rules /o/alerts.test.yml
+groups:
+  - name: orchestrix
+    rules:
+      # Also fires when PostgreSQL is away: the queue numbers come from the database, so the metrics page does not answer in time.
+      - alert: OrchestrixDown
+        expr: up{job="orchestrix"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.instance }} does not answer, or it cannot reach PostgreSQL"
+          runbook: "docs/runbook.md#orchestrixdown"
+
+      - alert: NoWorkers
+        expr: max(orchestrix_workers_alive) == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "No worker is alive, so no task is running"
+          runbook: "docs/runbook.md#noworkers"
+
+      # Tasks wait and nothing finishes, although a worker may look alive.
+      - alert: QueueStuck
+        expr: max(orchestrix_tasks_ready) > 0 and (sum(increase(orchestrix_task_duration_seconds_count[2m])) or vector(0)) == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value }} tasks wait and none has finished for 2 minutes"
+          runbook: "docs/runbook.md#queuestuck"
+
+      # Target T1: 99% of runs start within 5 seconds. Ignored below 20 starts, where one slow start would be enough.
+      - alert: RunsStartLate
+        expr: |
+          sum(increase(orchestrix_execution_start_delay_seconds_bucket{le="5.0"}[10m]))
+            / sum(increase(orchestrix_execution_start_delay_seconds_count[10m])) < 0.99
+          and sum(increase(orchestrix_execution_start_delay_seconds_count[10m])) >= 20
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "Only {{ $value | humanizePercentage }} of runs started within 5 seconds"
+          runbook: "docs/runbook.md#runsstartlate"
+
+      # Target T2: 99.9% of requests without a server error. At least 5 errors, so that one is not enough on a quiet day.
+      - alert: ApiErrors
+        expr: |
+          sum(increase(http_server_requests_seconds_count{status=~"5.."}[10m]))
+            / sum(increase(http_server_requests_seconds_count[10m])) > 0.001
+          and sum(increase(http_server_requests_seconds_count{status=~"5.."}[10m])) >= 5
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of requests end with a server error"
+          runbook: "docs/runbook.md#apierrors"
+
+      - alert: LeasesExpired
+        expr: sum(increase(orchestrix_lease_recovered_total[10m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "A worker lost its tasks: it died, was paused or could not reach the database"
+          runbook: "docs/runbook.md#leasesexpired"
+
+      - alert: ConnectionPoolFull
+        expr: hikaricp_connections_pending > 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.instance }}: {{ $value }} threads wait for a database connection"
+          runbook: "docs/runbook.md#connectionpoolfull"
+
+      - alert: SchedulesFail
+        expr: sum(increase(orchestrix_schedules_fired_total{outcome="failed"}[15m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "A schedule could not start its workflow"
+          runbook: "docs/runbook.md#schedulesfail"
+
+      - alert: AiProviderPaused
+        expr: max(resilience4j_circuitbreaker_state{state="open"}) == 1
+        labels: { severity: warning }
+        annotations:
+          summary: "Calls to the AI provider are stopped after repeated failures"
+          runbook: "docs/runbook.md#aiproviderpaused"
+
+      # Kafka only.
+      - alert: EventsNeedAPerson
+        expr: sum(increase(orchestrix_outbox_set_aside_total[15m])) > 0 or sum(increase(orchestrix_events_dead_lettered_total[15m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "An event could not be sent or read, and waits for a person"
+          runbook: "docs/runbook.md#eventsneedaperson"

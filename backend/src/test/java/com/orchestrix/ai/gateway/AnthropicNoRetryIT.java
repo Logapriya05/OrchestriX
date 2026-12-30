@@ -46,6 +46,9 @@ class AnthropicNoRetryIT extends IntegrationTestBase {
             {"id":"msg_test","type":"message","role":"assistant","model":"claude-opus-5-5","stop_reason":"end_turn",
              "stop_sequence":null,"content":[{"type":"text","text":"{}"}],"usage":{"input_tokens":1000,"output_tokens":100}}""");
 
+    /** Says nothing about closing, then closes: what happens to a connection that was idle for too long. */
+    private static final String ANSWER_THEN_CLOSE = ANSWER + " ";
+
     /** What the server does with each request, in order. A request that nobody planned is answered with 429. */
     private static final LinkedBlockingQueue<String> PLAN = new LinkedBlockingQueue<>();
     private static final List<String> REQUESTS = new CopyOnWriteArrayList<>();
@@ -100,9 +103,23 @@ class AnthropicNoRetryIT extends IntegrationTestBase {
         assertSettled(proposal, "TIMEOUT", highestPrice());
     }
 
-    /** The HTTP client below the SDK treats a connection that worked before differently from a new one. */
+    /**
+     * A server may close a connection that it kept open. Before ADR-051 the next call used that connection, failed
+     * within milliseconds and counted as billed, although the provider had never seen it.
+     */
     @Test
-    void aLostConnectionThatWorkedBeforeIsNotTriedAgainEither() {
+    void aConnectionThatTheServerClosedAfterAnAnswerDoesNotFailTheNextCall() throws InterruptedException {
+        PLAN.addAll(List.of(ANSWER_THEN_CLOSE, ANSWER));
+        assertThat(proposals.create(ADMIN, GOAL).aiCall().status()).isEqualTo("SUCCESS");
+        Thread.sleep(200); // the end of the connection has arrived
+
+        assertThat(proposals.create(ADMIN, GOAL).aiCall().status()).isEqualTo("SUCCESS");
+        assertThat(REQUESTS).as("complete HTTP requests of both calls").hasSize(2);
+    }
+
+    /** The HTTP client below the SDK would treat a connection that worked before differently from a new one. */
+    @Test
+    void aLostConnectionAfterACallThatWorkedIsNotTriedAgainEither() {
         PLAN.addAll(List.of(ANSWER, RESET));
         assertThat(proposals.create(ADMIN, GOAL).aiCall().status()).isEqualTo("SUCCESS");
         jdbc.update("DELETE FROM workflow_proposals");
@@ -110,7 +127,7 @@ class AnthropicNoRetryIT extends IntegrationTestBase {
 
         ProposalDto proposal = proposals.create(ADMIN, GOAL);
 
-        assertThat(CONNECTIONS).as("the second call used the connection of the first").hasSize(1);
+        assertThat(CONNECTIONS).as("each call opens its own connection (ADR-051)").hasSize(2);
         assertThat(REQUESTS).as("complete HTTP requests of both calls").hasSize(2);
         assertSettled(proposal, "TIMEOUT", highestPrice());
     }
@@ -161,8 +178,11 @@ class AnthropicNoRetryIT extends IntegrationTestBase {
                     connection.setSoLinger(true, 0); // close with a reset instead of a normal end
                     return;
                 }
-                connection.getOutputStream().write((next == null ? RATE_LIMITED : next).getBytes(StandardCharsets.UTF_8));
+                connection.getOutputStream().write((next == null ? RATE_LIMITED : next.strip()).getBytes(StandardCharsets.UTF_8));
                 connection.getOutputStream().flush();
+                if (ANSWER_THEN_CLOSE.equals(next)) {
+                    return;
+                }
             }
         } catch (IOException e) {
             // the client has gone

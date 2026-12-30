@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.CannotCreateTransactionException;
@@ -23,8 +24,22 @@ class GlobalExceptionHandlerTest {
         }
     }
 
-    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new DatabaseIsDown())
+    @RestController
+    static class DatabaseChoseADeadlockVictim {
+        @GetMapping("/deadlock")
+        String deadlock() {
+            throw new CannotAcquireLockException("ERROR: deadlock detected; Process 17 waits for ShareLock");
+        }
+    }
+
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new DatabaseIsDown(), new DatabaseChoseADeadlockVictim())
             .setControllerAdvice(new GlobalExceptionHandler()).build();
+
+    @Test
+    void aDeadlockIsAnsweredWith409BecauseTryingAgainIsSafe() throws Exception {
+        mvc.perform(get("/deadlock")).andExpect(status().isConflict())
+                .andExpect(content().string(Matchers.not(Matchers.containsString("ShareLock"))));
+    }
 
     @Test
     void anUnreachableDatabaseIsAnsweredWith503AndNoDetails() throws Exception {

@@ -133,6 +133,28 @@ class ScheduleIT extends IntegrationTestBase {
     }
 
     @Test
+    void aFireTimeThatHasAlreadyRunIsSkippedAndTheScheduleMovesOn() throws Exception {
+        long wf = workflow("same time again", true);
+        long id = schedule(ADMIN, wf).id();
+        makeDue(id, "1 second");
+        Instant used = load(id).nextFireAt();
+        assertThat(job.fireDue()).isEqualTo(1);
+
+        // What an edit on a node whose clock runs behind can store.
+        jdbc.update("""
+                UPDATE workflow_schedules SET next_fire_at =
+                    (SELECT scheduled_for FROM workflow_executions WHERE schedule_id = ?) WHERE id = ?""", id, id);
+        assertThat(load(id).nextFireAt()).isEqualTo(used);
+
+        assertThat(job.fireDue()).isZero();
+        assertThat(executions.listForWorkflow(ADMIN, wf)).hasSize(1);
+        assertThat(load(id).nextFireAt()).isAfter(Instant.now());
+
+        makeDue(id, "1 second"); // and the next new time runs again
+        assertThat(job.fireDue()).isEqualTo(1);
+    }
+
+    @Test
     void missedFireTimesAreCaughtUpWithASingleRun() throws Exception {
         long wf = workflow("downtime", true);
         ScheduleDto s = schedules.create(ADMIN, new CreateScheduleRequest(wf, "* * * * *", "UTC"));

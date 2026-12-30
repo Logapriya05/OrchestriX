@@ -57,6 +57,11 @@ class WorkspaceLimitsIT extends IntegrationTestBase {
         send("/api/v1/workflows/1/publish", "admin@demo.local", 1, "").andExpect(status().isOk());
         send("/api/v1/workflows/1/executions", "admin@demo.local", 1, "").andExpect(status().isCreated());
         send("/api/v1/workflows/1/executions", "admin@demo.local", 1, "").andExpect(status().isTooManyRequests());
+        // Publishing used up the separate limit for checks, publications and schedule changes.
+        send("/api/v1/workflows/1/validate", "admin@demo.local", 1, "").andExpect(status().isTooManyRequests());
+        send("/api/v1/schedules", "admin@demo.local", 1, "{\"workflowId\":1,\"cron\":\"0 9 * * *\",\"timezone\":\"UTC\"}")
+                .andExpect(status().isTooManyRequests());
+        send("/api/v1/workflows/2/validate", "outsider@demo.local", 2, "").andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM workflow_executions", Long.class)).isEqualTo(1);
     }
 

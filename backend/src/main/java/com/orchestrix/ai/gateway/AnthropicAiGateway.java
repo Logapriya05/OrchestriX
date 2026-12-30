@@ -62,6 +62,9 @@ public class AnthropicAiGateway implements AiGateway {
                 .fromEnv()
                 .timeout(Duration.ofMillis(properties.ai().timeoutMs()))
                 .maxRetries(0) // a second try could hide that the first one was billed (ADR-048)
+                // Every call opens its own connection. A kept one may have been closed by the server meanwhile, and a request
+                // that may not be repeated then fails without having been sent (ADR-051).
+                .maxIdleConnections(0).keepAliveDuration(Duration.ofSeconds(1))
                 .addInterceptor(SendOnceBody.INTERCEPTOR) // the HTTP client must not repeat it either (ADR-049)
                 .build(), properties.ai().anthropic());
     }

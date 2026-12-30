@@ -104,6 +104,7 @@ public class WorkflowController {
     @PostMapping("/{workflowId}/validate")
     public ValidationResult validate(@CurrentWorkspace WorkspaceContext ws, @PathVariable Long workflowId,
                                      @RequestParam(required = false) Integer version) {
+        rateLimits.otherChange(ws.workspaceId());
         return workflows.validate(ws, workflowId, version);
     }
 
@@ -111,6 +112,7 @@ public class WorkflowController {
     @PostMapping("/{workflowId}/publish")
     public VersionDto publish(@CurrentWorkspace WorkspaceContext ws, @PathVariable Long workflowId,
                               @RequestParam(required = false) Integer version) {
+        rateLimits.otherChange(ws.workspaceId());
         return workflows.publish(ws, workflowId, version);
     }
 }

@@ -55,6 +55,14 @@ class ObservabilityIT extends IntegrationTestBase {
         String body = mvc.perform(get("/actuator/prometheus")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
+        // Alert rules (observability/alerts.yml) depend on these names, and on counters that exist before the first event.
+        assertThat(body).contains("orchestrix_execution_start_delay_seconds_bucket{application=\"orchestrix\",le=\"5.0\"} ")
+                .contains("orchestrix_execution_start_delay_seconds_count{application=\"orchestrix\"} 1")
+                .contains("orchestrix_lease_recovered_total{application=\"orchestrix\"} 0")
+                .contains("orchestrix_outbox_set_aside_total{application=\"orchestrix\"} 0")
+                .contains("orchestrix_events_dead_lettered_total{application=\"orchestrix\"} 0")
+                .contains("orchestrix_schedules_fired_total{application=\"orchestrix\",outcome=\"failed\"} 0")
+                .contains("hikaricp_connections_pending{");
         assertThat(body).contains("orchestrix_task_duration_seconds_count{")
                 .contains("tool=\"text.transform\"").contains("outcome=\"SUCCESS\"")
                 .contains("orchestrix_executions_started_total")
