@@ -35,7 +35,8 @@ class AnthropicNoRetryIT extends IntegrationTestBase {
 
     private static final String GOAL = "add 2 and 3";
     private static final String RESET = "reset";
-    private static final String RATE_LIMITED = response("429 Too Many Requests",
+    /** Closes the connection, so that a test that runs later cannot reuse it by accident. */
+    private static final String RATE_LIMITED = response("429 Too Many Requests\r\nconnection: close",
             "{\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"slow down\"}}");
     private static final String ANSWER = response("200 OK", """
             {"id":"msg_test","type":"message","role":"assistant","model":"claude-opus-5-5","stop_reason":"end_turn",
