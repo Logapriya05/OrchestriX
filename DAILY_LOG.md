@@ -580,3 +580,18 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 **Not changed**
 - `WorkflowSchedule.failed` (1000 chars) and the audit values in `ToolDefinition` (200 chars) use the same kind of cut. No text a user can write reaches them today: the first gets short fixed messages, the second fixed choices, allowed recipients and ids.
 - An emoji built from several characters, such as a family, can still be shortened to its first part. That is valid text and is saved.
+
+## 2026-12-30 (cleanup after the reviews of P3-06 and P3-08)
+
+**Done**
+- ADR-048 documents the SDK's 401 resend for Anthropic profiles and workload identity federation, but not static API-key or authentication-token credentials. It also no longer says that such attempts hide nothing.
+- `AnthropicNoRetryIT` no longer depends on the test order: the 429 answer of its local server closes the connection, so the next test cannot reuse it.
+- `EmojiAtTextLimitIT` reads the shortened goal back from PostgreSQL. A comment and a test name of `TextLimit` now say "surrogate pair" instead of "character".
+
+**Commands run and results**
+- `AnthropicNoRetryIT` in all 6 orders: before, 2 failed, and in 2 others the test of a new connection used an old one; now all pass, each with a new connection. With one SDK retry switched back on, all 3 tests fail (2 orders tried).
+- The old cut put back for the goal: only the changed test in `EmojiAtTextLimitIT` fails.
+- All backend tests, in two parts at the same time: 105 unit + 255 integration tests, 0 failures, 0 skipped.
+
+**Not changed**
+- No executable production code. The compiled `TextLimit` class is identical. The 401 case was read in the SDK's source, not run.
