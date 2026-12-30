@@ -34,7 +34,7 @@ export function ProposalsPage() {
   return (
     <section className="stack">
       <h2>AI workflow proposals</h2>
-      <p className="muted">Describe a goal. The AI gateway (a deterministic fake provider in this build) proposes a workflow;
+      <p className="muted">Describe a goal. The AI provider proposes a workflow (each proposal names its provider; “fake” is a built-in stand-in, not a real model);
         the server validates it with the same rules as a hand-written one. Accepting only creates a draft. Nothing runs until a person publishes and starts it.</p>
       <form onSubmit={submit} className="card stack">
         <textarea value={goal} onChange={(e) => setGoal(e.target.value)} rows={3} maxLength={2000} required

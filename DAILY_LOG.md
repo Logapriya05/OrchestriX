@@ -595,3 +595,16 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 
 **Not changed**
 - No executable production code. The compiled `TextLimit` class is identical. The 401 case was read in the SDK's source, not run.
+
+## 2026-12-30 (final iteration 1: the HTTP client no longer repeats an AI request)
+
+**Done**
+- Found while preparing the real AI test: OkHttp, below the Anthropic SDK, repeats the POST after a 307, a 308 or a 503 with `Retry-After: 0`. One AI call became up to 21 requests against a local server, and `ai_requests` recorded one. `SendOnceBody` stops this (ADR-049).
+- The proposals page always called the provider "a deterministic fake", also with the Anthropic adapter switched on. The text is now true for both.
+
+**Commands run and results**
+- `AnthropicNoRetryIT`: with the old code its 4 new cases fail. With only one of the two parts of the correction removed, it fails as well.
+- All backend tests, in parts: 105 unit + 275 integration tests, 0 failures, 0 skipped. Frontend: lint, 13 tests, two builds with identical files. After that run, only comments, documents and one test helper changed; the Anthropic tests (18) ran again.
+
+**Not tested**
+- The real Anthropic API. The 401 resend was read in the SDK's source, not run.

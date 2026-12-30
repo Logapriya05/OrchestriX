@@ -2,6 +2,7 @@ package com.orchestrix.ai.gateway;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.orchestrix.ai.proposal.AiCircuitBreaker;
 import com.orchestrix.ai.proposal.ProposalDtos.ProposalDto;
 import com.orchestrix.ai.proposal.ProposalService;
 import com.orchestrix.it.IntegrationTestBase;
@@ -19,15 +20,18 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 
 /**
- * The SDK's automatic retries are off. A request whose connection is lost may have been billed, and a second try
- * that fails differently would hide that: the call would then count as free (ADR-048). This uses the gateway as the
- * application builds it, with the real SDK, against a local server that counts complete requests.
+ * With an API key, one AI call is one request: the SDK does not retry (ADR-048) and the HTTP client below it does not repeat (ADR-049).
+ * A request whose connection is lost may have been billed, and a second try that fails differently would hide that:
+ * the call would then count as free. This uses the gateway as the application builds it, with the real SDK, against
+ * a local server that counts complete requests.
  */
 @Timeout(60)
 @TestPropertySource(properties = "orchestrix.ai.provider=anthropic")
@@ -51,6 +55,7 @@ class AnthropicNoRetryIT extends IntegrationTestBase {
     @Autowired AnthropicAiGateway gateway;
     @Autowired PromptTemplates prompts;
     @Autowired ProposalService proposals;
+    @Autowired AiCircuitBreaker breaker;
 
     /** The SDK reads these system properties like its environment variables. They must be there before the context starts. */
     @DynamicPropertySource
@@ -82,6 +87,7 @@ class AnthropicNoRetryIT extends IntegrationTestBase {
         PLAN.clear();
         REQUESTS.clear();
         CONNECTIONS.clear();
+        breaker.get().reset(); // several tests in a row end with an error
     }
 
     @Test
@@ -117,6 +123,19 @@ class AnthropicNoRetryIT extends IntegrationTestBase {
 
         assertThat(REQUESTS).as("complete HTTP requests").hasSize(1);
         assertSettled(proposal, "RATE_LIMITED", BigDecimal.ZERO);
+    }
+
+    /** Without ADR-049, the HTTP client sends the POST again after the first three, and a GET after the last. ANSWER would wait for it. */
+    @ParameterizedTest
+    @ValueSource(strings = {"307 Temporary Redirect\r\nlocation: /v1/messages", "308 Permanent Redirect\r\nlocation: /v1/messages",
+            "503 Service Unavailable\r\nretry-after: 0", "302 Found\r\nlocation: /v1/messages"})
+    void anAnswerThatInvitesASecondRequestIsNotFollowed(String status) {
+        PLAN.addAll(List.of(response(status + "\r\nconnection: close", "{}"), ANSWER));
+
+        ProposalDto proposal = proposals.create(ADMIN, GOAL);
+
+        assertThat(REQUESTS).as("complete HTTP requests").hasSize(1);
+        assertSettled(proposal, "PROVIDER_ERROR", BigDecimal.ZERO);
     }
 
     private BigDecimal highestPrice() {
@@ -161,7 +180,7 @@ class AnthropicNoRetryIT extends IntegrationTestBase {
             head.append((char) next);
         }
         int length = head.toString().lines().filter(line -> line.toLowerCase().startsWith("content-length:"))
-                .mapToInt(line -> Integer.parseInt(line.substring(15).strip())).findFirst().orElseThrow();
+                .mapToInt(line -> Integer.parseInt(line.substring(15).strip())).findFirst().orElse(0); // a GET has no body
         byte[] body = in.readNBytes(length);
         return body.length < length ? null : new String(body, StandardCharsets.UTF_8);
     }
