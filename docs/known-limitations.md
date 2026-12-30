@@ -186,7 +186,8 @@ This is not a clean security scan and not a complete security audit.
 - The DNS settings of the Render host, which at least one glibc advisory depends on, were not checked.
 - The real AI and email providers were not involved.
 - Some advisories were not compared with an official source. For the 98 of the base image, the scanner's database was used.
-- The scan is a snapshot. Nothing repeats it automatically.
+- A scan is a snapshot. The `Security scan` workflow repeats it for the application, the frontend, secrets and the base image, on every pull request and every Monday. It fails only for high or critical reports with a fix in the
+  application or the frontend, and for secrets. It does not scan the Compose images. GitHub stops the Monday run after 60 days without activity in the repository.
 
 Review the decisions again if an affected feature comes into use, if Kafka is switched on in an untrusted environment, or if a new assessment finds a way to exploit one.
 
@@ -276,6 +277,7 @@ The hosted demo does not use Compose.
   before that check existed is kept and can still be validated, published and run.
 - **Kafka is optional and off by default.** The outbox publisher marks a row published only after the broker acks it, so a crash between send and mark can publish twice; the consumer's inbox table absorbs that. Publishing stops at the first failure to keep per-execution order, except for an event Kafka can never accept, which is set aside. One node publishes at a time, so more nodes do not publish faster. Kafka did not make four-step runs faster in the local measurements (ADR-013). One topic, no schema registry; events are JSON with a version number.
 - **Testcontainers needs Docker.** Without Docker the integration tests are skipped (reported, not failed).
+- **No alerts.** There are metrics, a dashboard and health endpoints, but no alert rule and nobody is notified. Someone has to look.
 - **`/actuator/prometheus` is unauthenticated** (no ids or user data in it). In production serve actuator on an internal port or network.
 - **Circuit breaker only around the AI provider.** The email step has a timeout and bounded retries, but no breaker.
 - **Queue gauges run a COUNT query on each scrape** (every 10 s); fine locally, would need a cheaper source at scale.

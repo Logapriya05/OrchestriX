@@ -1,0 +1,55 @@
+name: Security scan
+
+# Looks for known vulnerabilities in what the project ships. New advisories appear without a code change, so it also
+# runs every Monday. GitHub switches scheduled runs off after 60 days without activity in the repository.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TRIVY: aquasec/trivy:0.77.0
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "^22.18.0"
+      - name: Build the application
+        working-directory: backend
+        run: |
+          ./mvnw -B -q -DskipTests package
+          mkdir -p ../scan/app && cp target/orchestrix-backend-*.jar ../scan/app/
+      - name: "Application libraries: fail on HIGH or CRITICAL with a fix"
+        run: >
+          docker run --rm -v "$PWD/scan:/scan" "$TRIVY" rootfs --cache-dir /scan/cache --scanners vuln
+          --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /scan/app
+      - name: "Frontend libraries: fail on high or critical"
+        if: always()
+        working-directory: frontend
+        run: npm audit --audit-level=high
+      - name: "Secrets in the repository: fail on any"
+        if: always()
+        run: >
+          docker run --rm -v "$PWD:/repo:ro" -v "$PWD/scan:/scan" "$TRIVY" fs --cache-dir /scan/cache --scanners secret --offline-scan
+          --skip-dirs /repo/scan --exit-code 1 /repo
+      # Report only: these packages come with the Java base image, and only a newer image can change them.
+      - name: "Java base image: report only"
+        if: always()
+        run: >
+          docker run --rm -v "$PWD/scan:/scan" "$TRIVY" image --cache-dir /scan/cache --scanners vuln
+          --severity HIGH,CRITICAL eclipse-temurin:21-jre

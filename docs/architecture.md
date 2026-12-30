@@ -36,7 +36,7 @@
 └───────────────┬───────────────────────────────────┬───────────────────────┘
                 │ JDBC (Hikari, 8 connections)      │ only what is switched on
 ┌───────────────▼────────────┐      ┌───────────────▼───────────────────────┐
-│ PostgreSQL 16, Flyway V1-11│      │ Kafka (events), Anthropic API (ai),   │
+│ PostgreSQL 16, Flyway V1-12│      │ Kafka (events), Anthropic API (ai),   │
 └────────────────────────────┘      │ Resend (email.send)                   │
                                     └───────────────────────────────────────┘
 ```
