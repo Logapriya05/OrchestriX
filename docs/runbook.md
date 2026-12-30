@@ -51,6 +51,7 @@ Critical means that work has stopped: act now. Warning means: look today.
 ### RunsStartLate
 **Warning.** Under 99% of runs started within 5 s in the last 10 minutes. Compare `orchestrix_worker_slots_busy` with `orchestrix_worker_slots_total`. All busy: add slots or a worker, and keep the
 slots below the database pool size. Not busy: look for `ConnectionPoolFull` or `LeasesExpired`.
+The metric counts every first step, not every run. After a person's retry, a step that never ran before counts from the first start of the run, so one retry in a quiet workspace can cause this alert.
 
 ### ApiErrors
 **Warning.** More than 0.1% of requests ended with a server error in the last 10 minutes, and at least 5. A 503 means that the database was away. A 500 is a defect: search the log for `Unhandled error`.
@@ -91,6 +92,11 @@ and its tasks as one trace; search for the tag `orchestrix.execution_id=42`. The
 Its worker died, or could not save the result because the database was down. The step may or may not have happened. Check the outside system first, and make sure that the old worker is stopped or has finished: a worker that
 was only paused can still start the step after the run has failed. If it did **not** happen, retry the
 run. If it did, do not retry; start the remaining work as a new run.
+
+### `PROVIDER_UNAVAILABLE`: the email service was slow or away
+
+The task has used up its attempts. When the service works again, press **Retry failed tasks** and approve again. The retry sends the same key, so a service that already has the email does not
+send a second one. In the two-hour test the provider had already received all 25 of these emails. No alert reports failed runs: look at **Operations** after an outage.
 
 ### `DELIVERY_UNKNOWN`: an email with no clear answer
 
@@ -154,8 +160,8 @@ UPDATE outbox_events SET published_at = NULL WHERE id = <eventId from the messag
 ## Database
 
 - **Backup:** `pg_dump -Fc -d orchestrix -f orchestrix.dump`. **Restore** into an empty database with
-  `pg_restore -d orchestrix orchestrix.dump`. All state is in PostgreSQL. Rehearsed on
-  23 December 2026: every table was identical after the restore, and the app started on the copy.
+  `pg_restore -d orchestrix orchestrix.dump`. All state is in PostgreSQL. Tested on 30 December 2026 while runs were active: 473 MB were back
+  after 22 s and every table was equal to the backup ([report](reliability-report.md#backup-and-restore)). There is no automatic backup.
 - **It was down:** waiting tasks continue when it is back, but look at **Operations** for failed runs. A tool can finish its work outside while its result
   cannot be saved. If the database is back within about 30 s, the result may still be saved, unless the lease expires meanwhile and recovery is faster. If it is lost:
   - a task that is safe to repeat runs again, if it has attempts left;

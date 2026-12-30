@@ -48,7 +48,7 @@ const LEASE_MS = 30000 // the default
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const now = () => new Date().toISOString()
-const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 }).trim()
 function event(name, data = {}) {
   const line = { at: now(), event: name, ...data }
   appendFileSync(join(out, 'events.jsonl'), JSON.stringify(line) + '\n')
@@ -477,6 +477,9 @@ async function startWorker(name, jar, env) {
 async function verify(windows) {
   loading = false
   await Promise.all([...pendingWork])
+  // Only this process knows these. Saved first, so that a mistake in a check below cannot lose them.
+  writeFileSync(join(out, 'client.json'), JSON.stringify({ windows, faults, alerts, api, start, proposals, aiRequests: stub.aiRequests,
+    mailRequests: stub.mailRequests, mails: [...stub.mails], accepted: [...accepted] }))
   sql(`WITH x AS (UPDATE workflow_schedules SET enabled = false RETURNING 1) SELECT count(*) FROM x`)
   const drainStart = Date.now()
   while (Date.now() - drainStart < 300000) {
@@ -526,8 +529,12 @@ async function verify(windows) {
     tasksSucceededTwice: sql(`SELECT count(*) FROM (SELECT 1 FROM audit_events WHERE action = 'TASK_SUCCEEDED' GROUP BY resource_id HAVING count(*) > 1) x`),
     completedRunsWithAnUnfinishedTask: sql(`SELECT count(DISTINCT e.id) FROM workflow_executions e JOIN task_executions t ON t.execution_id = e.id
       WHERE e.status = 'COMPLETED' AND t.status <> 'SUCCEEDED'`),
-    tasksStartedBeforeADependencyEnded: sql(`SELECT count(*) FROM task_dependencies d JOIN task_executions t ON t.id = d.task_execution_id
-      JOIN task_executions p ON p.id = d.depends_on_task_id WHERE t.started_at < p.completed_at`),
+    // By the order of the events, not by the times: started_at is when the claim began to look for a task, which can be a moment
+    // before the task it finds became ready.
+    tasksStartedBeforeADependencyEnded: sql(`WITH s AS (SELECT resource_id, min(id) FILTER (WHERE action = 'TASK_STARTED') AS started,
+          min(id) FILTER (WHERE action = 'TASK_SUCCEEDED') AS succeeded FROM audit_events WHERE resource_type = 'TASK' GROUP BY 1)
+      SELECT count(*) FROM task_dependencies d JOIN s t ON t.resource_id = d.task_execution_id JOIN s p ON p.resource_id = d.depends_on_task_id
+      WHERE t.started < coalesce(p.succeeded, 9223372036854775807)`),
     emails: { requests: stub.mailRequests, differentEmails: stub.mails.size, tasksSent: sql("SELECT count(*) FROM email_deliveries WHERE status = 'SENT'"), tasks: sql('SELECT count(*) FROM email_deliveries') },
     ai: { requestsAtTheStandIn: stub.aiRequests, callsInTheLog: sql('SELECT count(*) FROM ai_requests'), results: proposals },
     windows: byWindow,

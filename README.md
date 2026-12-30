@@ -37,7 +37,16 @@ Run it yourself with `node scripts/crash-demo.mjs`; [how it works](docs/crash-de
 - **What changed in the query:** with a long queue, it could compare every waiting task with every running workflow to pick one.
   [How it was found and fixed](docs/claim-query.md).
 
-Measured on 22 and 23 December 2026, before the later fixes. On 30 December, in another setup, the current version reached 2,692 and 2,752 runs/min with 300 runs at once, and 4,062 and
+**Two hours with failures** (30 December 2026, simulated load on one machine): 40,442 runs while a worker and the database were killed and the AI and email services were slow.
+
+- Every accepted run completed, and no attempt started twice. 25 email runs failed first and completed after an operator's retry.
+- Updating from `v0.1.0` and back while workflows ran lost nothing, but the single API process was away for about 15 s each time.
+- Workers started tasks again 4.6 s after the database was back. A restore of 473 MB took 22 s.
+- One target of seven was missed: 98.2% of the runs started within 5 s, not 99%, because of the 90 s without a database.
+
+Targets, all results, an incident report and the defects this found: [docs/reliability-report.md](docs/reliability-report.md).
+
+The table was measured on 22 and 23 December 2026, before the later fixes. On 30 December, in another setup, the current version reached 2,692 and 2,752 runs/min with 300 runs at once, and 4,062 and
 4,358 with 2,000. In the same session the version before the Spring Boot upgrade was slightly slower.
 Method and all results: [docs/load-test.md](docs/load-test.md).
 
@@ -201,6 +210,7 @@ cd .. && node scripts/compose-env-test.mjs     # settings that reach the Compose
 node scripts/smoke-test.mjs                    # end-to-end check against a running backend with the demo accounts
 (cd frontend && npx playwright install chromium && E2E_URL=http://localhost:10000 npm run e2e)   # browser tests, needs the demo image running
 node scripts/multi-instance-test.mjs --image orchestrix-app   # two API and two worker containers behind nginx
+node scripts/reliability-test.mjs endurance --jar backend/target/*.jar --minutes 10   # load with planned failures (docs/reliability-report.md)
 ```
 
 There are 400 backend tests: 107 unit tests and 293 integration tests on 30 December 2026. Integration tests start
