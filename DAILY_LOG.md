@@ -647,7 +647,7 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 
 **Commands run and results**
 - `mvn verify`: 106 unit + 278 integration tests, 0 failures, 0 skipped. `promtool test rules`: success.
-- Two hours with four planned failures: 40,442 runs, all completed. Six of seven targets met, T1 missed. All numbers: [reliability-report.md](docs/reliability-report.md).
+- Two hours with four planned failures: 40,442 runs, all completed. Five of seven targets met, T1 missed, T2 met for server errors but not proven for requests without an answer. All numbers: [reliability-report.md](docs/reliability-report.md).
 - Backup, deletion and restore of 473 MB while runs were active: 22.2 s, 18 of 18 tables equal.
 - Update from `v0.1.0`, back, and again, under load: 3,618 runs, all completed.
 - The pages in a real browser with the new Content-Security-Policy: no violation.

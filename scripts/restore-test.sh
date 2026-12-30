@@ -50,7 +50,7 @@ T=$(now)
 } | psql -q -d orchestrix > "$OUT/at-backup.txt" 2> "$OUT/backup.err"
 echo "backup and checksums, while runs are active: $(since "$T") s, file $(docker exec $PG du -h /tmp/orchestrix.dump | cut -f1)"
 
-wait $LOAD || true
+wait $LOAD || { echo "The load failed, see $OUT/load.json"; exit 1; }
 stop_app
 psql -d orchestrix < "$OUT/queries.sql" > "$OUT/before-deletion.txt"
 echo "written after the backup, will be lost:"
@@ -71,6 +71,8 @@ for _ in $(seq 60); do
   OPEN=$(psql -d orchestrix -c "SELECT count(*) FROM workflow_executions WHERE status IN ('PENDING', 'RUNNING')"); [ "$OPEN" = 0 ] && break; sleep 1
 done
 echo "runs still open 1 minute after the restore: $OPEN"
+[ "$OPEN" = 0 ] || exit 1
 node "$HERE/load-test.mjs" --base http://localhost:$PORT --rate 300 --seconds 10 > "$OUT/load-after.json"
 grep -E '"(runs|notCompleted|tasksRunMoreThanOnce)"' "$OUT/load-after.json"
+grep -Eq '"notCompleted": 0,?$' "$OUT/load-after.json" || { echo "Not every new run completed"; exit 1; }
 stop_app; trap - EXIT

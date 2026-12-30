@@ -45,11 +45,12 @@ groups:
 
       # The counter of a status appears with its first request. During a database outage nothing can be read, so afterwards the
       # first value of status 503 may be 425 at once. increase() needs two values and calls that 0, so a counter that did not
-      # exist 10 minutes ago is taken at its full value. (Side effect: errors from before Prometheus started count once.)
+      # exist 10 minutes ago is taken at its full value. last_over_time() finds older counters also across a gap in the measurements.
+      # Limit: errors from before Prometheus started, or from before a gap of more than an hour, count once more.
       - record: orchestrix:server_errors:last10m
         expr: |
-          (sum(increase(http_server_requests_seconds_count{status=~"5.."}[10m]) and http_server_requests_seconds_count offset 10m) or vector(0))
-          + (sum(http_server_requests_seconds_count{status=~"5.."} unless http_server_requests_seconds_count offset 10m) or vector(0))
+          (sum(increase(http_server_requests_seconds_count{status=~"5.."}[10m]) and last_over_time(http_server_requests_seconds_count[1h] offset 10m)) or vector(0))
+          + (sum(http_server_requests_seconds_count{status=~"5.."} unless last_over_time(http_server_requests_seconds_count[1h] offset 10m)) or vector(0))
 
       # Target T2: 99.9% of requests without a server error. At least 5 errors, so that one is not enough on a quiet day.
       - alert: ApiErrors

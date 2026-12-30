@@ -51,6 +51,7 @@ Critical means that work has stopped: act now. Warning means: look today.
 ### RunsStartLate
 **Warning.** Under 99% of runs started within 5 s in the last 10 minutes. Compare `orchestrix_worker_slots_busy` with `orchestrix_worker_slots_total`. All busy: add slots or a worker, and keep the
 slots below the database pool size. Not busy: look for `ConnectionPoolFull` or `LeasesExpired`.
+The metric counts every first step, not every run. After a person's retry, a step that never ran before counts from the first start of the run, so one retry in a quiet workspace can cause this alert.
 
 ### ApiErrors
 **Warning.** More than 0.1% of requests ended with a server error in the last 10 minutes, and at least 5. A 503 means that the database was away. A 500 is a defect: search the log for `Unhandled error`.

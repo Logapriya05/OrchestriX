@@ -10,16 +10,16 @@ The targets and what each one means were written down before the tests: [operati
 | | Target | Measured | |
 |---|---|---|---|
 | **T1 Start** | 99% of runs start within 5 s, faults included | **98.24%.** 711 of 40,442 runs started later. All 711 were accepted in the first 46 s after the 90 s database outage | **Missed** |
-| | Outside that outage | All 39,319 runs within 0.71 s | |
-| **T2 API** | 99.9% of requests without a server error, outside the two minutes after a fault | No server error in about 41,000 requests. During the database outage: 425 answers with 503, and the client repeated them | Met |
+| | Outside that outage: accepted before 16:55:17 or from 16:57:50 | All 39,582 runs within 0.71 s | |
+| **T2 API** | 99.9% of requests without a server error, outside the two minutes after a fault | No server error in about 41,000 requests. During the database outage: 425 answers with 503; 6 of them were AI proposals, which the client does not repeat. **Requests without any answer were not recorded** (see below), except for starts, where there was none | Met for server errors, **not proven** for missing answers |
 | **T3 Safety** | Every accepted run ends, no attempt starts twice | 40,442 of 40,442 runs completed, 25 of them after a person's retry; 153,266 attempts, none started twice | Met |
 | **T4 Lost worker** | Interrupted tasks start again within 45 s | 32.5 s. Only **one** task was interrupted, so this is a single measurement | Met |
 | **T5 Database** | Workers start tasks within 30 s after it is back | 4.6 s. The API answered after 8.7 s | Met |
 | **T6 Restore** | Ready within 10 minutes, equal to the backup | 22.2 s for 473 MB, all 18 tables equal | Met |
-| **T7 Leaks and slowdown** | No steady growth, at most 20% slower | 95th percentile of a standard run: 0.483 s in the first quiet half hour, 0.479 s in the last. Heap, threads and connections stayed level after the outage | Met |
+| **T7 Leaks and slowdown** | No steady growth, at most 20% slower | 95th percentile of a standard run: 0.483 s in the first quiet half hour, 0.479 s in the last. Heap, threads, connections, open files and memory of the process stayed level after the outage | Met |
 
-**About the miss.** T1 counts every run, also those during faults, and that is why it was missed. In 90 seconds without a database nothing can start. When it came back, 495 waiting starts arrived within seconds, and
-three workers needed about 45 s for them, while new runs kept coming. The target is not changed afterwards. More worker slots would shorten the queue, but not the outage.
+**About the miss.** T1 counts every run, also those during faults, and that is why it was missed. In 90 seconds without a database nothing can start. When it came back, about 570 runs were accepted within seven seconds, and
+three workers needed about 45 s to catch up, while new runs kept coming. The target is not changed afterwards. More worker slots would shorten the queue, but not the outage.
 
 ## The long test
 
@@ -31,14 +31,15 @@ three workers needed about 45 s for them, while new runs kept coming. The target
 | Fault (UTC) | What was seen | Alerts | Recovery |
 |---|---|---|---|
 | 16:44:17 a worker is killed (`SIGKILL`) | Its one running task waited for its lease (30 s) | `LeasesExpired` after 38 s, `OrchestrixDown` after 68 s | The task started again on another worker after 32.5 s. No run failed |
-| 16:55:17 PostgreSQL is killed for 90 s | 425 requests answered with 503. 6 AI proposals were lost to the client, which does not repeat them. 4 tasks were interrupted | `OrchestrixDown` for every process after about 78 s, `RunsStartLate` from 16:59 to 17:07. **`ApiErrors` stayed silent, which was a defect** (6 below) | First task 4.6 s after the database answered, the queue was empty about 45 s later. No run failed |
+| 16:55:17 PostgreSQL is killed for 90 s | 425 requests answered with 503. 6 AI proposals were lost to the client, which does not repeat them. 4 tasks were interrupted | `OrchestrixDown` for three processes after 78 s and for the fourth after 88 s, `LeasesExpired` from 16:56:55 to 17:06:55, `RunsStartLate` from 16:59 to 17:07. **`ApiErrors` stayed silent, which was a defect** (6 below) | First task 4.6 s after the database answered, the queue was empty about 45 s later. No run failed |
 | 17:04:17 the AI service takes 40 s for 4.8 min | 13 calls ended with `TIMEOUT`, and 22 were refused at once (`CIRCUIT_OPEN`) because the breaker had opened | `AiProviderPaused` | Normal once the service was fast again. Workflows were not affected |
 | 17:15:17 the email service takes 12 s for 4.8 min | 25 of 720 email runs used up their 5 attempts and failed (`PROVIDER_UNAVAILABLE`) | **None.** Nothing alerts on failed runs | A person pressed Retry (here: the script). All 25 completed with the same key. The provider had received all 25 emails before, and a real provider would recognise the key |
 
 Two things the numbers do not show at once:
 
 - **After the outage the API kept about 225 threads instead of 40,** and its lowest heap was about 85 MB instead of 55. All 200 request threads had been waiting for the database. A steady load
-  keeps them in use, so the server does not remove them. The numbers did not grow after that, so this is a step and not a leak.
+  keeps them in use, so the server does not remove them. Memory of the process went from 537 to 642 MB at the outage and was 657 MB
+  at the end, and up to 560 files were open for a moment, then about 30 again. Heap and threads did not grow after that. This looks like a step and not a leak, but two hours cannot rule out a slow one.
 - **The email service had accepted the 25 emails.** To OrchestriX a slow answer looks like no answer. This is why a retry must use the same key.
 
 ## Incident report: 90 seconds without a database
@@ -47,8 +48,8 @@ Written like a report after a real incident. It was caused on purpose.
 
 | | |
 |---|---|
-| **Impact** | For 91 s the API answered 503 or not at all and no task started. 711 runs started more than 5 s late, the slowest 31 s after it was accepted. No accepted run was lost, repeated or left without an end |
-| **Detection** | `OrchestrixDown` fired 78 s after the start, for all processes at the same time. That pattern means the database, not the processes |
+| **Impact** | For about 96 s no run was accepted and no task started. 711 runs started more than 5 s late, the slowest 31 s after it was accepted. No accepted run was lost, repeated or left without an end |
+| **Detection** | `OrchestrixDown` fired 78 s after the start, for three of four processes at once and for the fourth ten seconds later. That pattern means the database, not the processes |
 
 | Time (UTC) | |
 |---|---|
@@ -74,8 +75,7 @@ Written like a report after a real incident. It was caused on purpose.
 | 3 | Checking, publishing and schedule changes had no limit per workspace | `WorkspaceRateLimits`, `WorkspaceLimitsIT` |
 | 4 | The page had no Content-Security-Policy | `SecurityConfig`, `ThreatModelIT` |
 | 5 | A deadlock or lock conflict in the database was answered with 500 instead of 409 | `GlobalExceptionHandler`, `GlobalExceptionHandlerTest` |
-
-| 6 | The alert `ApiErrors` stayed silent after 425 server errors. While the database was away the metrics could not be read, so the counter for status 503 appeared later with the value 425 and then stood still. `increase()` compares two values and saw no change | A rule in `alerts.yml` that also counts a new counter, and a case in `alerts.test.yml`. Applied to the recorded data of the long test, the old rule never fires and the new one fires from 16:57:50 to 17:06:40 |
+| 6 | The alert `ApiErrors` stayed silent after 425 server errors. While the database was away the metrics could not be read, so the counter for status 503 appeared later with the value 425 and then stood still. `increase()` compares two values and saw no change | A rule in `alerts.yml` that also counts a new counter, and two cases in `alerts.test.yml`. Applied to the recorded data of the long test, the old rule never fires and the new one fires from 16:57:50 to 17:06:40 |
 
 1 and 6 were found by running the system, not by its tests. 2 to 5 come from an independent review before the tests. Each of the six has a test that fails without the correction.
 
@@ -117,7 +117,7 @@ In between, old and new workers shared one queue.
   above were then calculated from the same database and from the stored Prometheus data. What only the script knew was lost: the number of requests without any answer, and the number of requests that the email
   stand-in received in total. For the starts the first can still be seen, because a repeated start is at least one second late: outside the outage there was none. The script now saves these numbers first.
 - **One check was wrong.** It compared two times and reported one task as started 0.6 ms before the task it depends on had ended. The order of the events in the audit trail shows that it was not: a claim is dated with the
-  moment it began to look for work. The check now uses the order of the events. It finds 0 of 149,393.
+  moment it began to look for work. The check now uses the order of the events. It finds 0 of 148,805.
 - **Other work ran on the same machine** between 17:22 and 17:35 UTC (a build and tests). It is outside both quiet half hours, and no run in it started later than 0.71 s.
 
 ## What this does not show
