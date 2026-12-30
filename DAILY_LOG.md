@@ -612,7 +612,7 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 ## 2026-12-30 (final iteration 2: Spring Boot 4.2.1)
 
 **Done**
-- Spring Boot 3.5.16 to 4.2.1, still with Jackson 2 (ADR-050). No Java file of the application changed; 19 test files have new imports or names. The four version overrides for Spring Boot 3.5 are gone.
+- Spring Boot 3.5.16 to 4.2.1, still with Jackson 2 (ADR-050). In the application's Java files only a comment changed; 20 test files have new imports or names. The four version overrides for Spring Boot 3.5 are gone.
 - Kafka client 4.4.0 and the optional broker 4.4.0; `lz4-java` 1.11.4 and `snappy-java` 1.1.10.9.
 
 **Commands run and results**

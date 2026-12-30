@@ -46,8 +46,8 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable()) // no cookies/sessions, so CSRF does not apply
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        // CVE-2026-59413: in this Spring Boot version ?path= replaces the part of the address that the
-                        // rules below allow. Remove this rule after an upgrade to a version with the fix.
+                        // CVE-2026-59413: before Spring Boot 4.1.3, ?path= replaced the part of the address that the rules
+                        // below allow. The library is fixed now; this rule stays as a second layer.
                         .requestMatchers(new AndRequestMatcher(
                                 PathPatternRequestMatcher.withDefaults().matcher("/actuator/health/**"),
                                 request -> request.getParameterMap().containsKey("path"))).denyAll()

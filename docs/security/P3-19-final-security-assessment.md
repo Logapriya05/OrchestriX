@@ -16,7 +16,7 @@ This is a review of known vulnerabilities in third-party parts of OrchestriX. It
 and not proof that the application is secure.
 
 **Update, 30 December 2026, after this assessment.** [PR 41](https://github.com/Logapriya05/OrchestriX/pull/41) (`d12f2512`) added a workaround for CVE-2026-59413 to the application, and the hosted demo deployed that commit successfully.
-The library is not fixed: Spring Boot remains at 3.5.16 and has not been upgraded. The statements about this CVE below were updated, with details in [section B](#spring-advisories-that-the-scanner-misses).
+At that time the library was not fixed: Spring Boot was still 3.5.16. The statements about this CVE below were updated, with details in [section B](#spring-advisories-that-the-scanner-misses).
 Everything else still describes `d70bb85` and the deployment `4d7af21`. The Java version of the new deployment was not checked.
 
 ## A. Executive summary
