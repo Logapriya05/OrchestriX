@@ -55,6 +55,7 @@ The metric counts every first step, not every run. After a person's retry, a ste
 
 ### ApiErrors
 **Warning.** More than 0.1% of requests ended with a server error in the last 10 minutes, and at least 5. A 503 means that the database was away. A 500 is a defect: search the log for `Unhandled error`.
+It cannot see errors from a time when the metrics could not be read for about 9 minutes or longer, or from before the first measurement of a new process. After a long `OrchestrixDown`, read the log of the API too.
 
 ### LeasesExpired
 **Warning.** At least one lease ran out: a worker died, was paused or lost the database. See [the lease counter](#the-lease-counter-grows), then **Operations** for failed runs.

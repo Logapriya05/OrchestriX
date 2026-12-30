@@ -45,7 +45,8 @@ groups:
 
       # Target T2: 99.9% of requests without a server error. At least 5 errors, so that one is not enough on a quiet day.
       # orchestrix_http_server_errors_total exists from the start of a process. The counters of http_server_requests appear with
-      # the first error, and increase() cannot see the first value of a counter.
+      # the first error, and increase() cannot see the first value of a counter. Silent cases that remain: the metrics could not be
+      # read for about 9 minutes or longer, or a new process had its errors before its first measurement.
       - alert: ApiErrors
         expr: |
           sum(increase(orchestrix_http_server_errors_total[10m])) / sum(increase(http_server_requests_seconds_count[10m])) > 0.001
