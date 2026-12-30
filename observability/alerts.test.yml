@@ -94,6 +94,21 @@ tests:
           - exp_labels: { severity: warning }
             exp_annotations: { summary: "0.5% of requests end with a server error", runbook: "docs/runbook.md#apierrors" }
 
+  # What happened in the two-hour test: no value for 90 s, then a new counter that stands still.
+  - name: an outage that ends with a new counter
+    interval: 1m
+    input_series:
+      - { series: 'http_server_requests_seconds_count{status="200"}', values: '0+300x40' }
+      - { series: 'http_server_requests_seconds_count{status="503"}', values: '_x20 425x20' }
+    alert_rule_test:
+      - { eval_time: 19m, alertname: ApiErrors, exp_alerts: [] }
+      - eval_time: 23m
+        alertname: ApiErrors
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: "14.17% of requests end with a server error", runbook: "docs/runbook.md#apierrors" }
+      - { eval_time: 35m, alertname: ApiErrors, exp_alerts: [] }
+
   - name: client errors and a single server error stay silent
     interval: 1m
     input_series:

@@ -637,3 +637,20 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 
 **Not tested**
 - The Monday run, and a rollback on Render.
+
+## 2026-12-30 (last round: reliability)
+
+**Done**
+- Targets written down first ([operations-targets.md](docs/operations-targets.md)), ten alert rules with tests, a runbook entry for each.
+- `scripts/reliability-test.mjs` (load with planned failures, and updates under load) and `scripts/restore-test.sh`.
+- Corrected: a schedule that never moved on, missing limits per workspace, no Content-Security-Policy, 500 instead of 409 for database conflicts, AI calls on a closed connection (ADR-051), and an alert that missed errors after an outage.
+
+**Commands run and results**
+- `mvn verify`: 106 unit + 278 integration tests, 0 failures, 0 skipped. `promtool test rules`: success.
+- Two hours with four planned failures: 40,442 runs, all completed. Six of seven targets met, T1 missed. All numbers: [reliability-report.md](docs/reliability-report.md).
+- Backup, deletion and restore of 473 MB while runs were active: 22.2 s, 18 of 18 tables equal.
+- Update from `v0.1.0`, back, and again, under load: 3,618 runs, all completed.
+- The pages in a real browser with the new Content-Security-Policy: no violation.
+
+**Not tested**
+- Several machines, failover of PostgreSQL, the real AI service, failures of the real email service, more than two hours.
