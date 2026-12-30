@@ -84,9 +84,10 @@ tests:
   - name: server errors above the target
     interval: 1m
     input_series:
-      - { series: 'http_server_requests_seconds_count{status="200"}', values: '0+99x20' }
-      - { series: 'http_server_requests_seconds_count{status="500"}', values: '0+1x20' }
-      - { series: 'http_server_requests_seconds_count{status="404"}', values: '0+100x20' }
+      - { series: 'orchestrix_http_server_errors_total{instance="a"}', values: '0+1x20' }
+      - { series: 'http_server_requests_seconds_count{instance="a",status="200"}', values: '0+99x20' }
+      - { series: 'http_server_requests_seconds_count{instance="a",status="500"}', values: '0+1x20' }
+      - { series: 'http_server_requests_seconds_count{instance="a",status="404"}', values: '0+100x20' }
     alert_rule_test:
       - eval_time: 15m
         alertname: ApiErrors
@@ -94,43 +95,98 @@ tests:
           - exp_labels: { severity: warning }
             exp_annotations: { summary: "0.5% of requests end with a server error", runbook: "docs/runbook.md#apierrors" }
 
-  # What happened in the two-hour test: no value for 90 s, then a new counter that stands still.
-  - name: an outage that ends with a new counter
+  # What happened in the two-hour test: no value for 90 s, and the counter of status 503 appears with 425.
+  - name: errors during an outage, seen only afterwards
     interval: 1m
     input_series:
-      - { series: 'http_server_requests_seconds_count{status="200"}', values: '0+300x40' }
-      - { series: 'http_server_requests_seconds_count{status="503"}', values: '_x20 425x20' }
+      - { series: 'orchestrix_http_server_errors_total{instance="a"}', values: '0x18 stale _x2 425x40' }
+      - { series: 'http_server_requests_seconds_count{instance="a",status="200"}', values: '0+300x18 stale _x2 5400+300x40' }
+      - { series: 'http_server_requests_seconds_count{instance="a",status="503"}', values: '_x22 425x40' }
     alert_rule_test:
-      - { eval_time: 19m, alertname: ApiErrors, exp_alerts: [] }
-      - eval_time: 23m
+      - { eval_time: 18m, alertname: ApiErrors, exp_alerts: [] }
+      - eval_time: 25m
         alertname: ApiErrors
         exp_alerts:
           - exp_labels: { severity: warning }
-            exp_annotations: { summary: "14.17% of requests end with a server error", runbook: "docs/runbook.md#apierrors" }
-      - { eval_time: 35m, alertname: ApiErrors, exp_alerts: [] }
+            exp_annotations: { summary: "25.5% of requests end with a server error", runbook: "docs/runbook.md#apierrors" }
+      - { eval_time: 40m, alertname: ApiErrors, exp_alerts: [] }
 
-  # Old errors must not count again because the measurements had a gap.
-  - name: a gap without new errors stays silent
+  - name: the same outage without any other request
+    interval: 1m
+    input_series:
+      - { series: 'orchestrix_http_server_errors_total{instance="a"}', values: '0x18 stale _x2 425x40' }
+      - { series: 'http_server_requests_seconds_count{instance="a",status="200"}', values: '50x18 stale _x2 50x40' }
+      - { series: 'http_server_requests_seconds_count{instance="a",status="503"}', values: '_x22 425x40' }
+    alert_rule_test:
+      - { eval_time: 18m, alertname: ApiErrors, exp_alerts: [] }
+      - eval_time: 25m
+        alertname: ApiErrors
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: "+Inf% of requests end with a server error", runbook: "docs/runbook.md#apierrors" }
+      - { eval_time: 40m, alertname: ApiErrors, exp_alerts: [] }
+
+  # Old errors must not count again.
+  - name: a gap in the measurements without new errors
     interval: 30s
     input_series:
-      - { series: 'http_server_requests_seconds_count{status="200"}', values: '0+150x40 stale _x5 6600+150x60' }
-      - { series: 'http_server_requests_seconds_count{status="500"}', values: '100x40 stale _x5 100x60' }
+      - { series: 'orchestrix_http_server_errors_total{instance="a"}', values: '100x40 stale _x5 100x60' }
+      - { series: 'http_server_requests_seconds_count{instance="a",status="200"}', values: '0+150x40 stale _x5 6600+150x60' }
+      - { series: 'http_server_requests_seconds_count{instance="a",status="500"}', values: '100x40 stale _x5 100x60' }
     alert_rule_test:
       - { eval_time: 19m, alertname: ApiErrors, exp_alerts: [] }
       - { eval_time: 24m, alertname: ApiErrors, exp_alerts: [] }
       - { eval_time: 32m, alertname: ApiErrors, exp_alerts: [] }
-      - { eval_time: 33m, alertname: ApiErrors, exp_alerts: [] }
       - { eval_time: 45m, alertname: ApiErrors, exp_alerts: [] }
+
+  # The first value is a history, not an increase.
+  - name: Prometheus starts next to a process with old errors
+    interval: 1m
+    input_series:
+      - { series: 'orchestrix_http_server_errors_total{instance="a"}', values: '5000x30' }
+      - { series: 'http_server_requests_seconds_count{instance="a",status="200"}', values: '90000+100x30' }
+      - { series: 'http_server_requests_seconds_count{instance="a",status="500"}', values: '5000x30' }
+    alert_rule_test:
+      - { eval_time: 1m, alertname: ApiErrors, exp_alerts: [] }
+      - { eval_time: 5m, alertname: ApiErrors, exp_alerts: [] }
+      - { eval_time: 12m, alertname: ApiErrors, exp_alerts: [] }
+      - { eval_time: 25m, alertname: ApiErrors, exp_alerts: [] }
+
+  # The counter falls to 0. That is a reset and not an error, and later errors count again.
+  - name: a process restarts, without and then with new errors
+    interval: 1m
+    input_series:
+      - { series: 'orchestrix_http_server_errors_total{instance="a"}', values: '500x10 0x10 40x20' }
+      - { series: 'http_server_requests_seconds_count{instance="a",status="200"}', values: '9000x10 0+100x30' }
+      - { series: 'http_server_requests_seconds_count{instance="a",status="500"}', values: '500x10 _x10 40x20' }
+    alert_rule_test:
+      - { eval_time: 9m, alertname: ApiErrors, exp_alerts: [] }
+      - { eval_time: 15m, alertname: ApiErrors, exp_alerts: [] }
+      - { eval_time: 20m, alertname: ApiErrors, exp_alerts: [] }
+      - eval_time: 24m
+        alertname: ApiErrors
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: "4% of requests end with a server error", runbook: "docs/runbook.md#apierrors" }
+
+  - name: no request at all, and a process that is not there
+    interval: 1m
+    input_series:
+      - { series: 'orchestrix_http_server_errors_total{instance="a"}', values: '0x30 stale' }
+      - { series: 'http_server_requests_seconds_count{instance="a",status="200"}', values: '0x30 stale' }
+    alert_rule_test:
+      - { eval_time: 10m, alertname: ApiErrors, exp_alerts: [] }
+      - { eval_time: 29m, alertname: ApiErrors, exp_alerts: [] }
+      - { eval_time: 50m, alertname: ApiErrors, exp_alerts: [] }
 
   - name: client errors and a single server error stay silent
     interval: 1m
     input_series:
-      - { series: 'http_server_requests_seconds_count{status="404"}', values: '0+100x20' }
-      - { series: 'http_server_requests_seconds_count{status="500"}', values: '0x5 1x20' }
+      - { series: 'orchestrix_http_server_errors_total{instance="a"}', values: '0x5 1x20' }
+      - { series: 'http_server_requests_seconds_count{instance="a",status="404"}', values: '0+100x25' }
+      - { series: 'http_server_requests_seconds_count{instance="a",status="500"}', values: '_x6 1x20' }
     alert_rule_test:
-      - eval_time: 10m
-        alertname: ApiErrors
-        exp_alerts: []
+      - { eval_time: 10m, alertname: ApiErrors, exp_alerts: [] }
 
   - name: counters that go up once
     interval: 1m

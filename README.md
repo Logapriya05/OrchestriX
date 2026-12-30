@@ -40,7 +40,7 @@ Run it yourself with `node scripts/crash-demo.mjs`; [how it works](docs/crash-de
 **Two hours with failures** (30 December 2026, simulated load on one machine): 40,442 runs while a worker and the database were killed and the AI and email services were slow.
 
 - Every accepted run completed, and no attempt started twice. 25 email runs failed first and completed after an operator's retry.
-- Updating from `v0.1.0` and back while workflows ran lost nothing, but the single API process was away for about 15 s each time.
+- Updating from `v0.1.0` and back while workflows ran lost no accepted run, but it was not without interruption: the single API process was away for about 15 s each time and 1,289 requests got no answer.
 - Workers started tasks again 4.6 s after the database was back. A restore of 473 MB took 22 s.
 - One target of seven was missed: 98.2% of the runs started within 5 s, not 99%, because of the 90 s without a database.
 
@@ -211,7 +211,7 @@ node scripts/smoke-test.mjs                    # end-to-end check against a runn
 node scripts/reliability-test.mjs endurance --jar backend/target/*.jar --minutes 10   # load with planned failures (docs/reliability-report.md)
 ```
 
-There are 384 backend tests: 106 unit tests and 278 integration tests on 30 December 2026. Integration tests start
+There are 396 backend tests: 115 unit tests and 281 integration tests on 30 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
 everything on each pull request and on every push to `main`. A second workflow looks for known vulnerabilities on each pull request and every Monday ([what it covers](docs/known-limitations.md#what-was-not-checked)). The frontend has 13 separate unit tests for the run
