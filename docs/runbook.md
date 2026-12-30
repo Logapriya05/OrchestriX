@@ -26,6 +26,51 @@ does not prove that workers are dying. Possible causes are a worker that died, w
 - the log for `Lease recovery failed for task`: is one task failing again and again?
 - the timeline of the run: `TASK_LEASE_EXPIRED`, `TASK_OUTCOME_UNKNOWN` and `TASK_TIMED_OUT` are the recoveries that were really saved.
 
+## When an alert fires
+
+The rules are in `observability/alerts.yml`, and `observability/alerts.test.yml` shows for each one when it fires. After
+`docker compose --profile observability up -d` they are on http://localhost:9090/alerts. **Nobody is told by email or phone;** that needs an
+Alertmanager with a receiver, which this project does not have. The numbers behind them: [operations-targets.md](operations-targets.md).
+
+Critical means that work has stopped: act now. Warning means: look today.
+
+### OrchestrixDown
+**Critical.** A process has not answered Prometheus for 1 minute. The queue numbers come from PostgreSQL, so this also fires when only the database is away, then for every process at once.
+1. All processes at once: check PostgreSQL first, then [Database](#database).
+2. One process: read the end of its log and start it again. Its tasks move to other workers ([Workers](#workers)).
+
+### NoWorkers
+**Critical.** No worker for 1 minute. New runs are accepted but wait. Start one, or check that `ORCHESTRIX_WORKER_ENABLED` is not `false` everywhere. Nothing is lost.
+
+### QueueStuck
+**Critical.** Tasks wait, and none has finished for 2 minutes although a worker may be alive.
+1. `NoWorkers` or `OrchestrixDown` fires too: start there.
+2. Workers are alive: look for `could not` and `failed` in their logs, then restart them one by one.
+3. Only a few tasks wait: they may wait for a limit (`RATE_LIMITED`) or a retry. Open the run.
+
+### RunsStartLate
+**Warning.** Under 99% of runs started within 5 s in the last 10 minutes. Compare `orchestrix_worker_slots_busy` with `orchestrix_worker_slots_total`. All busy: add slots or a worker, and keep the
+slots below the database pool size. Not busy: look for `ConnectionPoolFull` or `LeasesExpired`.
+
+### ApiErrors
+**Warning.** More than 0.1% of requests ended with a server error in the last 10 minutes, and at least 5. A 503 means that the database was away. A 500 is a defect: search the log for `Unhandled error`.
+
+### LeasesExpired
+**Warning.** At least one lease ran out: a worker died, was paused or lost the database. See [the lease counter](#the-lease-counter-grows), then **Operations** for failed runs.
+
+### ConnectionPoolFull
+**Warning.** Threads have waited for a database connection for 2 minutes. With Kafka on, first check that the broker answers ([known defect](#the-broker-cannot-be-reached)). Otherwise lower
+`ORCHESTRIX_WORKER_CONCURRENCY` or raise `ORCHESTRIX_DB_POOL_SIZE`; all processes together must stay below `max_connections` of PostgreSQL.
+
+### SchedulesFail
+**Warning.** A schedule was due but could not start its workflow. The **Schedules** page shows the reason, for example that its creator lost access. It tries again at its next time.
+
+### AiProviderPaused
+**Warning.** Calls to the AI provider failed again and again, so new ones are refused for 30 s at a time (`CIRCUIT_OPEN`). Read `error_category` in `ai_requests`. Workflows that are already saved are not affected.
+
+### EventsNeedAPerson
+**Warning,** Kafka only. See [set aside](#an-outbox-event-was-set-aside) and [dead-letter topic](#events-in-the-dead-letter-topic).
+
 ## Follow one run through the logs
 
 Every line written while a task runs carries the run, task and attempt:

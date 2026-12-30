@@ -427,6 +427,33 @@ async function slowService(field, delayMs, ms) {
     proposalResults: Object.fromEntries(Object.entries(proposals).map(([k, v]) => [k, v - (outcomes[k] ?? 0)]).filter(([, v]) => v)) }
 }
 
+/** What the runbook tells an operator to do when the service works again. The provider must not see one new email. */
+async function retryFailedEmails() {
+  await sleep(60000) // attempts that are still in progress end first
+  const failed = rows(`SELECT id FROM workflow_executions WHERE workflow_id = ${workflowIds.email} AND status = 'FAILED'`).map((r) => r.id)
+  const mailsBefore = new Set(stub.mails.keys())
+  const keys = () => sql(`SELECT coalesce(json_agg(d.provider_key), '[]') FROM email_deliveries d JOIN task_executions t ON t.id = d.task_execution_id
+    WHERE t.execution_id IN (${failed.join(',') || 0})`)
+  const keysBefore = keys()
+  const states = await Promise.all(failed.map(async (id) => {
+    await call('POST', `/api/v1/executions/${id}/retry`, undefined, { as: 'admin' })
+    for (let i = 0; i < 60; i++) {
+      const run = await call('GET', `/api/v1/executions/${id}`, undefined, { as: 'admin' })
+      const open = run.approvals.find((a) => a.status === 'PENDING')
+      if (open) await call('POST', `/api/v1/approvals/${open.id}/approve`, {}, { as: 'admin' })
+      else if (['COMPLETED', 'FAILED'].includes(run.status)) return run.status
+      await sleep(1000)
+    }
+    return 'NOT FINISHED'
+  }))
+  return {
+    failedRuns: failed.length,
+    alreadyReceivedByTheProvider: keysBefore.filter((k) => mailsBefore.has(k)).length,
+    afterTheRetry: states.reduce((o, st) => ({ ...o, [st]: (o[st] ?? 0) + 1 }), {}),
+    keysChangedByTheRetry: keys().filter((k) => !keysBefore.includes(k)).length,
+  }
+}
+
 /** A new worker is the one row that was not there before. */
 async function startWorker(name, jar, env) {
   const known = new Set(rows('SELECT worker_id FROM worker_nodes').map((r) => r.worker_id))
@@ -474,7 +501,13 @@ async function verify(windows) {
     failedRuns: rows("SELECT id, workflow_id, status, failure_reason, created_at FROM workflow_executions WHERE status <> 'COMPLETED' ORDER BY id LIMIT 50"),
     // T3. One attempt is one (task, attempt number).
     attemptsStarted: sql("SELECT count(*) FROM audit_events WHERE action = 'TASK_STARTED'"),
-    attemptsRecordedTwice: sql(`SELECT count(*) FROM (SELECT 1 FROM audit_events WHERE action = 'TASK_STARTED' GROUP BY resource_id, metadata->>'attempt' HAVING count(*) > 1) x`),
+    // The numbers begin at 1 again when a person retries a failed run, so each retry by a person opens a new round.
+    attemptsRecordedTwice: sql(`SELECT count(*) FROM (SELECT 1 FROM (
+        SELECT action, resource_id, metadata->>'attempt' AS attempt,
+          count(*) FILTER (WHERE action = 'EXECUTION_RETRIED') OVER (PARTITION BY execution_id ORDER BY id) AS round
+        FROM audit_events WHERE action IN ('TASK_STARTED', 'EXECUTION_RETRIED')) e
+      WHERE action = 'TASK_STARTED' GROUP BY resource_id, attempt, round HAVING count(*) > 1) x`),
+    runsRetriedByAPerson: sql("SELECT count(*) FROM audit_events WHERE action = 'EXECUTION_RETRIED'"),
     // Every attempt after the first must follow an event that ended the one before it.
     retries: sql(`SELECT count(*) FROM audit_events WHERE action = 'TASK_STARTED' AND (metadata->>'attempt')::int > 1`),
     retriesWithoutAReason: sql(`SELECT count(*) FROM (
@@ -486,7 +519,7 @@ async function verify(windows) {
     tasksSucceededTwice: sql(`SELECT count(*) FROM (SELECT 1 FROM audit_events WHERE action = 'TASK_SUCCEEDED' GROUP BY resource_id HAVING count(*) > 1) x`),
     completedRunsWithAnUnfinishedTask: sql(`SELECT count(DISTINCT e.id) FROM workflow_executions e JOIN task_executions t ON t.execution_id = e.id
       WHERE e.status = 'COMPLETED' AND t.status <> 'SUCCEEDED'`),
-    tasksStartedBeforeADependencyEnded: sql(`SELECT count(*) FROM task_dependencies d JOIN task_executions t ON t.id = d.task_id
+    tasksStartedBeforeADependencyEnded: sql(`SELECT count(*) FROM task_dependencies d JOIN task_executions t ON t.id = d.task_execution_id
       JOIN task_executions p ON p.id = d.depends_on_task_id WHERE t.started_at < p.completed_at`),
     emails: { requests: stub.mailRequests, differentEmails: stub.mails.size, tasksSent: sql("SELECT count(*) FROM email_deliveries WHERE status = 'SENT'"), tasks: sql('SELECT count(*) FROM email_deliveries') },
     ai: { requestsAtTheStandIn: stub.aiRequests, callsInTheLog: sql('SELECT count(*) FROM ai_requests'), results: proposals },
@@ -519,11 +552,11 @@ async function main() {
     await until(37 / 120)
     await fault('worker killed', killWorker)
     await until(48 / 120)
-    await fault('database killed for 40 s', () => stopDatabase(40))
+    await fault('database killed for 90 s', () => stopDatabase(90))
     await until(57 / 120)
     await fault('AI service slow (40 s)', () => slowService('aiDelay', 40000, slowFor))
     await until(68 / 120)
-    await fault('email service slow (12 s)', () => slowService('mailDelay', 12000, slowFor))
+    await fault('email service slow (12 s)', async () => ({ ...await slowService('mailDelay', 12000, slowFor), ...await retryFailedEmails() }))
     await until(1)
   } else {
     const newJar = resolve(opt.jar)
