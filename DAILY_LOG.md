@@ -668,7 +668,7 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 **Commands run and results**
 - `mvn verify`: 116 unit + 296 integration tests, 0 failures, 0 skipped. Frontend: lint, 14 tests and build. `npm run e2e`: 7 passed.
 - `node scripts/multi-instance-test.mjs --kafka`: passed, 334 runs under load, all stored once and completed. While one API container was killed and later the other one stopped, 2 starts got a 504 and worked when repeated ([results](docs/multi-instance-test.md)).
-- @@UP@@
+- `v0.1.0` to this version, back, and again, under load (schema 11 to 13): 3,266 runs, all completed, no attempt recorded twice. The one API process was away for 10 to 12 s each time, and everybody had to sign in again after the change to this version.
 
 **Not tested**
 - Several machines, failover of PostgreSQL or Kafka.
