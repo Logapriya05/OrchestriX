@@ -240,7 +240,6 @@ try {
   await Promise.all(pending)
   console.table(phases)
 
-  for (let i = 0; i < 60 && sql("SELECT count(*) FROM workflow_executions WHERE status NOT IN ('COMPLETED', 'FAILED')") !== '0'; i++) await sleep(1000)
   const ids = [...load.runs.values()]
   // The first fire comes within a minute after the schedule was made, the last one at most a minute ago (plus a few seconds to notice it).
   const fires = sql(`SELECT count(*), count(DISTINCT e.scheduled_for), extract(epoch FROM max(e.scheduled_for) - min(e.scheduled_for)) / 60 + 1,
@@ -248,6 +247,10 @@ try {
     FROM workflow_executions e JOIN workflow_schedules s ON s.id = e.schedule_id`).split('|')
   check('the schedule fired once for each minute, and no minute is missing', Number(fires[0]) >= 1 && Number(fires[0]) === Number(fires[1]) && Number(fires[1]) === Number(fires[2]) && fires[3] === 't',
     `${fires[0]} runs for ${Number(fires[2])} minutes`)
+  // Off from here, or a run that starts between two of the counts below looks like an error.
+  const off = await call('PATCH', `/api/v1/schedules/${every.body.id}`, { token, body: { enabled: false } })
+  if (off.status !== 200) throw new Error(`switching the schedule off answered ${off.status}`)
+  for (let i = 0; i < 60 && sql("SELECT count(*) FROM workflow_executions WHERE status NOT IN ('COMPLETED', 'FAILED')") !== '0'; i++) await sleep(1000)
   const stored = Number(sql('SELECT count(*) FROM workflow_executions WHERE schedule_id IS NULL')) - earlier
   const completed = Number(sql(`SELECT count(*) FROM workflow_executions WHERE status = 'COMPLETED' AND id IN (${ids.join(',')})`))
   check('every run accepted under load is stored once and completed', new Set(ids).size === ids.length && stored === ids.length && completed === ids.length,
