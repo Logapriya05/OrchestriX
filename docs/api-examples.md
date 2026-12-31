@@ -1,7 +1,42 @@
-# API examples
+# API
+
+## All endpoints
+
+Base path `/api/v1`. Sign-in, sign-up and `/auth/options` are public. Every other call needs `Authorization: Bearer <token>`,
+and all of those except `/me` and `POST /workspaces` also need `X-Workspace-Id: <id>`. Errors are RFC 7807 Problem Details.
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/auth/login` | email + password → token |
+| POST | `/auth/logout` | ends this session on the server; the token stops working |
+| POST | `/auth/register` | creates an account and its first workspace |
+| POST | `/workspaces` | the caller becomes its ADMIN |
+| GET/POST | `/members` | list / add an existing account (ADMIN) |
+| PATCH/DELETE | `/members/{userId}` | change role / remove (ADMIN) |
+| GET | `/me` | current user and memberships |
+| GET | `/tools` | the tool allowlist with parameter docs |
+| POST/GET | `/workflows` | create (DRAFT v1) / list; `?page=0&size=50` for one page (size up to 100), total in `X-Total-Count` |
+| GET | `/workflows/{id}` | with all versions, without their definitions |
+| GET | `/workflows/{id}/versions/{n}` | one version with its definition |
+| POST | `/workflows/{id}/versions` | new immutable DRAFT version |
+| POST | `/workflows/{id}/validate?version=n` | 200 with `valid` + error list |
+| POST | `/workflows/{id}/publish?version=n` | 422 with errors if invalid |
+| POST/GET | `/workflows/{id}/executions` | start (optional `Idempotency-Key`) / list runs |
+| GET | `/executions/{id}` , `/executions/{id}/timeline` | status, tasks, approvals / audit timeline |
+| POST | `/executions/{id}/cancel` | requester or OPERATOR+ |
+| POST | `/executions/{id}/retry` | OPERATOR+, FAILED/TIMED_OUT only |
+| POST | `/approvals/{id}/approve` , `/approvals/{id}/reject` | optional comment; 403 on approve if you started or shaped the run ([rule](known-limitations.md#the-approval-rule-is-a-limited-control)) |
+| POST/GET | `/schedules` | create a cron schedule / list |
+| PATCH/DELETE | `/schedules/{id}` | change, pause or delete |
+| POST/GET | `/workflow-proposals` | AI proposal from a goal / list |
+| GET | `/workflow-proposals/{id}` | |
+| POST | `/workflow-proposals/{id}/accept` , `/reject` | accept creates a DRAFT workflow |
+| GET | `/admin/executions/failed` , `/admin/workers/health` | OPERATOR+ |
+
+## Examples
 
 Responses below were captured from the running application (ids and timestamps will differ).
-They use the demo accounts, which a local server has only if you switch them on (README, "Demo accounts"). Set up a shell first:
+They use the demo accounts, which a local server has only if you switch them on ([setup](setup.md#demo-accounts)). Set up a shell first:
 
 ```bash
 API=http://localhost:8080/api/v1

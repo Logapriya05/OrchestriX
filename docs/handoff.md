@@ -15,7 +15,7 @@ The MVP and Phase 2 are implemented and tested. State of this page: 30 December 
 - **Not added:** RAG (ADR-016).
 
 ## 2. Start and stop
-Needs `ORCHESTRIX_DB_PASSWORD` in `.env` and in the shell of the backend ([README](../README.md#run-it-locally)).
+Needs `ORCHESTRIX_DB_PASSWORD` in `.env` and in the shell of the backend ([setup](setup.md#run-it-locally)).
 ```bash
 docker compose up -d db
 cd backend && ./mvnw spring-boot:run        # :8080   (Windows: mvnw.cmd spring-boot:run)
@@ -33,7 +33,7 @@ docker compose stop db
 | `node scripts/crash-demo.mjs --auto` | passed |
 
 ## 4. APIs
-See the table in README.md and full examples in api-examples.md.
+See [api-examples.md](api-examples.md).
 
 ## 5. Tables / migrations
 V1 users, workspaces, workspace_members · V2 workflow_definitions, workflow_versions ·

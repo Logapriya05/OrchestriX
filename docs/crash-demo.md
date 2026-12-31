@@ -6,7 +6,7 @@ Kill a worker process in the middle of a task and watch the other workers finish
 
 ## Run it
 
-You need Docker Desktop, JDK 21, Node 20.12 or newer, and `ORCHESTRIX_DB_PASSWORD` in `.env` ([README](../README.md#run-it-locally)). From the repository folder (the same
+You need Docker Desktop, JDK 21, Node 20.12 or newer, and `ORCHESTRIX_DB_PASSWORD` in `.env` ([setup](setup.md#run-it-locally)). From the repository folder (the same
 command works in PowerShell):
 
 ```bash
