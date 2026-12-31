@@ -161,7 +161,8 @@ UPDATE outbox_events SET published_at = NULL WHERE id = <eventId from the messag
 ## Database
 
 - **Backup:** `pg_dump -Fc -d orchestrix -f orchestrix.dump`. **Restore** into an empty database with
-  `pg_restore -d orchestrix orchestrix.dump`. All state is in PostgreSQL. Tested on 30 December 2026 while runs were active: 473 MB were back
+  `pg_restore -d orchestrix orchestrix.dump`, then run `DELETE FROM user_sessions;`, because the backup also brings back sessions
+  that ended since then. Everybody signs in again. All state is in PostgreSQL. Tested on 30 December 2026 while runs were active: 473 MB were back
   after 22 s and every table was equal to the backup ([report](reliability-report.md#backup-and-restore)). There is no automatic backup.
 - **It was down:** waiting tasks continue when it is back, but look at **Operations** for failed runs. A tool can finish its work outside while its result
   cannot be saved. If the database is back within about 30 s, the result may still be saved, unless the lease expires meanwhile and recovery is faster. If it is lost:
@@ -200,9 +201,16 @@ SPRING_FLYWAY_IGNOREMIGRATIONPATTERNS=*:future,*:missing
 
 and remove the setting when you update again. Do not edit `flyway_schema_history`. With the default settings (schema only) this is
 not needed. Before ADR-048 the application did not reserve AI calls, so an older version can go over the daily AI budget again.
+A version from before ADR-052 and ADR-053 (schema V12 or lower) accepts tokens whose session has ended, and checks only the old approval rule. Tokens it issues
+have no session, so the newer version asks for a new sign-in. During an update of several nodes a user may have to sign in more than once.
 
 ## Someone must lose access now
 
-Remove them on the **Members** page. Their next request and their queued tasks are refused at once. Where
-member changes are switched off, delete the row from `workspace_members`. To sign everyone out, change
-`ORCHESTRIX_JWT_SECRET` and restart.
+- **One workspace:** remove them on the **Members** page. Their next request and their queued tasks are refused at once. Where
+  member changes are switched off, delete the row from `workspace_members`.
+- **The whole account:** `UPDATE users SET status = 'DISABLED' WHERE email = '...';` This also ends every session, and enabling the account
+  again does not bring them back.
+- **Somebody else may have their token:** `DELETE FROM user_sessions WHERE user_id = <id>;` They have to sign in again.
+- **Somebody else knows their password:** there is no page for it. Write a new BCrypt hash into `users.password_hash`. That also ends every session.
+- **Everyone:** `DELETE FROM user_sessions;`. If the signing key itself may be known, change
+  `ORCHESTRIX_JWT_SECRET` and restart.

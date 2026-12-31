@@ -64,7 +64,7 @@ public class ScheduleFirer {
         WorkspaceRole role = access.currentRole(schedule.getCreatedBy(), schedule.getWorkspaceId())
                 .orElseThrow(() -> ApiException.forbidden("The schedule's creator no longer has access to this workspace"));
         engine.startScheduled(new WorkspaceContext(schedule.getWorkspaceId(), schedule.getCreatedBy(), role),
-                schedule.getWorkflowId(), schedule.getId(), schedule.getNextFireAt());
+                schedule.getWorkflowId(), schedule.getId(), schedule.getNextFireAt(), schedule.getUpdatedBy());
         schedule.fired(now);
         advance(schedule, now);
         return true;

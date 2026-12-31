@@ -123,7 +123,7 @@ curl -s "${H[@]}" -X POST $API/approvals/1/reject  -d '{"comment":"no"}'   # 204
 curl -s "${H[@]}" -X POST $API/executions/3/cancel                          # 200, execution CANCELLED
 curl -s "${H[@]}" -X POST $API/executions/3/retry                           # 200 (OPERATOR+), 409 unless FAILED/TIMED_OUT
 ```
-Approving a run you started → `403 "You started this run, so another member has to approve it"`. Approving a run when you were the latest to retry it after someone else's rejection → `403 "You retried this run after it was rejected, so another member has to approve it"`. Deciding an approval twice → `409 "Approval is already APPROVED"`. Deciding after its `expiresAt` → `409 "Approval has expired"`. Cancelling a run that has already finished → `409 "Execution is already COMPLETED"`; cancelling a cancelled run again → 200. A MEMBER calling retry → `403 "This action requires the OPERATOR role"`.
+Approving a run you started → `403 "You started this run, so another member has to approve it"`. The author and the publisher of the version, whoever last changed the schedule, and whoever retried the run after someone else's rejection get a 403 with their own reason. The same text is in `approvals[].refusal` of `GET /executions/{id}` for the person who asks, and `null` for someone who may approve. Deciding an approval twice → `409 "Approval is already APPROVED"`. Deciding after its `expiresAt` → `409 "Approval has expired"`. Cancelling a run that has already finished → `409 "Execution is already COMPLETED"`; cancelling a cancelled run again → 200. A MEMBER calling retry → `403 "This action requires the OPERATOR role"`.
 
 Each task also has `attempts`, one entry per try, oldest first:
 ```json
@@ -199,6 +199,7 @@ The new workflow's version 1 is `DRAFT`; starting it before publishing → `409 
 `GET /admin/executions/failed` → list of FAILED/TIMED_OUT runs with `failureReason`.
 
 ## Errors
-No token → `401 {"title":"Unauthorized","detail":"A valid bearer token is required","status":401}`.
+No token, or a token whose session was ended → `401 {"title":"Unauthorized","detail":"A valid bearer token is required","status":401}`.
+`POST /auth/logout` ends the session of the token it is called with → `204`.
 Not a member of the workspace → `403 "You are not a member of this workspace"`.
 Another workspace's id → `404 "... not found"` (existence is not revealed).

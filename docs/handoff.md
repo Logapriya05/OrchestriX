@@ -7,7 +7,7 @@ The MVP and Phase 2 are implemented and tested. State of this page: 30 December 
   and a PostgreSQL-backed engine with atomic claims, leases, lease recovery, bounded retries, cancel and operator retry.
 - **Around it:** parallel worker slots and lease renewal (ADR-019), cron schedules (ADR-020), run timeout and approval expiry
   (ADR-017), limits per workspace (ADR-026), retention (ADR-028), sign-up and members (ADR-029), and a React UI.
-- **Approvals:** the person who started a run, and the latest person who retried it after someone else's rejection, cannot approve it. This is a limited approval control
+- **Approvals:** nobody can approve a run they started, wrote, published, scheduled or retried after a rejection (ADR-053). This is a limited approval control
   ([limits](known-limitations.md#the-approval-rule-is-a-limited-control)).
 - **Off by default:** Kafka events (ADR-013), the Anthropic adapter (ADR-014) and real email through Resend (ADR-021). The Anthropic
   adapter was tested only against local stand-ins. One real email was sent and received on 30 December 2026.
@@ -27,8 +27,8 @@ docker compose stop db
 ## 3. Build and test commands (2026-12-30, Spring Boot 4.2.1)
 | Command | Result |
 |---|---|
-| `./mvnw -B verify` (needs Docker) | 115 unit + 281 integration tests, 0 failures, 0 skipped (`./mvnw -B test` runs only the unit tests) |
-| `npm run lint` / `npm test` / `npm run build` | passed, 13 tests. There are no browser tests |
+| `./mvnw -B verify` (needs Docker) | 116 unit + 296 integration tests, 0 failures, 0 skipped (`./mvnw -B test` runs only the unit tests) |
+| `npm run lint` / `npm test` / `npm run build` | passed, 14 tests. `npm run e2e` against the running demo image: 7 browser tests passed |
 | `node scripts/smoke-test.mjs` against the demo image, limited to 512 MB | 31 of 31 checks passed |
 | `node scripts/crash-demo.mjs --auto` | passed |
 
@@ -38,7 +38,7 @@ See the table in README.md and full examples in api-examples.md.
 ## 5. Tables / migrations
 V1 users, workspaces, workspace_members · V2 workflow_definitions, workflow_versions ·
 V3 workflow_executions, task_executions, task_dependencies, approval_requests, audit_events,
-outbox_events · V4 ai_requests, workflow_proposals · V5 inbox_events · V6 run deadline and approval expiry · V7 workflow_schedules · V8 email_deliveries · V9 claim order index · V10 outbox failures and retention indexes · V11 run traces, worker nodes, overruled rejections · V12 PENDING AI calls ·
+outbox_events · V4 ai_requests, workflow_proposals · V5 inbox_events · V6 run deadline and approval expiry · V7 workflow_schedules · V8 email_deliveries · V9 claim order index · V10 outbox failures and retention indexes · V11 run traces, worker nodes, overruled rejections · V12 PENDING AI calls · V13 sessions, approval exclusions, publisher and last schedule editor ·
 seed V100 demo users (opt-in, ADR-035) · demo V101 sample workflows (`demo` profile only).
 
 ## 6. Environment variables
@@ -55,7 +55,7 @@ Email step: `ORCHESTRIX_EMAIL_ENABLED`, `ORCHESTRIX_EMAIL_FROM`, `ORCHESTRIX_EMA
 Hosted demo: `SPRING_PROFILES_ACTIVE=demo` and `PORT` (docs/deployment.md).
 
 ## 7. Not done yet
-Per-workflow time limits; email verification and password reset; token revocation; any request to the real Anthropic service, and evaluation
+Per-workflow time limits; email verification and password reset; any request to the real Anthropic service, and evaluation
 scores for a real model; the move from Jackson 2 to Jackson 3 (ADR-050); the fix for the Kafka publisher that
 holds a database connection (M-8). Full list: [known-limitations.md](known-limitations.md).
 

@@ -7,6 +7,7 @@
 | Finished runs with their tasks, approvals, timeline and email records | 90 days after they end | `ORCHESTRIX_RETENTION_RUNS` |
 | Outbox events | 14 days, but with Kafka on only after they were sent | `ORCHESTRIX_RETENTION_EVENTS` |
 | Inbox entries (which events were handled) | 14 days | `ORCHESTRIX_RETENTION_EVENTS` |
+| Sign-in sessions | Until they expire (8 h) or end; expired ones are removed every hour | `ORCHESTRIX_TOKEN_TTL_MINUTES` |
 | Kafka messages | The broker's setting, 7 days by default | Broker |
 | Runs that have not ended | Until they end (72 h limit) | |
 | Workflows, versions, schedules, AI proposals, AI call log, accounts, member changes | Not deleted | |

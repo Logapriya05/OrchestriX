@@ -85,7 +85,8 @@ A **node** is one Spring Boot process. What has actually been run:
 |---|---|
 | One process with API, worker and UI | The hosted demo |
 | One API process and three worker processes, on one machine, sharing one PostgreSQL | The [crash demo](docs/crash-demo.md), also in CI |
-| Several machines, a load balancer, or failover of PostgreSQL | **Not tested.** If PostgreSQL is down, nothing runs |
+| Two API and two worker containers behind nginx, on one machine, sharing one PostgreSQL and Kafka | The [test with two API containers](docs/multi-instance-test.md), also in CI |
+| Several machines, or failover of PostgreSQL | **Not tested.** If PostgreSQL is down, nothing runs |
 
 How the engine handles the hard parts:
 
@@ -93,7 +94,7 @@ How the engine handles the hard parts:
 |---|---|
 | Two workers want the same task | One `UPDATE` claims it and checks its status again, so only one succeeds. `FOR UPDATE SKIP LOCKED` lets the other worker take a different task instead of waiting |
 | A worker dies during a task | Its lease expires, and another worker runs the task again, unless the task is unsafe to repeat; then a person decides |
-| The person who started a run, or the latest person who retried it after someone else's rejection, tries to approve it | Refused by the backend, whatever their role. An earlier retrier is not remembered. This is a limited control: it does not check who wrote the workflow ([limits](docs/known-limitations.md#the-approval-rule-is-a-limited-control)) |
+| Someone tries to approve a run that they started, wrote, published, scheduled, or retried after a rejection | Refused by the backend, whatever their role. The rule checks accounts, not people ([limits](docs/known-limitations.md#the-approval-rule-is-a-limited-control)) |
 | A slow worker reports after losing its task | The result is refused, because the worker and attempt number no longer match |
 | The process dies between saving state and publishing an event | Both are written in one transaction (outbox), and consumers ignore repeated events (inbox) |
 | An email could be sent twice after a crash | A delivery record and the provider's idempotency key stop the second send. Tested against a stand-in for Resend, not with the real service |
@@ -120,7 +121,7 @@ The demo is shared, so please do not enter anything private.
 
 | Area | Implemented |
 |---|---|
-| Identity | JWT login (BCrypt passwords), workspace membership with MEMBER / OPERATOR / ADMIN roles, checked from the DB on every request; sign-up and member management (off in the demo) |
+| Identity | JWT login (BCrypt passwords), workspace membership with MEMBER / OPERATOR / ADMIN roles, checked from the DB on every request; signing out, a new password or a disabled account ends the token on the server; sign-up and member management (off in the demo) |
 | Limits | Per workspace: workflow changes, checks and publications, schedule changes, runs, calls per tool, AI calls and a daily AI budget. Finished runs are deleted after 90 days ([data retention](docs/data-retention.md)) |
 | Workflows | Create, list, get; immutable versions (DRAFT → VALIDATED → PUBLISHED → ARCHIVED); one published version per workflow (DB-enforced) |
 | Validation | Strict JSON schema, unique ids, allowlisted task types, per-tool parameter schemas, dependency references, cycle detection (Kahn), max 25 tasks / depth 10, role check per tool |
@@ -128,7 +129,7 @@ The demo is shared, so please do not enter anything private.
 | Parallelism | Each node runs up to 4 tasks at once (configurable) and claims a task only when a slot is free. More worker processes can share the queue; throughput was measured with one |
 | Schedules | Five-field cron with a time zone; one run per fire time even with several nodes; after downtime, one catch-up run |
 | Failure handling | Retryable vs permanent errors, bounded exponential backoff with jitter, lease renewal while a tool runs, lease-expiry recovery, stale-result fencing, cooperative cancel, operator retry, overall run timeout |
-| Approvals | Tool-level (`notify.mock`) or task-level approval gates; approve/reject API and UI; any member of the workspace can approve, except the person who started the run and the latest person who retried it after someone else's rejection ([limits](docs/known-limitations.md#the-approval-rule-is-a-limited-control)); unanswered approvals expire |
+| Approvals | Tool-level (`notify.mock`) or task-level approval gates; approve/reject API and UI; any member of the workspace can approve, except those who started the run, wrote or published its version, last changed its schedule, or retried it after a rejection ([limits](docs/known-limitations.md#the-approval-rule-is-a-limited-control)); unanswered approvals expire |
 | Audit | Changes to runs and tasks are recorded as an audit row and an outbox row in the same transaction. An operator retry is one record, not one per task; workflow changes write only the audit row ([what is recorded](docs/architecture.md#what-is-recorded)). Timeline API for each run |
 | AI | Provider-neutral `AiGateway`, deterministic fake provider, versioned prompt, call log (model, tokens, latency, outcome), proposal review (accept as draft / reject) |
 | UI | React + TypeScript: workflows, versions, live run view with tasks / approvals / timeline, AI proposals, operations page |
@@ -208,14 +209,16 @@ cd backend
 cd ../frontend && npm install && npm run lint && npm test && npm run build
 cd .. && node scripts/compose-env-test.mjs     # settings that reach the Compose app container (needs Docker Compose 2.29.0+)
 node scripts/smoke-test.mjs                    # end-to-end check against a running backend with the demo accounts
+(cd frontend && npx playwright install chromium && E2E_URL=http://localhost:10000 npm run e2e)   # browser tests, needs the demo image running
+node scripts/multi-instance-test.mjs --image orchestrix-app --kafka   # two API and two worker containers behind nginx
 node scripts/reliability-test.mjs endurance --jar backend/target/*.jar --minutes 10   # load with planned failures (docs/reliability-report.md)
 ```
 
-There are 396 backend tests: 115 unit tests and 281 integration tests on 30 December 2026. Integration tests start
+There are 412 backend tests: 116 unit tests and 296 integration tests on 31 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
-everything on each pull request and on every push to `main`. A second workflow looks for known vulnerabilities on each pull request and every Monday ([what it covers](docs/known-limitations.md#what-was-not-checked)). The frontend has 13 separate unit tests for the run
-page (which task is next, where boxes and arrows go, and how long the page keeps refreshing), and no automated browser tests.
+everything on each pull request and on every push to `main`. A second workflow looks for known vulnerabilities on each pull request and every Monday ([what it covers](docs/known-limitations.md#what-was-not-checked)). The frontend has 14 separate unit tests for the run
+page (which task is next, where boxes and arrows go, and how long the page keeps refreshing) and for a changed account, and seven browser tests with Playwright, also in CI: sign-in and sign-out, publish and run, reject, retry and approve, a refused approval, a second workspace, and the Content-Security-Policy.
 
 ## Optional features
 
@@ -325,6 +328,7 @@ and all of those except `/me` and `POST /workspaces` also need `X-Workspace-Id: 
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/auth/login` | email + password → token |
+| POST | `/auth/logout` | ends this session on the server; the token stops working |
 | POST | `/auth/register` | creates an account and its first workspace |
 | POST | `/workspaces` | the caller becomes its ADMIN |
 | GET/POST | `/members` | list / add an existing account (ADMIN) |
@@ -341,7 +345,7 @@ and all of those except `/me` and `POST /workspaces` also need `X-Workspace-Id: 
 | GET | `/executions/{id}` , `/executions/{id}/timeline` | status, tasks, approvals / audit timeline |
 | POST | `/executions/{id}/cancel` | requester or OPERATOR+ |
 | POST | `/executions/{id}/retry` | OPERATOR+, FAILED/TIMED_OUT only |
-| POST | `/approvals/{id}/approve` , `/approvals/{id}/reject` | optional comment; 403 on approve if you started the run or were the latest to retry it after someone else's rejection |
+| POST | `/approvals/{id}/approve` , `/approvals/{id}/reject` | optional comment; 403 on approve if you started or shaped the run ([rule](docs/known-limitations.md#the-approval-rule-is-a-limited-control)) |
 | POST/GET | `/schedules` | create a cron schedule / list |
 | PATCH/DELETE | `/schedules/{id}` | change, pause or delete |
 | POST/GET | `/workflow-proposals` | AI proposal from a goal / list |
@@ -362,16 +366,14 @@ Full request/response examples: [docs/api-examples.md](docs/api-examples.md).
 
 This is a portfolio project, not a production system. The gaps that matter most:
 
-- **Approvals:** a limited approval control. Only the person who started a run, and the latest person who retried it after someone else's rejection, are stopped from approving it. The author of the workflow, or an operator or
-  admin who changed the schedule that started it, can approve the run. Someone with two accounts can also approve their own run.
+- **Approvals:** the rule checks accounts, not people. Someone with two accounts can approve their own run.
 - **Dependencies:** Spring Boot 4.2 has free support until 31 December 2027. The last scan of the application found no known vulnerabilities, but the base image has some and the scanner does not see everything ([details](docs/known-limitations.md#dependencies-and-known-vulnerabilities)).
 - **Kafka (optional, off by default):** if the broker cannot be reached, the event publisher keeps a database connection busy for up to 60 s per try.
 - **Cancelling a run (defect of release `v0.1.0`):** in `v0.1.0`, a cancel could be refused with `409` while many short tasks of the run were being claimed, and the run continued. That release is unchanged and still has this defect. The code in this version contains the correction ([cause, correction and tested cases](docs/known-limitations.md#fixed-after-v010-cancelling-could-fail-while-many-short-tasks-were-being-claimed)). By design, a task that has already started is not interrupted.
 - **Real services:** `email.send` is the only real integration. One real email was sent through Resend and arrived in the inbox on 30 December 2026, with commit `3aad1f9`. Failures, retries and duplicate protection were tested only against a stand-in.
 - **AI:** the Claude adapter was tested against a local mock, never the real API, and no proposal quality has been measured with a real model.
-- **Accounts:** email addresses are not verified, there is no password reset, and a login token cannot be revoked before it expires.
-
-- **Several machines:** never tested. Several worker processes were tested on one machine only.
+- **Accounts:** email addresses are not verified and there is no password reset.
+- **Several machines:** never tested. Two API and two worker containers behind a load balancer ran on one machine only.
 
 The full list is in [docs/known-limitations.md](docs/known-limitations.md).
 

@@ -173,6 +173,7 @@ async function databaseReady() {
 // --- client -----------------------------------------------------------------------------------------------------------------
 
 const tokens = {}
+const signingIn = {}
 const api = { requests: 0, serverErrors: 0, noAnswer: 0, byMinute: {} }
 async function call(method, path, body, { as = 'member', headers = {}, timeout = 60000 } = {}) {
   api.requests++
@@ -193,6 +194,12 @@ async function call(method, path, body, { as = 'member', headers = {}, timeout =
     throw e
   }
   if (response.status >= 500) { api.serverErrors++; slot.serverErrors++ }
+  // A version with sessions refuses the tokens of a version without them (ADR-052), like a page that sends the user to the sign-in.
+  if (response.status === 401 && !path.endsWith('/login')) {
+    api.signInsAfterAnUpdate = (api.signInsAfterAnUpdate ?? 0) + 1
+    await (signingIn[as] ??= login(as).finally(() => { delete signingIn[as] }))
+    return call(method, path, body, { as, headers, timeout })
+  }
   const text = await response.text()
   if (!response.ok) throw Object.assign(new Error(`${method} ${path} -> ${response.status} ${text.slice(0, 200)}`), { status: response.status })
   return text ? JSON.parse(text) : null

@@ -34,7 +34,8 @@ export default function App() {
       setUser(null)
     })
     if (session.token()) {
-      api.me().then(setUser).catch(() => session.clear()).finally(() => setChecking(false))
+      // A 401 clears the session above. After any other error it is kept: loading the page again may work.
+      api.me().then(setUser).catch(() => {}).finally(() => setChecking(false))
     }
   }, [])
 
@@ -50,7 +51,11 @@ export default function App() {
   if (checking) return <p className="muted app">Loading…</p>
   if (!user) return <LoginPage onLogin={signedIn} />
 
-  const signOut = () => { session.clear(); setUser(null) }
+  const signOut = () => {
+    void api.logout() // reads the token before the next line removes it
+    session.clear()
+    setUser(null)
+  }
   if (user.workspaces.length === 0) {
     return (
       <div className="login stack">

@@ -85,6 +85,7 @@ public class ScheduleService {
         } else {
             schedule.disable(cron, timezone, now);
         }
+        schedule.changedBy(ctx.userId());
         audit(ctx, schedule, "SCHEDULE_UPDATED");
         return toDto(schedule, workflows.findById(schedule.getWorkflowId()).map(WorkflowDefinition::getName).orElse(null));
     }

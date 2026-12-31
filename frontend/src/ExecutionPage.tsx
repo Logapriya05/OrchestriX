@@ -11,6 +11,11 @@ const DEMO_PARTNER: Record<string, string> = { 'admin@demo.local': 'member@demo.
 export function ExecutionPage({ id, role, user, onSwitchUser }: { id: number; role: Role; user: User; onSwitchUser: (user: User) => void }) {
   const execution = useLoad(() => api.execution(id), [id])
   const timeline = useLoad(() => api.timeline(id), [id])
+  // The other demo account can approve only what this one wrote, so the link needs the author.
+  const demoPartner = DEMO_PARTNER[user.email]
+  const workflowId = execution.data?.workflowId
+  const workflow = useLoad(async () => demoPartner && workflowId ? api.workflow(workflowId) : null, [demoPartner, workflowId])
+  const partnerCanApprove = workflow.data?.createdBy === user.id
   const [message, setMessage] = useState<string | null>(null)
   const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
@@ -49,10 +54,10 @@ export function ExecutionPage({ id, role, user, onSwitchUser }: { id: number; ro
     }
   }
 
-  const demoPartner = DEMO_PARTNER[user.email]
   async function switchTo(email: string) {
     await act(async () => {
       const result = await api.login(email, 'orchestrix-demo')
+      await api.logout()
       session.save(result.token, session.workspace() ?? result.user.workspaces[0].id)
       onSwitchUser(result.user)
     }, `You are now ${email}.`)
@@ -93,12 +98,12 @@ export function ExecutionPage({ id, role, user, onSwitchUser }: { id: number; ro
               <Fields value={approvalInput(e, a.taskKey)} />
               <div className="row wrap">
                 <input className="grow" placeholder="Comment (optional)" value={comment} onChange={(ev) => setComment(ev.target.value)} maxLength={500} />
-                <button disabled={busy || a.requestedBy === user.id} onClick={() => act(() => api.approve(a.id, comment), 'Approved.')}>Approve</button>
+                <button disabled={busy || Boolean(a.refusal)} onClick={() => act(() => api.approve(a.id, comment), 'Approved.')}>Approve</button>
                 <button className="danger" disabled={busy} onClick={() => act(() => api.reject(a.id, comment), 'Rejected.')}>Reject</button>
               </div>
-              {a.requestedBy === user.id && (
-                <span className="row wrap">You started this run, so another member has to approve it.
-                  {demoPartner && <button className="link" disabled={busy} onClick={() => switchTo(demoPartner)}>Continue as {demoPartner}</button>}</span>
+              {a.refusal && (
+                <span className="row wrap">{a.refusal}.
+                  {partnerCanApprove && a.requestedBy === user.id && <button className="link" disabled={busy} onClick={() => switchTo(demoPartner)}>Continue as {demoPartner}</button>}</span>
               )}
             </div>
           ))}

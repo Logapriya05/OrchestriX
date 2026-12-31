@@ -14,7 +14,7 @@ existed.
 | 6 | **Approval bypass: run before approval.** | Approval-gated tasks are WAITING_FOR_APPROVAL and not claimable. | `ExecutionEngineIT.approvalGatedTaskCannotRunBeforeApproval` |
 | 7 | **Approval bypass: switch it off in the workflow** (`"requiresApproval": false` on a tool that needs approval). | The gate is the OR of the tool's own flag and the workflow's flag; a workflow can add a gate, never remove one. | `ThreatModelIT.aWorkflowCannotSwitchOffTheApprovalThatAToolRequires` |
 | 8 | **Approval bypass: approve after cancel / approve twice / approve after expiry.** | Cancel marks pending approvals CANCELLED; any decision on a non-PENDING or expired approval is 409. | `ThreatModelIT.approvingAfterCancelDoesNotRunTheTask`, `DeadlineIT.lateDecisionIsRefusedEvenBeforeTheJobRuns`, `ExecutionEngineIT.approvalGatedTaskCannotRunBeforeApproval` |
-| 19 | **Approval bypass: approve a run you started.** | The approver must be a different account from the one that started the run, whatever its role (ADR-024). This is a limited control; see the gaps below. | `ExecutionEngineIT.nobodyCanApproveARunTheyStartedNotEvenAnAdmin` |
+| 19 | **Approval bypass: approve a run you started.** | The approver must not have started the run, written or published its version, or last changed its schedule, whatever the role (ADR-024, ADR-053). | `ApprovalRuleIT`, `ExecutionEngineIT.nobodyCanApproveARunTheyStartedNotEvenAnAdmin` |
 | 9 | **Lost permission still runs work.** | Requester's role is re-checked on every task attempt. | `ExecutionEngineIT.requesterLosingMembershipStopsTheirTasksFromRunning` |
 | 10 | **Oversized input** (memory / CPU exhaustion). | Request bodies capped at 256 KB before parsing (413); goal ≤ 2,000 chars; workflow ≤ 25 tasks, depth ≤ 10, params ≤ 8 KB per task; tool output ≤ 16 KB. | `ThreatModelIT.oversizedBodiesAndGoalsAreRejectedBeforeAnyWork`, `WorkflowValidatorTest` |
 | 11 | **AI cost / quota abuse.** | Per-workspace AI rate limit and daily budget (each call is reserved at its highest estimated price before it starts, and refused with 429 if it does not fit), `max_tokens` cap, circuit breaker on provider failures. The cost is saved in its own transaction, so a proposal that cannot be saved is still counted. | `AiBudgetIT`, `AiCostRecordIT`, `AiProposalLimitsIT`, `WorkspaceLimitsIT.aiCallsStopWhenTheWorkspaceHasSpentItsDailyBudget`, `ObservabilityIT.circuitOpensAfterRepeatedProviderTimeoutsAndThenFailsFast` |
@@ -33,9 +33,10 @@ existed.
 | 25 | **One tool reads another tool's key.** | Each tool declares its credentials and receives only those. The server does not start if one is missing or was not declared (ADR-030). | `ToolLimitsIT.aToolGetsOnlyTheCredentialsItDeclares`, `ToolCredentialsTest` |
 | 26 | **Private text ends up in the audit trail or in Kafka.** | A tool declares which fields are audited; those stay in the database and are not part of events. | `ExecutionEngineIT.theAuditTrailHoldsWhatEachToolDeclaresAndNothingElse`, `EmailSendIT.sendsTheApprovedMessageOnce` |
 | 27 | **Instructions hidden in a document or in a tool's output.** | Output is only ever a value for the next tool's input. It cannot add tasks, change a tool or skip an approval. | `PromptInjectionIT.instructionsInAToolsOutputAreOnlyText` |
-| 28 | **Approval bypass: retry a rejected run, then approve it.** | The latest person who retried a run after somebody else's rejection cannot approve it (ADR-033). The backend enforces it. Earlier retriers are not remembered; see the gaps below. | `ExecutionEngineIT.oneOtherPersonCannotOverruleARejectionAlone` |
+| 28 | **Approval bypass: retry a rejected run, then approve it.** | Nobody who retried a run after somebody else's rejection can approve it, also not after another retry (ADR-033, ADR-053). | `ApprovalRuleIT.aLaterRetryDoesNotFreeAnEarlierPersonWhoOverruledTheRejection`, `ExecutionEngineIT.oneOtherPersonCannotOverruleARejectionAlone` |
 | 29 | **Signing in with the public demo password on a normal installation.** | Demo accounts are created only by the `demo` profile or an explicit setting (ADR-035). | `DefaultStartupIT` |
 | 30 | **A short number that expands to millions of digits** (`1E40000000`) keeps every worker busy, for all workspaces. A timeout cannot stop such a calculation. | `math.arithmetic` supports at most 1,000 significant digits and a scale from -1000 to 1000. Every input and every intermediate result is checked before it is used; anything else is a permanent `INVALID_INPUT`. | `ToolHandlersTest.arithmeticRejectsHugeExponentsFromAnEarlierTask`, `ExecutionEngineIT.aHugeNumberFromAnEarlierTaskFailsAtOnceAndLaterRunsStillWork` |
+| 31 | **A copied token is used after its owner signed out, was disabled or got a new password.** | A token works only while its session row exists; the row is deleted in each of these cases (ADR-052). Until then a copied token works like the original. | `SessionIT` |
 
 ## Not covered (known gaps)
 - **Operators of every workspace see all workers** (accepted for this MVP, ADR-042). Workers are shared, and there is
@@ -52,19 +53,9 @@ existed.
   - Not exposed: other workspaces' tasks per worker (`WorkerNodesIT.otherWorkspacesSeeTheWorkersButNotWhatTheyRun`).
   - Before tenants who do not trust each other share an installation, add a platform role that covers all three.
 - Demo accounts in a database seeded by an earlier version stay active until someone disables them (README, "Demo accounts").
-- Token revocation before expiry.
 - Email addresses are not verified, and sign-up reveals whether an address has an account.
-- **Approvals are a limited approval control** (accepted for this MVP, ADR-024). It refuses the account that
-  started the run, and the account that was the latest to retry it after someone else's rejection. It does not look at who wrote or changed the content.
-  - An earlier retrier can approve once another operator has retried the run again, because only the latest one is stored. One person alone
-    cannot get around a rejection this way, and the starter stays blocked.
-  - The workflow's author can approve a run that someone else started.
-  - An OPERATOR or ADMIN can publish a new version, edit another person's schedule and approve the resulting run, because that
-    run counts as started by the schedule's creator.
-  - Remaining risk: a person may approve the execution of content they wrote or changed. The smoke test uses the first path (an admin
-    approves a run of their own workflow that a member started); no automated test covers the second.
-  - One person with two accounts can approve their own run.
-  - Full list: [known limitations](known-limitations.md#the-approval-rule-is-a-limited-control).
+- **Approvals check accounts, not people** (ADR-053). One person with two accounts, or two people who agree, can approve what they like. The other limits
+  are in [known limitations](known-limitations.md#the-approval-rule-is-a-limited-control).
 - **A tool that is not safe to repeat can still ask for a retry.** If it throws a `ToolException` marked retryable, the engine retries the task. No current
   tool does this: `notify.mock`, the only unsafe one, reports only permanent errors. A future unsafe tool must not mark an error as retryable
   once it may have acted.

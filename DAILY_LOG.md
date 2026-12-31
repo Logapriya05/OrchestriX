@@ -655,3 +655,20 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 
 **Not tested**
 - Several machines, failover of PostgreSQL, the real AI service, failures of the real email service, more than two hours.
+
+## 2026-12-31 (approvals, sessions, browser tests, two API containers)
+
+**Done**
+- The author and the publisher of a version, the last person who changed the schedule, and everyone who overruled a rejection can no longer approve the run (ADR-053). This replaces the choice of 28 December to only document these gaps.
+- Signing out, a new password and a disabled account end the token on the server (ADR-052).
+- Browser tests with Playwright in CI, which also check that no page breaks the Content-Security-Policy.
+- A setup with two API and two worker containers behind nginx, with shared PostgreSQL and Kafka, and a test for it in CI (ADR-054). The test found that nginx waited too long for a dead container.
+- After an independent review: open runs from before the update also get their list of people who may not approve; a late answer for the old account no longer ends a new session; an outage while the page loads no longer signs the user out; the demo link "Continue as" is hidden when the other account would be refused as well.
+
+**Commands run and results**
+- `mvn verify`: 116 unit + 296 integration tests, 0 failures, 0 skipped. Frontend: lint, 14 tests and build. `npm run e2e`: 7 passed.
+- `node scripts/multi-instance-test.mjs --kafka`: passed, 334 runs under load, all stored once and completed. While one API container was killed and later the other one stopped, 2 starts got a 504 and worked when repeated ([results](docs/multi-instance-test.md)).
+- `v0.1.0` to this version, back, and again, under load (schema 11 to 13): 3,266 runs, all completed, no attempt recorded twice. The one API process was away for 10 to 12 s each time (712 of 3,956 requests got no answer, clients repeated them), and everybody had to sign in again after the change to this version.
+
+**Not tested**
+- Several machines, failover of PostgreSQL or Kafka.

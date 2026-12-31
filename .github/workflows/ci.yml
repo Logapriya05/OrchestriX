@@ -97,5 +97,20 @@ jobs:
           timeout 120 sh -c 'until curl -fs localhost:10000/actuator/health; do sleep 2; done' || { docker logs demo; exit 1; }
       - run: curl -fs localhost:10000/ | grep -q '<title>OrchestriX</title>'
       - run: node scripts/smoke-test.mjs http://localhost:10000
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "^22.18.0"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Browser tests
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          E2E_URL=http://localhost:10000 npm run e2e
       - if: failure()
         run: docker logs demo
+      - name: Two API and two worker containers behind nginx with shared PostgreSQL and Kafka, one API container killed
+        run: |
+          docker rm -f demo
+          node scripts/multi-instance-test.mjs --image orchestrix-demo --seconds 60 --kafka

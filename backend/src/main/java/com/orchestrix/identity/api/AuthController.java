@@ -10,6 +10,7 @@ import com.orchestrix.identity.domain.UserRepository;
 import com.orchestrix.identity.domain.WorkspaceMemberRepository;
 import com.orchestrix.identity.domain.WorkspaceRepository;
 import com.orchestrix.identity.security.LoginThrottle;
+import com.orchestrix.identity.security.SessionStore;
 import com.orchestrix.identity.security.TokenService;
 import com.orchestrix.identity.security.WorkspaceContextResolver;
 import jakarta.servlet.http.HttpServletRequest;
@@ -23,10 +24,13 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.UUID;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -48,6 +52,7 @@ public class AuthController {
     private final WorkspaceRepository workspaces;
     private final PasswordEncoder passwordEncoder;
     private final TokenService tokens;
+    private final SessionStore sessions;
     private final LoginThrottle throttle;
     private final MembershipService memberships;
     private final SlidingWindow registrations;
@@ -58,7 +63,7 @@ public class AuthController {
     private final String dummyHash;
 
     public AuthController(UserRepository users, WorkspaceMemberRepository members, WorkspaceRepository workspaces,
-                          PasswordEncoder passwordEncoder, TokenService tokens, LoginThrottle throttle,
+                          PasswordEncoder passwordEncoder, TokenService tokens, SessionStore sessions, LoginThrottle throttle,
                           MembershipService memberships, OrchestrixProperties properties, Clock clock,
                           Environment environment, PlatformTransactionManager transactionManager) {
         this.readOnly = new TransactionTemplate(transactionManager);
@@ -72,6 +77,7 @@ public class AuthController {
         this.workspaces = workspaces;
         this.passwordEncoder = passwordEncoder;
         this.tokens = tokens;
+        this.sessions = sessions;
         this.throttle = throttle;
         this.dummyHash = passwordEncoder.encode(java.util.UUID.randomUUID().toString());
     }
@@ -139,13 +145,21 @@ public class AuthController {
         // Always run one bcrypt check, so an unknown email is not answered faster than a wrong password.
         boolean passwordOk = passwordEncoder.matches(request.password(), found.map(User::getPasswordHash).orElse(dummyHash));
         // Same message for unknown email, wrong password and disabled account: no account enumeration.
-        User user = found.filter(u -> passwordOk).filter(User::isActive).orElse(null);
-        if (user == null) {
-            throw new ApiException(HttpStatus.UNAUTHORIZED, "Unauthorized", "Invalid email or password");
-        }
+        User user = found.filter(u -> passwordOk).filter(User::isActive).orElseThrow(AuthController::invalidLogin);
+        TokenService.IssuedToken token = tokens.issue(user).orElseThrow(AuthController::invalidLogin);
         throttle.recordSuccess(email, ip);
-        TokenService.IssuedToken token = tokens.issue(user);
         return new LoginResponse(token.value(), token.expiresAt(), readOnly.execute(tx -> toDto(user)));
+    }
+
+    private static ApiException invalidLogin() {
+        return new ApiException(HttpStatus.UNAUTHORIZED, "Unauthorized", "Invalid email or password");
+    }
+
+    /** Ends this session only. The user stays signed in on other devices. */
+    @PostMapping("/auth/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logout(@AuthenticationPrincipal Jwt token) {
+        sessions.close(UUID.fromString(token.getId()));
     }
 
     @GetMapping("/me")

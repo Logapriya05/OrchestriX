@@ -6,37 +6,32 @@ Honest list of what this MVP does not do yet. Items marked Phase 2 come from the
 - **Real-model evaluation.** The Anthropic adapter is tested against a local mock of the Messages API, not against the real API (no key in CI, no spend). Proposal quality with a real model has not been measured.
 - **Tracing is not exported by default.** With a collector address set, a request and the tasks it causes form one trace (tested with Jaeger). An approval is a trace of its own, and retries run by background jobs are not linked to one.
 - **RAG / pgvector**: deliberately not added (ADR-016).
-- **Login throttling is per node and in memory** (5 failures per account, 20 per IP, per 15 minutes). It uses the connection's remote address; behind a reverse proxy, set `server.forward-headers-strategy` or every user shares the proxy's IP.
+- **Login throttling is per node and in memory** (5 failures per account, 20 per IP, per 15 minutes), so two API nodes together allow twice as many. It uses the connection's remote address; behind a reverse proxy, set `server.forward-headers-strategy` or every user shares the proxy's IP.
 - **Rate-limit records have no hard maximum.** Expired ones are removed by a later call (ADR-041), but a flood from very many addresses is kept in memory for up to two windows (30 minutes for sign-in).
 - **Evaluation set is small** (16 cases) and has only been run with the fake provider; real-model scores have not been measured.
 
 ## The approval rule is a limited control
 
-An approval is a **limited approval control**. It refuses the person who started the run, and the latest person who retried it
-after someone else's rejection (ADR-033). It checks nothing else about the approver, except that they are a member of the workspace. The
-backend enforces this (`ExecutionEngine.decideApproval`, ADR-024), not only the page.
+Nobody may approve a run after deciding what it does or that it runs (`ApprovalRule`, ADR-053). The backend enforces this, not only the page, and the page
+shows the reason.
 
-| Scenario | Current behaviour |
+| Who | May approve the run |
 |---|---|
-| The person who started a run approves it | Blocked, whatever their role |
-| The latest person who retried a run after someone else's rejection approves it | Blocked, whatever their role |
-| An earlier retrier approves it, after another operator has retried the run again | Allowed. Only the latest retrier is remembered |
-| The workflow's author approves a run that someone else started | Allowed |
-| An admin edits another person's schedule and approves the resulting run | Allowed. An operator can do the same |
+| The person who started it. For a scheduled run: the creator of the schedule | No, whatever their role |
+| The author of the workflow version that runs, and the person who published it | No, whatever their role |
+| The person who last changed the schedule that started it | No, whatever their role |
+| Everyone who retried it after someone else's rejection. A later retry does not free an earlier person | No, whatever their role |
+| Every other member of the workspace, also one who retried it after an ordinary failure | Yes |
 
-**Remaining risk:** a person may approve the execution of content they wrote or changed, although they did not start the run.
+What it still does not stop:
 
-- A scheduled run counts as started by the schedule's creator, whoever edited the schedule or published the version it runs.
-- A schedule edit changes only the time, the time zone and on/off. The content comes from the published workflow version, and any
-  member can publish a new version of any workflow in the workspace.
-- An operator who retries a failed run may approve it, unless the run has a rejection by someone else and theirs is the latest retry (ADR-033).
-- The run stores one retrier. Each operator retry replaces it, or clears it if nobody else ever rejected the run. So two operators together can
-  lift the block on the first one. One person alone cannot, and the starter stays blocked.
-- The check is per account. Someone with two accounts can approve their own run.
-- The audit table records who published a version, who changed a schedule and who approved. The approval box and the run's
-  timeline do not show the first two, so the approver gets no warning.
-
-This is accepted for this MVP. Blocking authors and editors as well could leave a small team with nobody who may approve.
+- **Accounts are checked, not people.** Someone with two accounts, or two people who agree, can approve what they like.
+- **It needs people.** If one person wrote a workflow and another starts it, a third has to approve. In a team of two, the author starts the run and the other person approves.
+  In the demo the admin account wrote the sample workflows, so a sample run that the member starts has nobody who may approve it.
+- An AI proposal counts as written by the person who accepted it, not by the one who described the goal.
+- Of several people who changed a schedule, only the latest is remembered, besides its creator.
+- The author of an older version may approve runs of a newer one, although parts of their text may still be in it.
+- For versions, schedules and open runs from before this rule, the publisher, the last editor and everyone who overruled a rejection come from the audit trail. A version published by an older application version during an update has no publisher recorded; its author is still refused.
 
 ## Fixed after v0.1.0: cancelling could fail while many short tasks were being claimed
 
@@ -212,9 +207,9 @@ passwords. Release `v0.1.0` still does this. Now every port is published on `127
 The hosted demo does not use Compose.
 
 ## Simplifications in the MVP
+- **Several nodes were tested on one machine only:** one API process with three workers, and two API and two worker containers behind nginx ([results](multi-instance-test.md)). Several machines, their networks and clocks, and PostgreSQL failover were not tested. PostgreSQL and nginx are single points of failure in that setup.
 - **The hosted demo runs an older version of the code** (commit `d12f251`, Spring Boot 3.5). Later changes on `main` are tested in CI and locally, but were not deployed.
 - **After a long database outage, runs start late.** After 90 s without PostgreSQL, 1.8% of the runs of a two-hour test started more than 5 s late, up to 31 s ([results](reliability-report.md)). No alert reports failed runs.
-- **Several nodes were tested on one machine only** (one API process and three workers, in the crash demo). Several machines, a load balancer and PostgreSQL failover were not tested.
 - **No fairness between workspaces.** Tasks are claimed oldest first, so one busy workspace can fill all worker slots.
 - **Loading a run costs one extra query per task**, because each task loads its dependencies separately: 25 queries for a run with 25 tasks, the maximum. The run page asks again every 1.5 s while the run is open.
 - **Lease renewal has no long-running tool to serve yet.** Tool timeouts (≤ 12 s) are well below the 30 s lease; renewal is tested with a test-only slow tool.
@@ -258,7 +253,7 @@ The hosted demo does not use Compose.
 - **Tool credentials are per tool, not per workspace.** All workspaces use the same key for the same tool. The keys come from environment variables; there is no secrets manager.
 - **A tool's code is trusted.** A tool receives only its own credentials, but it runs inside the server process, so this stops mistakes, not a malicious tool.
 - **The audit trail does not record message texts**, only the fields each tool declares.
-- **Tokens cannot be revoked** before they expire (8 h). Disabling a user or removing a membership does take effect immediately for all workspace calls.
+- **Signing out ends one session** (ADR-052). A new password or account status ends all sessions of the account, and removing a membership takes effect with the next request. There is no page that lists sessions or ends one on another device, and no page to change a password: an administrator changes it with SQL.
 - **JWT in sessionStorage** in the UI: simple, but readable by any script on the page if an XSS bug existed. The UI renders server data only as text, and a Content-Security-Policy stops scripts that are not files of the application.
 - **Mixed clocks.** Some times come from the database clock, others from the clock of the node that does the work. These clocks must not drift
   apart much. Everything ran on one machine in the tests; clocks on several machines were never tested.

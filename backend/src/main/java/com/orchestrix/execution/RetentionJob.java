@@ -45,6 +45,7 @@ public class RetentionJob {
     public Result purge() {
         Result result = new Result(repeat(this::deleteRuns, RUNS_PER_BATCH),
                 repeat(this::deleteOutboxEvents, EVENTS_PER_BATCH), repeat(this::deleteInboxEvents, EVENTS_PER_BATCH));
+        repeat(this::deleteExpiredSessions, EVENTS_PER_BATCH);
         if (result.runs() + result.outboxEvents() + result.inboxEvents() > 0) {
             log.info("Retention deleted {} run(s), {} outbox event(s), {} inbox event(s)",
                     result.runs(), result.outboxEvents(), result.inboxEvents());
@@ -101,6 +102,14 @@ public class RetentionJob {
                 DELETE FROM inbox_events WHERE (consumer_name, event_id) IN (
                     SELECT consumer_name, event_id FROM inbox_events WHERE processed_at < ?
                     LIMIT ? FOR UPDATE SKIP LOCKED)""", before(retention.events()), EVENTS_PER_BATCH);
+    }
+
+    /** They are refused already; this only keeps the table small. */
+    private int deleteExpiredSessions() {
+        return jdbc.update("""
+                DELETE FROM user_sessions WHERE id IN (
+                    SELECT id FROM user_sessions WHERE expires_at < ? LIMIT ? FOR UPDATE SKIP LOCKED)""",
+                before(Duration.ZERO), EVENTS_PER_BATCH);
     }
 
     private Timestamp before(Duration age) {

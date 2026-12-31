@@ -11,6 +11,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -26,13 +27,16 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
- * Stateless JWT authentication. POST /api/v1/auth/login checks email + BCrypt password and
- * returns a short-lived HS256 token; every other /api endpoint needs "Authorization: Bearer ...".
+ * JWT authentication. POST /api/v1/auth/login checks email + BCrypt password and returns an HS256 token that is valid for
+ * 8 hours by default; every other /api endpoint needs "Authorization: Bearer ...". SessionFilter then checks that the
+ * token's session was not ended by a sign-out or an account change (ADR-052).
  * Authorization (workspace membership and role) happens per request in WorkspaceAccessService.
  */
 @Configuration
@@ -45,7 +49,8 @@ public class SecurityConfig {
             + "base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper, SessionStore sessions,
+                                            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) throws Exception {
         http
                 .csrf(csrf -> csrf.disable()) // no cookies/sessions, so CSRF does not apply
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -69,6 +74,7 @@ public class SecurityConfig {
                         .authenticationEntryPoint((request, response, ex) ->
                                 writeProblem(objectMapper, response, HttpStatus.UNAUTHORIZED, "Unauthorized",
                                         "A valid bearer token is required")))
+                .addFilterAfter(new SessionFilter(sessions, errors), BearerTokenAuthenticationFilter.class)
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((request, response, e) ->
                                 writeProblem(objectMapper, response, HttpStatus.UNAUTHORIZED, "Unauthorized",

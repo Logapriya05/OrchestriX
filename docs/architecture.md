@@ -36,7 +36,7 @@
 └───────────────┬───────────────────────────────────┬───────────────────────┘
                 │ JDBC (Hikari, 8 connections)      │ only what is switched on
 ┌───────────────▼────────────┐      ┌───────────────▼───────────────────────┐
-│ PostgreSQL 16, Flyway V1-12│      │ Kafka (events), Anthropic API (ai),   │
+│ PostgreSQL 16, Flyway V1-13│      │ Kafka (events), Anthropic API (ai),   │
 └────────────────────────────┘      │ Resend (email.send)                   │
                                     └───────────────────────────────────────┘
 ```
@@ -49,7 +49,8 @@ Every node runs the same application. `ORCHESTRIX_WORKER_ENABLED=false` makes it
 - **Workers and nodes are different things.** By default a node has 4 worker slots, and each slot owns its own leases.
 - **Hosted demo:** one node with API, worker and UI.
 - **Crash demo, also in CI:** one API-only node and three worker nodes with one slot each. They are separate processes on one machine, with one PostgreSQL.
-- **Not tested:** nodes on several machines, a load balancer in front of the API, or failover of PostgreSQL, which is a single point of failure.
+- **Two API and two worker containers behind nginx,** on one machine ([setup and results](multi-instance-test.md), ADR-054).
+- **Not tested:** nodes on several machines, or failover of PostgreSQL, which is a single point of failure.
   This is not a high-availability setup. Some limits are kept in the memory of each node ([known limitations](known-limitations.md)).
 - `demo.wait`, the tool used by the crash demo, exists only with `ORCHESTRIX_WAIT_TOOL_ENABLED=true`.
 
@@ -68,7 +69,7 @@ stateDiagram-v2
     [*] --> BLOCKED
     BLOCKED --> READY: dependencies succeeded
     BLOCKED --> WAITING_FOR_APPROVAL: dependencies succeeded, approval needed
-    WAITING_FOR_APPROVAL --> READY: approved by someone who is neither the starter nor the latest retrier after someone else's rejection
+    WAITING_FOR_APPROVAL --> READY: approved by someone who did not start or shape the run
     WAITING_FOR_APPROVAL --> FAILED: rejected or expired
     READY --> RUNNING: claimed with a lease
     RUNNING --> SUCCEEDED
@@ -173,8 +174,11 @@ Every 5 s, on each worker node: find PENDING approvals with `expires_at` in the 
 
 Between two runs of the job the limits still hold: the claim query skips runs past their deadline, and a late decision gets a 409. An operator retry gives the run a new deadline and the task a new approval.
 
+### Sign-in
+`login` writes a row in `user_sessions` and signs a token with its id. For every request, Spring Security checks the token's signature and expiry, then `SessionFilter` checks that the row still exists (one lookup by primary key), then `WorkspaceAccessService` reads the account's status and role. If PostgreSQL is away the answer is 503, not 401, so an outage does not sign anybody out.
+
 ### Approval
-Approve: lock execution → approval must be PENDING and not expired (409) → the approver must not be the person who started the run, or the latest person who retried it after someone else's rejection (403) → task WAITING_FOR_APPROVAL → READY → `advance()` (execution back to RUNNING). The service checks this, not only the page. The run remembers one retrier (`rejection_overruled_by`), and each operator retry replaces or clears it, so an earlier retrier can approve again. Who wrote the workflow or edited the schedule is not checked ([limits](known-limitations.md#the-approval-rule-is-a-limited-control)). Reject: task FAILED (`APPROVAL_REJECTED`) → execution FAILED.
+Approve: lock execution → approval must be PENDING and not expired (409) → the approver must not have started the run, written or published its version, last changed its schedule, or retried it after someone else's rejection (403, `ApprovalRule`) → task WAITING_FOR_APPROVAL → READY → `advance()` (execution back to RUNNING). The service checks this, not only the page. The last two reasons are rows in `approval_exclusions`, which are only added ([limits](known-limitations.md#the-approval-rule-is-a-limited-control)). Reject: task FAILED (`APPROVAL_REJECTED`) → execution FAILED.
 
 ### AI proposal
 `POST /workflow-proposals` → `PromptTemplates.workflowProposal` (versioned; goal passed as data) → three short transactions, with the model call between the first two (ADR-048):
@@ -250,4 +254,5 @@ therefore lock the waiting tasks (BLOCKED, READY, RETRY_WAIT, WAITING_FOR_APPROV
 - V10 `outbox_events.failed_at`, `last_error`; indexes for retention, the AI budget and lookups by run
 - V11 `trace_parent` on runs and events, `worker_nodes`, `workflow_executions.rejection_overruled_by`
 - V12 `ai_requests.status` may be PENDING: reserved, not settled (ADR-048)
+- V13 `user_sessions` with a trigger on `users` (ADR-052); `approval_exclusions`, `workflow_versions.published_by`, `workflow_schedules.updated_by` (ADR-053)
 - Seed (`db/seed/V100`): three demo users in two workspaces; only in the `demo` profile or when switched on (ADR-035)
