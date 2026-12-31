@@ -34,7 +34,8 @@ export default function App() {
       setUser(null)
     })
     if (session.token()) {
-      api.me().then(setUser).catch(() => session.clear()).finally(() => setChecking(false))
+      // A 401 clears the session above. After any other error it is kept: loading the page again may work.
+      api.me().then(setUser).catch(() => {}).finally(() => setChecking(false))
     }
   }, [])
 

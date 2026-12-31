@@ -122,6 +122,25 @@ test('the author of a workflow cannot approve a run that somebody else started',
   await expect(admin.getByRole('button', { name: 'Approve', exact: true })).toBeDisabled()
 })
 
+test('the demo link changes the account, and is offered only when the other account may approve', async ({ browser }) => {
+  const page = await person(browser, 'member')
+  await publishAndRun(page, unique('e2e switch'))
+  const before = await token(page)
+  await page.getByRole('button', { name: 'Continue as admin@demo.local' }).click()
+  await expect(page.getByText('You are now admin@demo.local.')).toBeVisible()
+  expect((await page.request.get('/api/v1/me', { headers: { Authorization: `Bearer ${before}` } })).status()).toBe(401)
+  // The page asks for news all the time. Its last question for the old account must not end the new session.
+  await page.getByRole('button', { name: 'Approve', exact: true }).click()
+  await expect(status(page, 'COMPLETED')).toBeVisible({ timeout: 20_000 })
+
+  // The admin wrote the samples, so the link would lead to an account that is refused as well.
+  const member = await person(browser, 'member')
+  await member.getByText('Weather alert with approval').click()
+  await member.getByRole('button', { name: /^Run v/ }).click()
+  await expect(member.getByText('You started this run, so another member has to approve it.')).toBeVisible({ timeout: 20_000 })
+  await expect(member.getByRole('button', { name: /^Continue as/ })).toHaveCount(0)
+})
+
 test('another workspace sees neither the workflow nor the run', async ({ browser }) => {
   const member = await person(browser, 'member')
   const name = unique('e2e private')

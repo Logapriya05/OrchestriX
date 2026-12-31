@@ -175,7 +175,7 @@ Every 5 s, on each worker node: find PENDING approvals with `expires_at` in the 
 Between two runs of the job the limits still hold: the claim query skips runs past their deadline, and a late decision gets a 409. An operator retry gives the run a new deadline and the task a new approval.
 
 ### Sign-in
-`login` writes a row in `user_sessions` and signs a token with its id. For every request, Spring Security checks the token's signature and expiry, then `SessionFilter` checks that the row still exists (one lookup by primary key), then `WorkspaceAccessService` reads the account's status and role. If PostgreSQL is away the answer is 503, not 401, so nobody is signed out by an outage.
+`login` writes a row in `user_sessions` and signs a token with its id. For every request, Spring Security checks the token's signature and expiry, then `SessionFilter` checks that the row still exists (one lookup by primary key), then `WorkspaceAccessService` reads the account's status and role. If PostgreSQL is away the answer is 503, not 401, so an outage does not sign anybody out.
 
 ### Approval
 Approve: lock execution → approval must be PENDING and not expired (409) → the approver must not have started the run, written or published its version, last changed its schedule, or retried it after someone else's rejection (403, `ApprovalRule`) → task WAITING_FOR_APPROVAL → READY → `advance()` (execution back to RUNNING). The service checks this, not only the page. The last two reasons are rows in `approval_exclusions`, which are only added ([limits](known-limitations.md#the-approval-rule-is-a-limited-control)). Reject: task FAILED (`APPROVAL_REJECTED`) → execution FAILED.

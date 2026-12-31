@@ -77,6 +77,26 @@ class SeededDatabaseUpgradeIT {
                     (1, 'USER', 2, 'WORKFLOW_PUBLISHED', 'WORKFLOW', 900, '{"versionNumber": 2}'),
                     (1, 'USER', 1, 'SCHEDULE_UPDATED', 'SCHEDULE', 900, '{}'),
                     (1, 'USER', 2, 'SCHEDULE_UPDATED', 'SCHEDULE', 900, '{}')""");
+            // Run 900 waits for an approval. The member changed its schedule before it started, the admin only afterwards.
+            // The admin rejected it, the member and then the outsider overruled that.
+            // Run 901 was rejected and retried by the same person, which overrules nobody. Run 902 is over.
+            statement.execute("""
+                    INSERT INTO workflow_schedules (id, workspace_id, workflow_id, cron_expression, timezone, enabled, created_by)
+                    VALUES (902, 1, 900, '0 9 * * *', 'UTC', false, 1);
+                    INSERT INTO workflow_executions (id, workspace_id, workflow_id, workflow_version_id, requested_by, status, created_at, deadline_at, schedule_id)
+                    SELECT r.id, 1, 900, v.id, 1, r.status, now() - interval '3 hours', now() + interval '1 day', 902
+                    FROM (VALUES (900, 'WAITING_FOR_APPROVAL'), (901, 'FAILED'), (902, 'COMPLETED')) r(id, status),
+                         workflow_versions v WHERE v.workflow_id = 900 AND v.version_number = 2;
+                    INSERT INTO task_executions (id, execution_id, task_key, task_type, input_json, status, max_attempts)
+                    VALUES (900, 900, 'a', 'x', '{}', 'WAITING_FOR_APPROVAL', 1), (901, 901, 'a', 'x', '{}', 'FAILED', 1);
+                    INSERT INTO approval_requests (workspace_id, execution_id, task_execution_id, requested_by, status, decided_by, decided_at) VALUES
+                    (1, 900, 900, 1, 'REJECTED', 1, now() - interval '2 hours'), (1, 901, 901, 1, 'REJECTED', 2, now() - interval '2 hours');
+                    INSERT INTO audit_events (workspace_id, actor_type, actor_id, action, resource_type, resource_id, execution_id, created_at) VALUES
+                    (1, 'USER', 2, 'SCHEDULE_UPDATED', 'SCHEDULE', 902, NULL, now() - interval '4 hours'),
+                    (1, 'USER', 1, 'SCHEDULE_UPDATED', 'SCHEDULE', 902, NULL, now() - interval '1 hour'),
+                    (1, 'USER', 2, 'EXECUTION_RETRIED', 'EXECUTION', 900, 900, now() - interval '1 hour'),
+                    (1, 'USER', 3, 'EXECUTION_RETRIED', 'EXECUTION', 900, 900, now() - interval '30 minutes'),
+                    (1, 'USER', 2, 'EXECUTION_RETRIED', 'EXECUTION', 901, 901, now() - interval '1 hour')""");
             aiRequestsBefore = read(statement, AI_REQUESTS);
             accountsBefore = read(statement, ACCOUNTS);
         }
@@ -133,7 +153,9 @@ class SeededDatabaseUpgradeIT {
         assertThat(jdbc.queryForList("SELECT published_by FROM workflow_versions WHERE workflow_id = 900 ORDER BY version_number", Long.class))
                 .containsExactly(null, 2L, null);
         assertThat(jdbc.queryForList("SELECT updated_by FROM workflow_schedules WHERE id >= 900 ORDER BY id", Long.class))
-                .containsExactly(2L, null);
+                .containsExactly(2L, null, 1L);
+        assertThat(jdbc.queryForList("SELECT execution_id || ' ' || user_id || ' ' || reason FROM approval_exclusions", String.class))
+                .containsExactlyInAnyOrder("900 2 SCHEDULE_CHANGED", "900 2 REJECTION_OVERRULED", "900 3 REJECTION_OVERRULED", "901 2 SCHEDULE_CHANGED");
     }
 
     @Test

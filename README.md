@@ -85,7 +85,8 @@ A **node** is one Spring Boot process. What has actually been run:
 |---|---|
 | One process with API, worker and UI | The hosted demo |
 | One API process and three worker processes, on one machine, sharing one PostgreSQL | The [crash demo](docs/crash-demo.md), also in CI |
-| Several machines, a load balancer, or failover of PostgreSQL | **Not tested.** If PostgreSQL is down, nothing runs |
+| Two API and two worker containers behind nginx, on one machine, sharing one PostgreSQL and Kafka | The [test with two API containers](docs/multi-instance-test.md), also in CI |
+| Several machines, or failover of PostgreSQL | **Not tested.** If PostgreSQL is down, nothing runs |
 
 How the engine handles the hard parts:
 
@@ -216,8 +217,8 @@ node scripts/reliability-test.mjs endurance --jar backend/target/*.jar --minutes
 There are 412 backend tests: 116 unit tests and 296 integration tests on 31 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
-everything on each pull request and on every push to `main`. A second workflow looks for known vulnerabilities on each pull request and every Monday ([what it covers](docs/known-limitations.md#what-was-not-checked)). The frontend has 13 separate unit tests for the run
-page (which task is next, where boxes and arrows go, and how long the page keeps refreshing) and six browser tests with Playwright, also in CI: sign-in and sign-out, publish and run, reject, retry and approve, a refused approval, a second workspace, and the Content-Security-Policy.
+everything on each pull request and on every push to `main`. A second workflow looks for known vulnerabilities on each pull request and every Monday ([what it covers](docs/known-limitations.md#what-was-not-checked)). The frontend has 14 separate unit tests for the run
+page (which task is next, where boxes and arrows go, and how long the page keeps refreshing) and for a changed account, and seven browser tests with Playwright, also in CI: sign-in and sign-out, publish and run, reject, retry and approve, a refused approval, a second workspace, and the Content-Security-Policy.
 
 ## Optional features
 

@@ -35,7 +35,7 @@ x-env: &env
   ORCHESTRIX_FLYWAY_LOCATIONS: ${ORCHESTRIX_FLYWAY_LOCATIONS:-classpath:db/migration}
   ORCHESTRIX_KAFKA_ENABLED: ${ORCHESTRIX_KAFKA_ENABLED:-false}
   ORCHESTRIX_KAFKA_BOOTSTRAP: kafka:9092
-  # nginx tells the address of the client. Without this every user would share the sign-in limit of one address.
+  # nginx tells the address it saw. Without this the application would see only nginx itself, for all users together.
   SERVER_FORWARDHEADERSSTRATEGY: native
 
 x-api: &api

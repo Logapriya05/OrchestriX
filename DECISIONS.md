@@ -51,6 +51,7 @@ Each entry: context, decision, alternatives, consequences.
 - **Decision:** `spring-boot-starter-oauth2-resource-server` validates HS256 tokens (Nimbus), `JwtEncoder` issues them at login. The token carries only the user id; workspace roles are read from `workspace_members` on every request via `@CurrentWorkspace`.
 - **Alternatives:** Sessions + cookies (needs CSRF handling); roles in the token (stale after a role change); a third-party JWT library.
 - **Consequences:** Removing a member takes effect immediately, including for tasks already queued (the worker re-checks the requester's role before running each task). Tokens cannot be revoked before expiry (8 h default).
+- **Update (31 December 2026):** The last sentence is no longer true. Since ADR-052 every token belongs to a session in the database, and ending the session ends the token.
 
 ## ADR-010 AI is proposal-only, behind a provider-neutral gateway
 - **Decision:** `AiGateway` interface; `FakeAiGateway` is the only adapter (deterministic, keyword-based, with triggers that simulate timeouts, malformed JSON, unknown tools and cycles). Output is parsed strictly (unknown fields rejected) and validated by the same `WorkflowValidator` with the caller's role. Valid → `PENDING_REVIEW`; accepting creates a DRAFT workflow that still needs publish + run. Every call is logged in `ai_requests`.

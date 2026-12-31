@@ -11,6 +11,11 @@ const DEMO_PARTNER: Record<string, string> = { 'admin@demo.local': 'member@demo.
 export function ExecutionPage({ id, role, user, onSwitchUser }: { id: number; role: Role; user: User; onSwitchUser: (user: User) => void }) {
   const execution = useLoad(() => api.execution(id), [id])
   const timeline = useLoad(() => api.timeline(id), [id])
+  // The other demo account can approve only what this one wrote, so the link needs the author.
+  const demoPartner = DEMO_PARTNER[user.email]
+  const workflowId = execution.data?.workflowId
+  const workflow = useLoad(async () => demoPartner && workflowId ? api.workflow(workflowId) : null, [demoPartner, workflowId])
+  const partnerCanApprove = workflow.data?.createdBy === user.id
   const [message, setMessage] = useState<string | null>(null)
   const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
@@ -49,7 +54,6 @@ export function ExecutionPage({ id, role, user, onSwitchUser }: { id: number; ro
     }
   }
 
-  const demoPartner = DEMO_PARTNER[user.email]
   async function switchTo(email: string) {
     await act(async () => {
       const result = await api.login(email, 'orchestrix-demo')
@@ -99,7 +103,7 @@ export function ExecutionPage({ id, role, user, onSwitchUser }: { id: number; ro
               </div>
               {a.refusal && (
                 <span className="row wrap">{a.refusal}.
-                  {demoPartner && a.requestedBy === user.id && <button className="link" disabled={busy} onClick={() => switchTo(demoPartner)}>Continue as {demoPartner}</button>}</span>
+                  {partnerCanApprove && a.requestedBy === user.id && <button className="link" disabled={busy} onClick={() => switchTo(demoPartner)}>Continue as {demoPartner}</button>}</span>
               )}
             </div>
           ))}

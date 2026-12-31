@@ -136,7 +136,7 @@ try {
 
   const pairs = await Promise.all(Array.from({ length: 20 }, async () => {
     const headers = { 'Idempotency-Key': randomUUID() }
-    const answers = await Promise.all([1, 2].map(() => call('POST', `/api/v1/workflows/${workflow}/executions`, { token, headers })))
+    const answers = await Promise.all(NODES.map((node) => call('POST', `/api/v1/workflows/${workflow}/executions`, { node, token, headers })))
     return answers.map((a) => a.body?.id)
   }))
   check('the same key sent to both nodes at once starts one run', pairs.every(([a, b]) => a && a === b) && new Set(pairs.flat()).size === 20)
@@ -197,7 +197,8 @@ try {
   await until(async () => sql("SELECT count(*) FROM workflow_executions WHERE status NOT IN ('COMPLETED', 'FAILED')") === '0')
   check('each decision is recorded once, and an approved step ran once', sql(`SELECT count(*) FROM (
       SELECT a.id FROM approval_requests a JOIN workflow_executions e ON e.id = a.execution_id WHERE e.workflow_id = ${gated}
-        AND ((SELECT count(*) FROM audit_events x WHERE x.action = 'TASK_STARTED' AND x.resource_id = a.task_execution_id)
+        AND ((SELECT count(*) FROM audit_events d WHERE d.action IN ('APPROVAL_GRANTED', 'APPROVAL_REJECTED') AND (d.metadata ->> 'approvalId')::bigint = a.id) <> 1
+          OR (SELECT count(*) FROM audit_events x WHERE x.action = 'TASK_STARTED' AND x.resource_id = a.task_execution_id)
              <> (CASE WHEN EXISTS (SELECT 1 FROM approval_requests ok WHERE ok.task_execution_id = a.task_execution_id AND ok.status = 'APPROVED') THEN 1 ELSE 0 END))) wrong`) === '0')
 
   // An account that is disabled, or gets a new password, is signed out on both nodes.
@@ -209,7 +210,7 @@ try {
   // A schedule fires once per minute, although two workers look for it.
   const every = await call('POST', '/api/v1/schedules', { node: two, token, body: { workflowId: workflow, cron: '* * * * *', timezone: 'UTC' } })
   check('a schedule made on node 2 is listed on node 1', (await call('GET', '/api/v1/schedules', { node: one, token })).body.some((x) => x.id === every.body.id))
-  const earlier = Number(sql('SELECT count(*) FROM workflow_executions'))
+  const earlier = Number(sql('SELECT count(*) FROM workflow_executions WHERE schedule_id IS NULL'))
 
   // Steady load: 4 starts and 4 reads per second, while the API containers go away one after the other.
   const ms = Number(opt.seconds) * 1000
@@ -241,9 +242,13 @@ try {
 
   for (let i = 0; i < 60 && sql("SELECT count(*) FROM workflow_executions WHERE status NOT IN ('COMPLETED', 'FAILED')") !== '0'; i++) await sleep(1000)
   const ids = [...load.runs.values()]
-  const fires = sql('SELECT count(*), count(DISTINCT scheduled_for) FROM workflow_executions WHERE schedule_id IS NOT NULL').split('|').map(Number)
-  check('the schedule fired once for each minute', fires[0] >= 1 && fires[0] === fires[1], `${fires[0]} runs for ${fires[1]} minutes`)
-  const stored = Number(sql('SELECT count(*) FROM workflow_executions')) - earlier - fires[0]
+  // The first fire comes within a minute after the schedule was made, the last one at most a minute ago (plus a few seconds to notice it).
+  const fires = sql(`SELECT count(*), count(DISTINCT e.scheduled_for), extract(epoch FROM max(e.scheduled_for) - min(e.scheduled_for)) / 60 + 1,
+      min(e.scheduled_for) <= min(s.created_at) + interval '61 s' AND max(e.scheduled_for) >= now() - interval '70 s'
+    FROM workflow_executions e JOIN workflow_schedules s ON s.id = e.schedule_id`).split('|')
+  check('the schedule fired once for each minute, and no minute is missing', Number(fires[0]) >= 1 && Number(fires[0]) === Number(fires[1]) && Number(fires[1]) === Number(fires[2]) && fires[3] === 't',
+    `${fires[0]} runs for ${Number(fires[2])} minutes`)
+  const stored = Number(sql('SELECT count(*) FROM workflow_executions WHERE schedule_id IS NULL')) - earlier
   const completed = Number(sql(`SELECT count(*) FROM workflow_executions WHERE status = 'COMPLETED' AND id IN (${ids.join(',')})`))
   check('every run accepted under load is stored once and completed', new Set(ids).size === ids.length && stored === ids.length && completed === ids.length,
     `${ids.length} accepted, ${stored} stored, ${completed} completed`)

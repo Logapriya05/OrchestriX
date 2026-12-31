@@ -161,7 +161,8 @@ UPDATE outbox_events SET published_at = NULL WHERE id = <eventId from the messag
 ## Database
 
 - **Backup:** `pg_dump -Fc -d orchestrix -f orchestrix.dump`. **Restore** into an empty database with
-  `pg_restore -d orchestrix orchestrix.dump`. All state is in PostgreSQL. Tested on 30 December 2026 while runs were active: 473 MB were back
+  `pg_restore -d orchestrix orchestrix.dump`, then run `DELETE FROM user_sessions;`, because the backup also brings back sessions
+  that ended since then. Everybody signs in again. All state is in PostgreSQL. Tested on 30 December 2026 while runs were active: 473 MB were back
   after 22 s and every table was equal to the backup ([report](reliability-report.md#backup-and-restore)). There is no automatic backup.
 - **It was down:** waiting tasks continue when it is back, but look at **Operations** for failed runs. A tool can finish its work outside while its result
   cannot be saved. If the database is back within about 30 s, the result may still be saved, unless the lease expires meanwhile and recovery is faster. If it is lost:

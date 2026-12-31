@@ -27,10 +27,11 @@ What it still does not stop:
 
 - **Accounts are checked, not people.** Someone with two accounts, or two people who agree, can approve what they like.
 - **It needs people.** If one person wrote a workflow and another starts it, a third has to approve. In a team of two, the author starts the run and the other person approves.
+  In the demo the admin account wrote the sample workflows, so a sample run that the member starts has nobody who may approve it.
 - An AI proposal counts as written by the person who accepted it, not by the one who described the goal.
 - Of several people who changed a schedule, only the latest is remembered, besides its creator.
 - The author of an older version may approve runs of a newer one, although parts of their text may still be in it.
-- For versions and schedules from before this rule, the publisher and the last editor come from the audit trail. A version published by an older application version during an update has no publisher recorded; its author is still refused.
+- For versions, schedules and open runs from before this rule, the publisher, the last editor and everyone who overruled a rejection come from the audit trail. A version published by an older application version during an update has no publisher recorded; its author is still refused.
 
 ## Fixed after v0.1.0: cancelling could fail while many short tasks were being claimed
 

@@ -157,7 +157,8 @@ async function send(method: string, path: string, body?: unknown, extraHeaders: 
   } catch {
     throw new ApiError(0, 'Cannot reach the OrchestriX API. Is the backend running on port 8080?')
   }
-  if (response.status === 401 && path !== '/api/v1/auth/login') {
+  // A late answer to a request of the session before must not end the one that began since then.
+  if (response.status === 401 && path !== '/api/v1/auth/login' && session.token() === token) {
     onUnauthorized()
   }
   if (!response.ok) {
