@@ -40,9 +40,9 @@ Run it yourself with `node scripts/crash-demo.mjs`; [how it works](docs/crash-de
 **Two hours with failures** (30 December 2026, simulated load on one machine): 40,442 runs while a worker and the database were killed and the AI and email services were slow.
 
 - Every accepted run completed, and no attempt started twice. 25 email runs failed first and completed after an operator's retry.
-- Updating from `v0.1.0` and back while workflows ran lost nothing, but the single API process was away for about 15 s each time.
+- Updating from `v0.1.0` and back while workflows ran lost no accepted run, but it was not without interruption: the single API process was away for about 15 s each time and 1,289 requests got no answer.
 - Workers started tasks again 4.6 s after the database was back. A restore of 473 MB took 22 s.
-- One target of seven was missed: 98.2% of the runs started within 5 s, not 99%, because of the 90 s without a database.
+- One target of seven was missed: 98.2% of the runs started within 5 s, not 99%, because of the 90 s without a database. A second one is only partly proven: no server errors outside the outage, but requests without any answer were not recorded in those two hours.
 
 Targets, all results, an incident report and the defects this found: [docs/reliability-report.md](docs/reliability-report.md).
 

@@ -646,11 +646,12 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 - Corrected: a schedule that never moved on, missing limits per workspace, no Content-Security-Policy, 500 instead of 409 for database conflicts, AI calls on a closed connection (ADR-051), and an alert that missed errors after an outage.
 
 **Commands run and results**
-- `mvn verify`: 106 unit + 278 integration tests, 0 failures, 0 skipped. `promtool test rules`: success.
+- `mvn verify`: 115 unit + 281 integration tests, 0 failures, 0 skipped. `promtool test rules`: success.
 - Two hours with four planned failures: 40,442 runs, all completed. Five of seven targets met, T1 missed, T2 met for server errors but not proven for requests without an answer. All numbers: [reliability-report.md](docs/reliability-report.md).
+- 12 more minutes with the same faults and the final code: the corrected alert fired, every request got an answer, 4,047 runs completed.
 - Backup, deletion and restore of 473 MB while runs were active: 22.2 s, 18 of 18 tables equal.
 - Update from `v0.1.0`, back, and again, under load: 3,618 runs, all completed.
-- The pages in a real browser with the new Content-Security-Policy: no violation.
+- All pages in a real browser (Chromium) with the new Content-Security-Policy: no violation. An injected script and a request to another site were blocked.
 
 **Not tested**
 - Several machines, failover of PostgreSQL, the real AI service, failures of the real email service, more than two hours.

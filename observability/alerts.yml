@@ -43,20 +43,14 @@ groups:
           summary: "Only {{ $value | humanizePercentage }} of runs started within 5 seconds"
           runbook: "docs/runbook.md#runsstartlate"
 
-      # The counter of a status appears with its first request. During a database outage nothing can be read, so afterwards the
-      # first value of status 503 may be 425 at once. increase() needs two values and calls that 0, so a counter that did not
-      # exist 10 minutes ago is taken at its full value. last_over_time() finds older counters also across a gap in the measurements.
-      # Limit: errors from before Prometheus started, or from before a gap of more than an hour, count once more.
-      - record: orchestrix:server_errors:last10m
-        expr: |
-          (sum(increase(http_server_requests_seconds_count{status=~"5.."}[10m]) and last_over_time(http_server_requests_seconds_count[1h] offset 10m)) or vector(0))
-          + (sum(http_server_requests_seconds_count{status=~"5.."} unless last_over_time(http_server_requests_seconds_count[1h] offset 10m)) or vector(0))
-
       # Target T2: 99.9% of requests without a server error. At least 5 errors, so that one is not enough on a quiet day.
+      # orchestrix_http_server_errors_total exists from the start of a process. The counters of http_server_requests appear with
+      # the first error, and increase() cannot see the first value of a counter. Silent cases that remain: the metrics could not be
+      # read for about 9 minutes or longer, or a new process had its errors before its first measurement.
       - alert: ApiErrors
         expr: |
-          orchestrix:server_errors:last10m / sum(increase(http_server_requests_seconds_count[10m])) > 0.001
-          and orchestrix:server_errors:last10m >= 5
+          sum(increase(orchestrix_http_server_errors_total[10m])) / sum(increase(http_server_requests_seconds_count[10m])) > 0.001
+          and sum(increase(orchestrix_http_server_errors_total[10m])) >= 5
         for: 1m
         labels: { severity: warning }
         annotations:

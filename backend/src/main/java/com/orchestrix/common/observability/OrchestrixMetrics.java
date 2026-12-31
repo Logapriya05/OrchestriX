@@ -1,6 +1,7 @@
 package com.orchestrix.common.observability;
 
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -50,6 +51,15 @@ public class OrchestrixMetrics {
         List.of("orchestrix.lease.recovered", "orchestrix.outbox.set_aside", "orchestrix.events.dead_lettered")
                 .forEach(name -> Counter.builder(name).register(registry));
         Counter.builder("orchestrix.schedules.fired").tag("outcome", "failed").register(registry);
+        // http.server.requests gets a counter for status 503 only with the first 503. After a database outage its first
+        // measured value can be 425, which looks like no change. This sum exists from the start.
+        FunctionCounter.builder("orchestrix.http.server.errors", registry, OrchestrixMetrics::serverErrors)
+                .description("Requests answered with a 5xx status").register(registry);
+    }
+
+    private static double serverErrors(MeterRegistry registry) {
+        return registry.find("http.server.requests").tag("outcome", "SERVER_ERROR").timers().stream()
+                .mapToLong(Timer::count).sum();
     }
 
     private static double count(JdbcTemplate jdbc, String sql) {

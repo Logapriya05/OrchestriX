@@ -27,7 +27,7 @@ docker compose stop db
 ## 3. Build and test commands (2026-12-30, Spring Boot 4.2.1)
 | Command | Result |
 |---|---|
-| `./mvnw -B verify` (needs Docker) | 106 unit + 278 integration tests, 0 failures, 0 skipped (`./mvnw -B test` runs only the unit tests) |
+| `./mvnw -B verify` (needs Docker) | 115 unit + 281 integration tests, 0 failures, 0 skipped (`./mvnw -B test` runs only the unit tests) |
 | `npm run lint` / `npm test` / `npm run build` | passed, 13 tests. There are no browser tests |
 | `node scripts/smoke-test.mjs` against the demo image, limited to 512 MB | 31 of 31 checks passed |
 | `node scripts/crash-demo.mjs --auto` | passed |
