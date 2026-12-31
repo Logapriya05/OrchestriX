@@ -209,15 +209,15 @@ cd ../frontend && npm install && npm run lint && npm test && npm run build
 cd .. && node scripts/compose-env-test.mjs     # settings that reach the Compose app container (needs Docker Compose 2.29.0+)
 node scripts/smoke-test.mjs                    # end-to-end check against a running backend with the demo accounts
 (cd frontend && npx playwright install chromium && E2E_URL=http://localhost:10000 npm run e2e)   # browser tests, needs the demo image running
-node scripts/multi-instance-test.mjs --image orchestrix-app   # two API and two worker containers behind nginx
+node scripts/multi-instance-test.mjs --image orchestrix-app --kafka   # two API and two worker containers behind nginx
 node scripts/reliability-test.mjs endurance --jar backend/target/*.jar --minutes 10   # load with planned failures (docs/reliability-report.md)
 ```
 
-There are 400 backend tests: 107 unit tests and 293 integration tests on 30 December 2026. Integration tests start
+There are 412 backend tests: 116 unit tests and 296 integration tests on 31 December 2026. Integration tests start
 real PostgreSQL and Kafka containers with Testcontainers. They include workers racing for the same task, expired leases,
 late results, duplicate events and access across workspaces. Without Docker they are skipped, not failed. CI runs
 everything on each pull request and on every push to `main`. A second workflow looks for known vulnerabilities on each pull request and every Monday ([what it covers](docs/known-limitations.md#what-was-not-checked)). The frontend has 13 separate unit tests for the run
-page (which task is next, where boxes and arrows go, and how long the page keeps refreshing) and five browser tests with Playwright for the main paths: sign-in and sign-out, publish and run, reject, retry and approve, a refused approval, and a second workspace.
+page (which task is next, where boxes and arrows go, and how long the page keeps refreshing) and six browser tests with Playwright, also in CI: sign-in and sign-out, publish and run, reject, retry and approve, a refused approval, a second workspace, and the Content-Security-Policy.
 
 ## Optional features
 

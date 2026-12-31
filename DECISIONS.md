@@ -335,6 +335,6 @@ Each entry: context, decision, alternatives, consequences.
 
 ## ADR-054 Several nodes behind nginx, on one computer
 - **Context:** Nodes were built to share nothing but PostgreSQL, but the API had only been run as one process, without a load balancer.
-- **Decision:** `docker-compose.scale.yml` starts two API and two worker containers behind nginx, and `scripts/multi-instance-test.mjs` checks shared sign-in, sign-out, idempotent starts and the loss of one API container. It is a test setup. The hosted demo stays one container.
+- **Decision:** `docker-compose.scale.yml` starts two API and two worker containers behind nginx, and `scripts/multi-instance-test.mjs` checks sign-in, sign-out, approvals, idempotent starts, schedules and the loss of one API container. With `--kafka` the nodes also share one broker. It is a test setup. The hosted demo stays one container.
 - **Alternatives:** Sticky sessions (hide the state this test should find); Kubernetes (a lot to operate, and on one computer it proves nothing more).
 - **Consequences:** nginx repeats a request on the other node only when it is safe: a GET, or a request that never reached a node. For a POST that was already sent it returns the error, and the client repeats it with the same `Idempotency-Key`. The limits kept in memory (sign-in attempts, starts and AI calls per minute) apply to each node, so two nodes allow twice as much. PostgreSQL, nginx and the computer are still single points of failure.

@@ -655,3 +655,19 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 
 **Not tested**
 - Several machines, failover of PostgreSQL, the real AI service, failures of the real email service, more than two hours.
+
+## 2026-12-31 (approvals, sessions, browser tests, two API containers)
+
+**Done**
+- The author and the publisher of a version, the last person who changed the schedule, and everyone who overruled a rejection can no longer approve the run (ADR-053). This replaces the choice of 28 December to only document these gaps.
+- Signing out, a new password and a disabled account end the token on the server (ADR-052).
+- Browser tests with Playwright in CI, which also check that no page breaks the Content-Security-Policy.
+- A setup with two API and two worker containers behind nginx, with shared PostgreSQL and Kafka, and a test for it in CI (ADR-054). The test found that nginx waited too long for a dead container.
+
+**Commands run and results**
+- `mvn verify`: 116 unit + 296 integration tests, 0 failures, 0 skipped. Frontend: lint, 13 tests and build. `npm run e2e`: 6 passed.
+- `node scripts/multi-instance-test.mjs --kafka`: passed, 334 runs under load, no failed request while one API container was killed and the other one stopped ([results](docs/multi-instance-test.md)).
+- @@UP@@
+
+**Not tested**
+- Several machines, failover of PostgreSQL or Kafka.

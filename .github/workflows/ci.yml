@@ -110,7 +110,7 @@ jobs:
           E2E_URL=http://localhost:10000 npm run e2e
       - if: failure()
         run: docker logs demo
-      - name: Two API and two worker containers behind nginx, one API container killed
+      - name: Two API and two worker containers behind nginx with shared PostgreSQL and Kafka, one API container killed
         run: |
           docker rm -f demo
-          node scripts/multi-instance-test.mjs --image orchestrix-demo --seconds 60
+          node scripts/multi-instance-test.mjs --image orchestrix-demo --seconds 60 --kafka

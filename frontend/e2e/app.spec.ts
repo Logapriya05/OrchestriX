@@ -1,8 +1,21 @@
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 
 // The most important paths through the real pages, server and database. The rules behind them have their own integration tests.
 
 const unique = (name: string) => `${name} ${Date.now().toString(36)}`
+
+// Every test also checks that the pages never need something that the Content-Security-Policy forbids.
+let violations: string[] = []
+async function watchPolicy(context: BrowserContext) {
+  await context.exposeBinding('reportViolation', (_, violation: string) => { violations.push(violation) })
+  await context.addInitScript(() => addEventListener('securitypolicyviolation', (e) =>
+    (window as unknown as { reportViolation(v: string): void }).reportViolation(`${e.violatedDirective} ${e.blockedURI}`)))
+}
+test.beforeEach(async ({ context }) => {
+  violations = []
+  await watchPolicy(context)
+})
+test.afterEach(() => expect(violations).toEqual([]))
 
 async function signIn(page: Page, email: string, password = 'orchestrix-demo') {
   await page.goto('/')
@@ -14,7 +27,9 @@ async function signIn(page: Page, email: string, password = 'orchestrix-demo') {
 
 /** Every person gets a browser of their own, with nothing stored. */
 async function person(browser: Browser, name: 'admin' | 'member' | 'outsider') {
-  const page = await (await browser.newContext()).newPage()
+  const context = await browser.newContext()
+  await watchPolicy(context)
+  const page = await context.newPage()
   await signIn(page, `${name}@demo.local`)
   await expect(page.getByRole('heading', { name: 'Workflows' })).toBeVisible()
   return page
@@ -118,4 +133,18 @@ test('another workspace sees neither the workflow nor the run', async ({ browser
   await expect(outsider.getByText(name)).toHaveCount(0)
   await outsider.goto(`/${run}`)
   await expect(outsider.getByText(/not found/i)).toBeVisible()
+})
+
+test('an injected script does not run and cannot send data to another site', async ({ browser }) => {
+  const page = await person(browser, 'member')
+  const result = await page.evaluate(async () => {
+    const script = document.createElement('script')
+    script.textContent = 'window.injected = true'
+    document.body.append(script)
+    const sent = await fetch('https://example.invalid/').then(() => true, () => false)
+    return { ran: 'injected' in window, sent }
+  })
+  expect(result).toEqual({ ran: false, sent: false })
+  await expect.poll(() => violations).toEqual(['script-src-elem inline', 'connect-src https://example.invalid/'])
+  violations = [] // these two were wanted
 })
