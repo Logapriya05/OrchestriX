@@ -5,7 +5,7 @@
 //   node scripts/load-test.mjs --rate 600 --seconds 45     start 600 runs/minute for 45 s, measure latency
 //
 // Options: --base URL (default http://localhost:8080), --label TEXT, --out FILE (append one JSON line)
-// Needs Node 18+, no npm packages, and a backend with the demo accounts (README, "Demo accounts").
+// Needs Node 18+, no npm packages, and a backend with the demo accounts (docs/setup.md, "Demo accounts").
 //
 // Each run has 4 tasks: a -> (b, c) -> d. The tools are in-memory and return at once, so the
 // numbers show the engine's own cost (claims, state changes, audit and outbox writes), not tool time.

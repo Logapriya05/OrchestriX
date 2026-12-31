@@ -208,7 +208,7 @@ The hosted demo does not use Compose.
 
 ## Simplifications in the MVP
 - **Several nodes were tested on one machine only:** one API process with three workers, and two API and two worker containers behind nginx ([results](multi-instance-test.md)). Several machines, their networks and clocks, and PostgreSQL failover were not tested. PostgreSQL and nginx are single points of failure in that setup.
-- **The hosted demo runs an older version of the code** (commit `d12f251`, Spring Boot 3.5). Later changes on `main` are tested in CI and locally, but were not deployed.
+- **The hosted demo can run an older version of the code.** Not every change on `main` is deployed. On 31 December 2026 the demo ran commit `d12f251` (Spring Boot 3.5). The commit it runs now is on the [deployments page](https://github.com/Logapriya05/OrchestriX/deployments).
 - **After a long database outage, runs start late.** After 90 s without PostgreSQL, 1.8% of the runs of a two-hour test started more than 5 s late, up to 31 s ([results](reliability-report.md)). No alert reports failed runs.
 - **No fairness between workspaces.** Tasks are claimed oldest first, so one busy workspace can fill all worker slots.
 - **Loading a run costs one extra query per task**, because each task loads its dependencies separately: 25 queries for a run with 25 tasks, the maximum. The run page asks again every 1.5 s while the run is open.

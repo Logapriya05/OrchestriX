@@ -672,3 +672,12 @@ With the whole app running and no broker, a two-step run completed in 0.3 s thro
 
 **Not tested**
 - Several machines, failover of PostgreSQL or Kafka.
+
+## 2026-12-31 (shorter README)
+
+**Done**
+- README cut from about 390 to about 150 lines: one architecture diagram, results with the missed target, a short start with Docker, and what Kafka is for with the measured numbers.
+- Nothing was thrown away: the details moved to `docs/setup.md`, `docs/features.md` and the endpoint table to `docs/api-examples.md`.
+
+**Checked**
+- All links and anchors, the diagram in a browser, and the short start with Docker Compose. No application code changed.

@@ -52,7 +52,7 @@ existed.
     Prometheus off, but its admin password is public, so any visitor can see its worker list.
   - Not exposed: other workspaces' tasks per worker (`WorkerNodesIT.otherWorkspacesSeeTheWorkersButNotWhatTheyRun`).
   - Before tenants who do not trust each other share an installation, add a platform role that covers all three.
-- Demo accounts in a database seeded by an earlier version stay active until someone disables them (README, "Demo accounts").
+- Demo accounts in a database seeded by an earlier version stay active until someone disables them ([setup](setup.md#demo-accounts)).
 - Email addresses are not verified, and sign-up reveals whether an address has an account.
 - **Approvals check accounts, not people** (ADR-053). One person with two accounts, or two people who agree, can approve what they like. The other limits
   are in [known limitations](known-limitations.md#the-approval-rule-is-a-limited-control).
